@@ -655,10 +655,15 @@ class GlassesController(private val appContext: Context) {
         pendingModePush = null
         val c = connection
         if (c != null) {
-            for (intf in claimedInterfaces) {
-                try { c.releaseInterface(intf) } catch (_: Exception) { }
-            }
-            try { c.close() } catch (_: Exception) { }
+            // UsbDeviceConnection.releaseInterface() is a blocking ioctl; on some hosts it stalls
+            // and froze the main thread in onStop (Play Console ANR). Release off-main.
+            val interfaces = claimedInterfaces.toList()
+            Thread({
+                for (intf in interfaces) {
+                    try { c.releaseInterface(intf) } catch (_: Exception) { }
+                }
+                try { c.close() } catch (_: Exception) { }
+            }, "UsbRelease").start()
         }
         claimedInterfaces.clear()
         connection = null

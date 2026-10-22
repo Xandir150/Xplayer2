@@ -132,6 +132,7 @@ dependencies {
     // build the external/media3 checkout inside this project).
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.exoplayer.hls)
+    implementation(libs.androidx.media3.exoplayer.dash)
     implementation(libs.androidx.media3.ui)
     // MediaSession for foreground playback service
     implementation(libs.androidx.media3.session)
