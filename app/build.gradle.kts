@@ -83,7 +83,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_11
     }
     androidResources {
-        localeFilters += listOf("en", "ru", "es", "zh")
+        localeFilters += listOf("en", "ru", "es", "zh", "tr")
     }
     externalNativeBuild {
         cmake {
