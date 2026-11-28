@@ -48,6 +48,15 @@
     <string name="remote_3d_mode">3D Mode</string>
     <string name="remote_ou_to_sbs">OU→SBS</string>
     <string name="remote_auto">Auto</string>
+    <string name="remote_head_lock_off">3DoF off</string>
+    <string name="remote_head_lock_pinned">Pinned</string>
+    <string name="remote_head_lock_follow">Follow</string>
+    <string name="remote_recenter">Center</string>
+    <string name="remote_screen_size">Size %1$d%%</string>
+    <string name="remote_screen_smaller">Smaller screen</string>
+    <string name="remote_screen_larger">Larger screen</string>
+    <string name="remote_tilt_lock">Lying down</string>
+    <string name="remote_curved">Curved</string>
     <string name="remote_shift">Shift</string>
     <!-- Swap-eyes toggle (icon-only): its spoken name in each state. -->
     <string name="swap_eyes_off">Swap left and right eye images (off)</string>
@@ -63,6 +72,7 @@
     <string name="glasses_mode_current">Current: %1$s — tap to switch</string>
     <string name="glasses_mode_2d">2D %1$dHz</string>
     <string name="glasses_mode_3d_sbs">3D SBS %1$dHz</string>
+    <string name="glasses_mode_3d_half">3D half-SBS %1$dHz (1920×1080)</string>
     <!-- VITURE: plain 2D/3D (no Hz variants) -->
     <string name="glasses_mode_2d_plain">2D</string>
     <string name="glasses_mode_3d_plain">3D (SBS)</string>

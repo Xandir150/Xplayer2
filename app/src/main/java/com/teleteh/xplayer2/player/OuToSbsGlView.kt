@@ -8,6 +8,7 @@ import android.opengl.GLSurfaceView
 import android.os.Handler
 import android.os.Looper
 import android.util.AttributeSet
+import android.view.Choreographer
 import android.view.Surface
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -81,6 +82,130 @@ class OuToSbsGlView @JvmOverloads constructor(
         setRenderer(renderer)
         // Render only when we receive a new video frame
         renderMode = RENDERMODE_WHEN_DIRTY
+    }
+
+    // --- World-fixed screen (3-DoF head tracking) -------------------------------------------------
+    //
+    // Off, this view is exactly what it always was: every eye's picture is a viewport rect and the
+    // quad fills it. On, and with head data flowing, the same rect becomes a plane hung in front
+    // of the viewer ([HeadLockMath]) and is drawn through the inverse of the head rotation, so the
+    // screen stays where it is while the head turns. Everything upstream of "where does the quad
+    // go" — OU/SBS halves, Lazy 3D, eye swap, shifts, aspect modes — is untouched.
+
+    /** `[yaw, pitch, roll]` degrees in the tracker's convention, or null when no IMU is flowing. */
+    @Volatile private var orientationProvider: (() -> FloatArray?)? = null
+    @Volatile private var worldFixed = false
+
+    private val choreographer = Choreographer.getInstance()
+    private var vsyncActive = false
+    private val vsyncCallback = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (!vsyncActive) return
+            // The head moves between video frames (and while paused), so a pinned screen has to be
+            // redrawn at panel rate — but only while there is head data; otherwise new video
+            // frames schedule their own renders as before and nothing is burned on a still scene.
+            if (worldFixed && orientationProvider?.invoke() != null) requestRender()
+            publishScreenPose()
+            choreographer.postFrameCallback(this)
+        }
+    }
+
+    /**
+     * Where the pinned screen is on the panel right now, for views laid over the picture that must
+     * move with it. Called on the main thread once per vsync while the screen is pinned with
+     * `(ndcX, ndcY, rollDeg, scale)` — centre offset in eye-viewport NDC (y up), the head's roll
+     * and the screen's size — and once with null when it goes back to riding with the head.
+     */
+    var onScreenPose: ((FloatArray?) -> Unit)? = null
+    private var poseWasPublished = false
+
+    private fun publishScreenPose() {
+        val pose = renderer.screenPose
+        if (pose == null && !poseWasPublished) return
+        poseWasPublished = pose != null
+        onScreenPose?.invoke(pose)
+    }
+
+    /** Head orientation source, polled once per rendered frame (volatile reads, any thread). */
+    fun setOrientationProvider(provider: (() -> FloatArray?)?) {
+        orientationProvider = provider
+        requestRender()
+    }
+
+    /**
+     * Pin the screen in the world (true) or to the head (false). Turning it on re-centres, so the
+     * screen starts dead ahead of wherever the user is looking — as soon as head data arrives, if
+     * it has not yet.
+     */
+    fun setWorldFixed(enabled: Boolean) {
+        if (worldFixed == enabled) return
+        worldFixed = enabled
+        if (enabled) renderer.recenterPending = true
+        updateVsync()
+        requestRender()
+    }
+
+    fun isWorldFixed(): Boolean = worldFixed
+
+    /**
+     * Tilt lock. Off, the pinned screen keeps the room's horizon when the head rolls; on, it leans
+     * with the head — for watching lying on one side, where a level screen is the wrong way up.
+     */
+    fun setRollWithHead(enabled: Boolean) {
+        renderer.rollWithHead = enabled
+        requestRender()
+    }
+
+    /** Wrap the pinned screen onto a cylinder around the viewer ([HeadLockMath.CURVE]). */
+    fun setCurved(enabled: Boolean) {
+        renderer.curved = enabled
+        requestRender()
+    }
+
+    /** Size of the pinned screen, as a multiple of its head-locked size ([HeadLockMath]). */
+    fun setScreenScale(scale: Float) {
+        renderer.screenScale = scale.coerceIn(HeadLockMath.MIN_SCREEN_SCALE, HeadLockMath.MAX_SCREEN_SCALE)
+        requestRender()
+    }
+
+    /**
+     * Smooth follow: the screen trails the head and eases back in front of it
+     * ([HeadLockMath.follow]). Off, it stays exactly where it was put.
+     */
+    fun setSmoothFollow(enabled: Boolean) {
+        renderer.smoothFollow = enabled
+    }
+
+    /** Whether the screen is pinned right now: the mode is on *and* the glasses are reporting. */
+    fun isHeadTracking(): Boolean = worldFixed && orientationProvider?.invoke() != null
+
+    /** Take the current head pose as the new straight-ahead. Roll is left alone: the horizon stays level. */
+    fun recenter() {
+        renderer.recenterPending = true
+        requestRender()
+    }
+
+    private fun updateVsync() {
+        val want = worldFixed && isAttachedToWindow
+        if (want == vsyncActive) return
+        vsyncActive = want
+        if (want) choreographer.postFrameCallback(vsyncCallback)
+        else {
+            choreographer.removeFrameCallback(vsyncCallback)
+            renderer.screenPose = null
+            publishScreenPose()
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        updateVsync()
+    }
+
+    override fun onDetachedFromWindow() {
+        vsyncActive = false
+        choreographer.removeFrameCallback(vsyncCallback)
+        super.onDetachedFromWindow()
     }
 
     fun setOnSurfaceReadyListener(listener: (Surface) -> Unit) {
@@ -268,6 +393,32 @@ class OuToSbsGlView @JvmOverloads constructor(
         private var uTexMatrixLoc = 0
         private var uScaleLoc = 0
         private var uOffsetLoc = 0
+        private var uMvpLoc = 0
+        private var l3dMvpLoc = 0
+
+        // World-fixed screen state. [frameView] is this frame's view matrix, or null to draw flat
+        // (mode off, or no head data); [activeMvpLoc] is the uMvp of whichever program is bound.
+        @Volatile var recenterPending = false
+        @Volatile var smoothFollow = false
+        @Volatile var screenScale = HeadLockMath.DEFAULT_SCREEN_SCALE
+        /** This frame's `(ndcX, ndcY, rollDeg, scale)`, or null when drawn flat — see [onScreenPose]. */
+        @Volatile var screenPose: FloatArray? = null
+        private var yawVel = 0f
+        private var pitchVel = 0f
+        private var lastPoseNanos = 0L
+        private var yawZeroDeg = 0f
+        private var pitchZeroDeg = 0f
+        private var frameView: FloatArray? = null
+        private var activeMvpLoc = 0
+        private val identityMvp = VirtualDesktopMath.identity()
+        private var uModelLoc = 0
+        private var uCurveLoc = 0
+        private var l3dModelLoc = 0
+        private var l3dCurveLoc = 0
+        private var activeModelLoc = 0
+        private var activeCurveLoc = 0
+        @Volatile var rollWithHead = false
+        @Volatile var curved = false
 
         // --- Lazy 3D resources ---
         // Second shader program for stereo-from-depth (samples source + depth, shifts UV
@@ -333,6 +484,18 @@ class OuToSbsGlView @JvmOverloads constructor(
         private var surfaceHeight: Int = 0
 
         // Fullscreen quad (two triangles)
+        // The picture's own mesh: the same unit quad as [vertexData] cut into vertical strips,
+        // so a curved screen has vertices to bend. Drawn flat it is indistinguishable from the quad.
+        private val meshData: FloatBuffer = floatBufferOf(*FloatArray(MESH_VERTS * 4).also { m ->
+            for (i in 0..MESH_COLS) {
+                val u = i.toFloat() / MESH_COLS
+                val x = u * 2f - 1f
+                val o = i * 8
+                m[o] = x; m[o + 1] = -1f; m[o + 2] = u; m[o + 3] = 0f
+                m[o + 4] = x; m[o + 5] = 1f; m[o + 6] = u; m[o + 7] = 1f
+            }
+        })
+
         private val vertexData: FloatBuffer = floatBufferOf(
             // X,  Y,   U,  V (v=0 at bottom, v=1 at top)
             -1f, -1f, 0f, 0f,
@@ -349,16 +512,19 @@ class OuToSbsGlView @JvmOverloads constructor(
             depthTextureId = 0; depthTexWidth = 0; depthTexHeight = 0
             procDepthTex = 0; procDepthFbo = 0; procW = 0; procH = 0
 
-            program = buildProgram(VERT, FRAG)
+            program = buildProgram(VERT_MVP, FRAG)
             aPosLoc = GLES20.glGetAttribLocation(program, "aPosition")
             aTexLoc = GLES20.glGetAttribLocation(program, "aTexCoord")
             uTexLoc = GLES20.glGetUniformLocation(program, "uTexture")
             uTexMatrixLoc = GLES20.glGetUniformLocation(program, "uTexMatrix")
             uScaleLoc = GLES20.glGetUniformLocation(program, "uScale")
             uOffsetLoc = GLES20.glGetUniformLocation(program, "uOffset")
+            uMvpLoc = GLES20.glGetUniformLocation(program, "uMvp")
+            uModelLoc = GLES20.glGetUniformLocation(program, "uModel")
+            uCurveLoc = GLES20.glGetUniformLocation(program, "uCurve")
 
             // Lazy 3D shader program — separate so the hot non-3D path is undisturbed.
-            lazy3dProgram = buildProgram(VERT, FRAG_LAZY3D)
+            lazy3dProgram = buildProgram(VERT_MVP, FRAG_LAZY3D)
             l3dPosLoc = GLES20.glGetAttribLocation(lazy3dProgram, "aPosition")
             l3dTexLoc = GLES20.glGetAttribLocation(lazy3dProgram, "aTexCoord")
             l3dSourceLoc = GLES20.glGetUniformLocation(lazy3dProgram, "uSource")
@@ -368,6 +534,9 @@ class OuToSbsGlView @JvmOverloads constructor(
             l3dConvergenceLoc = GLES20.glGetUniformLocation(lazy3dProgram, "uConvergence")
             l3dEyeSignLoc = GLES20.glGetUniformLocation(lazy3dProgram, "uEyeSign")
             l3dDepthTexelLoc = GLES20.glGetUniformLocation(lazy3dProgram, "uDepthTexel")
+            l3dMvpLoc = GLES20.glGetUniformLocation(lazy3dProgram, "uMvp")
+            l3dModelLoc = GLES20.glGetUniformLocation(lazy3dProgram, "uModel")
+            l3dCurveLoc = GLES20.glGetUniformLocation(lazy3dProgram, "uCurve")
 
             // Depth-refine (joint-bilateral) program — runs at depth resolution into an off-screen FBO.
             bilateralProgram = buildProgram(VERT, FRAG_DEPTH_REFINE)
@@ -596,6 +765,9 @@ class OuToSbsGlView @JvmOverloads constructor(
             GLES20.glUniformMatrix4fv(uTexMatrixLoc, 1, false, texMatrix, 0)
             GLES20.glUniform2f(uScaleLoc, 1f, 1f)
             GLES20.glUniform2f(uOffsetLoc, 0f, 0f)
+            GLES20.glUniformMatrix4fv(uMvpLoc, 1, false, identityMvp, 0)
+            GLES20.glUniformMatrix4fv(uModelLoc, 1, false, identityMvp, 0)
+            GLES20.glUniform1f(uCurveLoc, 0f)
             vertexData.position(0)
             GLES20.glEnableVertexAttribArray(aPosLoc)
             GLES20.glVertexAttribPointer(aPosLoc, 2, GLES20.GL_FLOAT, false, 16, vertexData)
@@ -647,6 +819,9 @@ class OuToSbsGlView @JvmOverloads constructor(
                 else calculateFitRect(viewport[0] + eyeW, viewport[1], eyeW, viewport[3], targetAspect)
 
             GLES20.glUseProgram(lazy3dProgram)
+            activeMvpLoc = l3dMvpLoc
+            activeModelLoc = l3dModelLoc
+            activeCurveLoc = l3dCurveLoc
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
             GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, textureId)
             GLES20.glUniform1i(l3dSourceLoc, 0)
@@ -660,24 +835,24 @@ class OuToSbsGlView @JvmOverloads constructor(
             GLES20.glUniform1f(l3dConvergenceLoc, stereoConvergence)
             GLES20.glUniform2f(l3dDepthTexelLoc, 1f / maxOf(depthTexWidth, 1), 1f / maxOf(depthTexHeight, 1))
 
-            vertexData.position(0)
+            meshData.position(0)
             GLES20.glEnableVertexAttribArray(l3dPosLoc)
-            GLES20.glVertexAttribPointer(l3dPosLoc, 2, GLES20.GL_FLOAT, false, 16, vertexData)
-            vertexData.position(2)
+            GLES20.glVertexAttribPointer(l3dPosLoc, 2, GLES20.GL_FLOAT, false, 16, meshData)
+            meshData.position(2)
             GLES20.glEnableVertexAttribArray(l3dTexLoc)
-            GLES20.glVertexAttribPointer(l3dTexLoc, 2, GLES20.GL_FLOAT, false, 16, vertexData)
+            GLES20.glVertexAttribPointer(l3dTexLoc, 2, GLES20.GL_FLOAT, false, 16, meshData)
 
             // Left eye — sign -1 → samples to the right of the pixel (foreground floats left).
             // Swapped eyes exchange the two signs, so each eye is shown the other's view; the
             // rects stay with the physical eye (see StereoEyeSwap).
             val swap = swapEyes.get()
-            GLES20.glViewport(leftRect.x, leftRect.y, leftRect.width, leftRect.height)
+            placeEye(leftRect, viewport[0], viewport[1], eyeW, viewport[3])
             GLES20.glUniform1f(l3dEyeSignLoc, StereoEyeSwap.lazy3dEyeSign(leftEye = true, swap = swap))
-            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, MESH_VERTS)
             // Right eye — sign +1.
-            GLES20.glViewport(rightRect.x, rightRect.y, rightRect.width, rightRect.height)
+            placeEye(rightRect, viewport[0] + eyeW, viewport[1], eyeW, viewport[3])
             GLES20.glUniform1f(l3dEyeSignLoc, StereoEyeSwap.lazy3dEyeSign(leftEye = false, swap = swap))
-            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, MESH_VERTS)
             GLES20.glViewport(viewport[0], viewport[1], viewport[2], viewport[3])
 
             // Restore default active texture so other paths aren't accidentally affected.
@@ -719,7 +894,51 @@ class OuToSbsGlView @JvmOverloads constructor(
                 GLES20.glViewport(0, 0, surfaceWidth, surfaceHeight)
             }
 
+            // This frame's head pose, read once so both eyes are drawn from the same instant. Null
+            // (mode off, or the glasses are not reporting) means every placeEye below falls back
+            // to the plain viewport rect — the picture head-fixed, exactly as before.
+            val pose = if (worldFixed) orientationProvider?.invoke() else null
+            frameView = if (pose != null && pose.size >= 3) {
+                val now = System.nanoTime()
+                val dt = if (lastPoseNanos == 0L) 0f else (now - lastPoseNanos) / 1e9f
+                lastPoseNanos = now
+                if (recenterPending) {
+                    recenterPending = false
+                    yawVel = 0f
+                    pitchVel = 0f
+                    yawZeroDeg = pose[0]
+                    pitchZeroDeg = pose[1]
+                } else if (smoothFollow) {
+                    val f = HeadLockMath.follow(
+                        yawZeroDeg, pitchZeroDeg, yawVel, pitchVel, pose[0], pose[1], dt
+                    )
+                    yawZeroDeg = f[0]
+                    pitchZeroDeg = f[1]
+                    yawVel = f[2]
+                    pitchVel = f[3]
+                }
+                // Tilt lock: leaving the roll out of the view makes the screen lean with the head
+                // (for watching lying on one side) instead of holding the room's horizon.
+                VirtualDesktopMath.viewMatrix(
+                    pose[0], pose[1], if (rollWithHead) 0f else pose[2], yawZeroDeg, pitchZeroDeg
+                )
+            } else {
+                lastPoseNanos = 0L
+                null
+            }
+            screenPose = frameView?.let { v ->
+                // One eye's viewport: half the panel whenever the picture is drawn per eye.
+                val perEye = lazy3d || sbsEnabled.get() || duplicateMonoToSbs.get()
+                val eyeW = if (perEye) surfaceWidth / 2 else surfaceWidth
+                if (eyeW <= 0 || surfaceHeight <= 0 || pose == null) null
+                else HeadLockMath.screenCentreNdc(v, eyeW, surfaceHeight, pixelAspectFor(eyeW))
+                    ?.let { c -> floatArrayOf(c[0], c[1], if (rollWithHead) 0f else pose[2], screenScale) }
+            }
+
             GLES20.glUseProgram(program)
+            activeMvpLoc = uMvpLoc
+            activeModelLoc = uModelLoc
+            activeCurveLoc = uCurveLoc
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
             GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, textureId)
             GLES20.glUniform1i(uTexLoc, 0)
@@ -744,7 +963,45 @@ class OuToSbsGlView @JvmOverloads constructor(
             }
 
             GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, 0)
+            // placeEye's per-eye clip must not outlive the frame: glClear honours the scissor.
+            GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
         }
+
+        /**
+         * Says where the next quad goes: [rect] inside the eye viewport ([eyeX], [eyeY], [eyeW],
+         * [eyeH]). The single place the flat and the world-fixed paths differ.
+         *
+         * Flat: the viewport *is* the rect and the quad fills it, as this renderer always drew.
+         * World-fixed: the viewport is the whole eye, clipped to it so a screen that has slid
+         * sideways cannot spill into the other eye's half, and the quad is carried to the rect's
+         * place in the world and viewed through the head ([HeadLockMath.mvp]).
+         */
+        private fun placeEye(rect: FitRect, eyeX: Int, eyeY: Int, eyeW: Int, eyeH: Int) {
+            val view = frameView
+            if (view == null) {
+                GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
+                GLES20.glViewport(rect.x, rect.y, rect.width, rect.height)
+                GLES20.glUniformMatrix4fv(activeMvpLoc, 1, false, identityMvp, 0)
+                GLES20.glUniformMatrix4fv(activeModelLoc, 1, false, identityMvp, 0)
+                GLES20.glUniform1f(activeCurveLoc, 0f)
+                return
+            }
+            GLES20.glViewport(eyeX, eyeY, eyeW, eyeH)
+            GLES20.glEnable(GLES20.GL_SCISSOR_TEST)
+            GLES20.glScissor(eyeX, eyeY, eyeW, eyeH)
+            val pa = pixelAspectFor(eyeW)
+            val model = HeadLockMath.modelMatrix(
+                rect.x, rect.y, rect.width, rect.height, eyeX, eyeY, eyeW, eyeH, screenScale, pixelAspect = pa
+            )
+            val mvp = HeadLockMath.viewProj(view, eyeW, eyeH, pixelAspect = pa)
+            GLES20.glUniformMatrix4fv(activeMvpLoc, 1, false, mvp, 0)
+            GLES20.glUniformMatrix4fv(activeModelLoc, 1, false, model, 0)
+            GLES20.glUniform1f(activeCurveLoc, if (curved) HeadLockMath.CURVE else 0f)
+        }
+
+        /** [HeadLockMath.eyePixelAspect] for a viewport [eyeW] wide: per-eye means half the panel. */
+        private fun pixelAspectFor(eyeW: Int): Float =
+            HeadLockMath.eyePixelAspect(eyeW * 2 <= surfaceWidth + 1, surfaceWidth, surfaceHeight)
 
         // Which half each physical eye samples is the one question [StereoEyeSwap] answers; the
         // eye's own rect, letterbox and vertical shift are untouched by the swap (see drawEyeFromOu).
@@ -766,7 +1023,10 @@ class OuToSbsGlView @JvmOverloads constructor(
             // Auto (resizeMode == 0): stretch to the whole viewport, no aspect-preserving fit
             // — this matches the original pre-aspect-button behaviour which "was almost OK".
             if (resizeMode == 0) {
+                placeEye(FitRect(viewport[0], viewport[1], viewport[2], viewport[3]),
+                    viewport[0], viewport[1], viewport[2], viewport[3])
                 drawTexture(1f, 1f, 0f, 0f)
+                GLES20.glViewport(viewport[0], viewport[1], viewport[2], viewport[3])
                 return
             }
             val fit = if (resizeMode == RESIZE_MODE_SOURCE_ASPECT) {
@@ -776,7 +1036,7 @@ class OuToSbsGlView @JvmOverloads constructor(
                 val targetAspect = getTargetAspectRatio(resizeMode, videoAspectRatio)
                 calculateFitRect(viewport[0], viewport[1], viewport[2], viewport[3], targetAspect)
             }
-            GLES20.glViewport(fit.x, fit.y, fit.width, fit.height)
+            placeEye(fit, viewport[0], viewport[1], viewport[2], viewport[3])
             drawTexture(1f, 1f, 0f, 0f)
             GLES20.glViewport(viewport[0], viewport[1], viewport[2], viewport[3])
         }
@@ -788,9 +1048,11 @@ class OuToSbsGlView @JvmOverloads constructor(
 
             if (resizeMode == 0) {
                 // Auto: stretch full mono frame into each half viewport (legacy behaviour).
-                GLES20.glViewport(viewport[0], viewport[1], eyeWidth, viewport[3])
+                placeEye(FitRect(viewport[0], viewport[1], eyeWidth, viewport[3]),
+                    viewport[0], viewport[1], eyeWidth, viewport[3])
                 drawTexture(1f, 1f, 0f, 0f)
-                GLES20.glViewport(viewport[0] + eyeWidth, viewport[1], eyeWidth, viewport[3])
+                placeEye(FitRect(viewport[0] + eyeWidth, viewport[1], eyeWidth, viewport[3]),
+                    viewport[0] + eyeWidth, viewport[1], eyeWidth, viewport[3])
                 drawTexture(1f, 1f, 0f, 0f)
                 GLES20.glViewport(viewport[0], viewport[1], viewport[2], viewport[3])
                 return
@@ -798,11 +1060,11 @@ class OuToSbsGlView @JvmOverloads constructor(
 
             val targetAspect = getTargetAspectRatio(resizeMode, videoAspectRatio)
             val l = calculateFitRect(viewport[0], viewport[1], eyeWidth, viewport[3], targetAspect)
-            GLES20.glViewport(l.x, l.y, l.width, l.height)
+            placeEye(l, viewport[0], viewport[1], eyeWidth, viewport[3])
             drawTexture(1f, 1f, 0f, 0f)
 
             val r = calculateFitRect(viewport[0] + eyeWidth, viewport[1], eyeWidth, viewport[3], targetAspect)
-            GLES20.glViewport(r.x, r.y, r.width, r.height)
+            placeEye(r, viewport[0] + eyeWidth, viewport[1], eyeWidth, viewport[3])
             drawTexture(1f, 1f, 0f, 0f)
 
             GLES20.glViewport(viewport[0], viewport[1], viewport[2], viewport[3])
@@ -833,7 +1095,7 @@ class OuToSbsGlView @JvmOverloads constructor(
             val yAdj = if (fromTopHalf) rect.y + pad else rect.y
             val hAdj = rect.height - pad
 
-            GLES20.glViewport(rect.x, yAdj, rect.width, hAdj)
+            placeEye(FitRect(rect.x, yAdj, rect.width, hAdj), eyeX, viewport[1], eyeWidth, viewport[3])
 
             val shift = if (left) leftEyeShiftNorm else rightEyeShiftNorm
             val base = if (fromTopHalf) 0.5f else 0f
@@ -866,7 +1128,7 @@ class OuToSbsGlView @JvmOverloads constructor(
                 }
             }
 
-            GLES20.glViewport(rect.x, rect.y, rect.width, rect.height)
+            placeEye(rect, eyeX, viewport[1], eyeWidth, viewport[3])
 
             val offsetX = if (useRightHalf) 0.5f else 0f
             drawTexture(0.5f, 1f, offsetX, 0f)
@@ -878,16 +1140,19 @@ class OuToSbsGlView @JvmOverloads constructor(
             GLES20.glUniformMatrix4fv(uTexMatrixLoc, 1, false, texMatrix, 0)
             GLES20.glUniform2f(uScaleLoc, scaleX, scaleY)
             GLES20.glUniform2f(uOffsetLoc, offsetX, offsetY)
-            vertexData.position(0)
+            meshData.position(0)
             GLES20.glEnableVertexAttribArray(aPosLoc)
-            GLES20.glVertexAttribPointer(aPosLoc, 2, GLES20.GL_FLOAT, false, 16, vertexData)
-            vertexData.position(2)
+            GLES20.glVertexAttribPointer(aPosLoc, 2, GLES20.GL_FLOAT, false, 16, meshData)
+            meshData.position(2)
             GLES20.glEnableVertexAttribArray(aTexLoc)
-            GLES20.glVertexAttribPointer(aTexLoc, 2, GLES20.GL_FLOAT, false, 16, vertexData)
-            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+            GLES20.glVertexAttribPointer(aTexLoc, 2, GLES20.GL_FLOAT, false, 16, meshData)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, MESH_VERTS)
         }
 
-        private fun calculateFitRect(x: Int, y: Int, width: Int, height: Int, targetAspect: Float): FitRect {
+        private fun calculateFitRect(x: Int, y: Int, width: Int, height: Int, shownAspect: Float): FitRect {
+            // [shownAspect] is the shape the viewer should see; on a half-SBS panel an eye's
+            // pixels are twice as wide as tall, so the rect that shows it is half as wide.
+            val targetAspect = shownAspect / pixelAspectFor(width)
             if (width <= 0 || height <= 0 || targetAspect <= 0f) {
                 return FitRect(x, y, width, height)
             }
@@ -1016,6 +1281,29 @@ attribute vec2 aTexCoord;
 varying vec2 vTexCoord;
 void main() {
   gl_Position = aPosition;
+  vTexCoord = aTexCoord;
+}
+"""
+
+/** [VERT] with a transform: identity draws the quad over the viewport, as [VERT] does. */
+private const val VERT_MVP = """
+attribute vec4 aPosition;
+attribute vec2 aTexCoord;
+varying vec2 vTexCoord;
+uniform mat4 uMvp;
+uniform mat4 uModel;
+uniform float uCurve;
+void main() {
+  // The quad is first put where it belongs in the world (uModel; identity when drawn flat), then
+  // optionally wrapped onto a cylinder around the viewer (uCurve = 1/radius, 0 = flat), then
+  // viewed and projected (uMvp; identity when drawn flat). See HeadLockMath.bend.
+  vec4 p = uModel * aPosition;
+  if (uCurve > 0.0) {
+    float t = p.x * uCurve;
+    p.x = sin(t) / uCurve;
+    p.z = p.z + (1.0 - cos(t)) / uCurve;
+  }
+  gl_Position = uMvp * p;
   vTexCoord = aTexCoord;
 }
 """
@@ -1162,6 +1450,10 @@ void main() {
   gl_FragColor = vec4(vec3(clamp(sumD / max(sumW, 1e-4), 0.0, 1.0)), 1.0);
 }
 """
+
+/** Vertical strips in the picture's mesh — enough that a curved screen's edge reads as a curve. */
+private const val MESH_COLS = 48
+private const val MESH_VERTS = (MESH_COLS + 1) * 2
 
 private const val READBACK_SIZE = 256
 // Default (and fastest) readback pacing, ~30 Hz. The runtime interval can only be lengthened

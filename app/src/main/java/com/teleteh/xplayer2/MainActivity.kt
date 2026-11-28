@@ -904,6 +904,10 @@ class MainActivity : AppCompatActivity() {
                 GlassesProtocol.MCU_DISPLAY_MODE_1920x1080_60 to getString(R.string.glasses_mode_2d, 60),
                 GlassesProtocol.MCU_DISPLAY_MODE_1920x1080_72 to getString(R.string.glasses_mode_2d, 72),
                 GlassesProtocol.MCU_DISPLAY_MODE_1920x1080_90 to getString(R.string.glasses_mode_2d, 90),
+                // The same 3D, carried in an ordinary 1920×1080 signal with each eye squeezed to
+                // half width. For hosts that cannot put out the 3840-wide one — the glasses go
+                // black on those — at the cost of half the horizontal detail.
+                GlassesProtocol.MCU_DISPLAY_MODE_1920x1080_60_SBS to getString(R.string.glasses_mode_3d_half, 60),
                 GlassesProtocol.MCU_DISPLAY_MODE_3840x1080_60_SBS to getString(R.string.glasses_mode_3d_sbs, 60),
                 GlassesProtocol.MCU_DISPLAY_MODE_3840x1080_72_SBS to getString(R.string.glasses_mode_3d_sbs, 72),
                 GlassesProtocol.MCU_DISPLAY_MODE_3840x1080_90_SBS to getString(R.string.glasses_mode_3d_sbs, 90),

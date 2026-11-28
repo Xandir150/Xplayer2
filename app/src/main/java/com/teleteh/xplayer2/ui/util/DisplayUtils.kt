@@ -22,35 +22,51 @@ object DisplayUtils {
         return m.heightPixels > 0 && m.widthPixels.toFloat() / m.heightPixels >= ULTRAWIDE_RATIO
     }
 
+    /** What [pickExternal] needs to know about a display — plain values, so it is JVM-testable. */
+    data class Candidate(val id: Int, val widthPx: Int, val heightPx: Int, val on: Boolean)
+
+    /**
+     * Which of the non-default displays the picture goes to, or null for none.
+     *
+     * A pair of glasses in its 3D mode is unmistakable — a 32:9 panel — and wins outright. With
+     * none, the glasses are in 2D and look like any other screen, so the choice is between
+     * whatever else the device has. Two rules then, both learnt from a phone with a small second
+     * screen on its back: a display that is switched off cannot take a window at all (the show
+     * fails and the film falls back onto the phone, merely mirrored to the glasses), so it is not
+     * a candidate; and among those that are on the largest is the one somebody plugged in to
+     * watch on. "The first one listed" was the old rule, and the built-in second screen is listed
+     * first.
+     */
+    fun pickExternal(candidates: List<Candidate>): Int? {
+        val usable = candidates.filter { it.on && it.widthPx > 0 && it.heightPx > 0 }
+        usable.firstOrNull { it.widthPx.toFloat() / it.heightPx >= ULTRAWIDE_RATIO }?.let { return it.id }
+        return usable.maxByOrNull { it.widthPx.toLong() * it.heightPx }?.id
+    }
+
     fun findUltraWideExternalDisplay(context: Context): Display? {
         val dm = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
         // Prefer presentation displays
-        val candidates = (dm.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
+        val displays = (dm.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
             .asList() + dm.displays.asList())
             .distinctBy { it.displayId }
             .filter { it.displayId != Display.DEFAULT_DISPLAY }
-        for (d in candidates) {
-            val size = android.graphics.Point()
-            val metrics = android.util.DisplayMetrics()
-            // Best effort; on modern devices, use getRealMetrics if possible via context.createDisplayContext(d)
+        val candidates = displays.map { d ->
+            var w = 0
+            var h = 0
             try {
-                val ctx = context.createDisplayContext(d)
-                val res = ctx.resources.displayMetrics
-                val w = res.widthPixels
-                val h = res.heightPixels.takeIf { it > 0 } ?: 1
-                val ratio = w.toFloat() / h.toFloat()
-                if (ratio >= ULTRAWIDE_RATIO) return d
+                val res = context.createDisplayContext(d).resources.displayMetrics
+                w = res.widthPixels
+                h = res.heightPixels
             } catch (_: Throwable) {
-                // Fallback using deprecated metrics
-                d.getMetrics(metrics)
-                val w = metrics.widthPixels
-                val h = metrics.heightPixels.takeIf { it > 0 } ?: 1
-                val ratio = w.toFloat() / h.toFloat()
-                if (ratio >= ULTRAWIDE_RATIO) return d
+                val metrics = android.util.DisplayMetrics()
+                @Suppress("DEPRECATION") d.getMetrics(metrics)
+                w = metrics.widthPixels
+                h = metrics.heightPixels
             }
+            Candidate(d.displayId, w, h, on = d.isValid && d.state != Display.STATE_OFF)
         }
-        // If no ultrawide found, return the first available external display
-        return candidates.firstOrNull()
+        val id = pickExternal(candidates) ?: return null
+        return displays.firstOrNull { it.displayId == id }
     }
 
     fun startOnBestDisplay(activity: Activity, intent: Intent) {

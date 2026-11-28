@@ -1,0 +1,45 @@
+package com.teleteh.xplayer2.player
+
+/**
+ * Guessing, from its shape alone, whether a video is an ordinary picture or a stereo pair — for
+ * files that carry no stereo metadata, which is most of them.
+ *
+ * The shapes that give a pair away are the ones no ordinary film has: twice as wide as a film
+ * (side by side) or a film stacked on itself (over-under, close to square). The trap is a phone
+ * held upright: its video is taller than it is wide too, and was being taken for an over-under
+ * pair — so the 2D→3D conversion, offered only for ordinary pictures, never appeared for it.
+ * Two things tell them apart. A camera stores an upright recording as a landscape frame plus a
+ * rotation, and nothing mastered as a stereo film is stored rotated. And an upright phone frame is
+ * narrower than any stacked film: 9:16 is 0.56, while the tallest stack in use, two 4:3 pictures,
+ * is 0.67.
+ */
+object SourceLayoutRule {
+    const val MONO = 0
+    const val SBS = 1
+    const val OU = 2
+
+    /** At or above this a frame is two films side by side (32:9 is 3.56; a single scope film 2.39). */
+    private const val SBS_MIN_ASPECT = 2.6f
+
+    /** At or below this a frame is a film stacked on itself (two 16:9 pictures are 0.89). */
+    private const val OU_MAX_ASPECT = 1.05f
+
+    /** Below this it is an upright phone frame, not a stack. */
+    private const val OU_MIN_ASPECT = 0.62f
+
+    /**
+     * [width] × [height] as displayed (rotation already applied); [rotationDegrees] is the
+     * rotation the container asked for, 0 when it asked for none.
+     */
+    fun guess(width: Int, height: Int, rotationDegrees: Int = 0): Int {
+        if (width <= 0 || height <= 0) return MONO
+        if (rotationDegrees % 180 != 0) return MONO
+        val aspect = width.toFloat() / height
+        return when {
+            aspect >= SBS_MIN_ASPECT -> SBS
+            aspect < OU_MIN_ASPECT -> MONO
+            aspect <= OU_MAX_ASPECT -> OU
+            else -> MONO
+        }
+    }
+}
