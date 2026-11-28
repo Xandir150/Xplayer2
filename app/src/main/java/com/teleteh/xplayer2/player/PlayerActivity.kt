@@ -129,6 +129,18 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // iOS has to synthesise a scene itself and asks first, while here the platform is doing
         // it and has already said it can, so the honest default is on.
         const val SPATIAL_PREFS = "audio"
+        const val PRESENTATION_MAX_RETRIES = 12
+        const val PRESENTATION_RETRY_MS = 250L
+        const val HEAD_LOCK_PREFS = "head_lock"
+        const val HEAD_LOCK_MODE_KEY = "mode"
+        const val HEAD_LOCK_SCALE_KEY = "scale"
+        const val HEAD_LOCK_TILT_KEY = "tilt_with_head"
+        const val HEAD_LOCK_CURVED_KEY = "curved"
+        const val HEAD_LOCK_OFF = 0
+        const val HEAD_LOCK_PINNED = 1
+        const val HEAD_LOCK_FOLLOW = 2
+        const val IMU_OWNER = "player"
+        const val IMU_KEEPALIVE_MS = 2000L
         const val SPATIAL_KEY = "spatial_audio"
         const val EXTRA_START_POSITION_MS = "start_position_ms"
         const val EXTRA_TITLE = "title"
@@ -320,6 +332,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     private var swapEyes: Boolean = false
     // No need for reentrancy guard when we don't call show/hide inside listener
     private var lastVideoWidth: Int = 0
+    /** Rotation the container asked for — an upright camera recording has one; see [SourceLayoutRule]. */
+    private var lastVideoRotation = 0
     private var lastVideoHeight: Int = 0
     // Source layout detected from container metadata (Media3 Format.stereoMode).
     // null means "no explicit metadata; fall back to aspect-ratio heuristic".
@@ -751,6 +765,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         currentPipeline = VideoPipeline.GL
         lastVideoWidth = 0
         lastVideoHeight = 0
+        lastVideoRotation = 0
         loadFromIntent(intent)
     }
 
@@ -1219,6 +1234,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                     override fun onVideoSizeChanged(videoSize: VideoSize) {
                         lastVideoWidth = videoSize.width
                         lastVideoHeight = videoSize.height
+                        lastVideoRotation = player?.videoFormat?.rotationDegrees ?: 0
                         activeGlView()?.updateVideoAspectRatio(videoSize.width, videoSize.height)
                         // Re-derive the whole render mode from the now-known frame size.
                         applyRenderMode()
@@ -1522,6 +1538,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // Release our hold on the glasses USB link (ref-counted; MainActivity keeps it alive if
         // it's in the foreground). Done after stopLazy3d() so the IMU stream is halted first.
         // Strictly the same instance onCreate registered on — see the comment there.
+        uiHandler.removeCallbacks(presentationRetry)
+        uiHandler.removeCallbacks(imuKeepAlive)
+        acquiredGlasses?.setImuStreaming(false, IMU_OWNER)
+        pcImuStreaming = false
         acquiredGlasses?.unregister()
         acquiredGlasses = null
         releaseLoudnessEnhancer()
@@ -2025,6 +2045,16 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     // Backward-compat alias used by getSelectedAudioTrackIndex/selectAudioTrack remote control API
     private fun applyAudioSelection(item: TrackMenuItem) = applyTrackSelection(item, C.TRACK_TYPE_AUDIO)
 
+    private var presentationRetries = 0
+    private val presentationRetry = Runnable {
+        if (!isFinishing && !isDestroyed && presentation == null &&
+            lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        ) {
+            tryShowExternalPresentation()
+            showRemoteControlFront()
+        }
+    }
+
     private fun tryShowExternalPresentation() {
         // Find external display for Presentation
         val ext = DisplayUtils.findUltraWideExternalDisplay(this) ?: run {
@@ -2083,6 +2113,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         presentationDisplayId = ext.displayId
         try {
             pres.show()
+            presentationRetries = 0
+            uiHandler.removeCallbacks(presentationRetry)
             // A panel this cast has had: losing it later is an ending, and one the user can see
             // the cause of. (The reconcile records the same fact, but a presentation can be raised
             // from the lifecycle without one having run.)
@@ -2106,9 +2138,19 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             updatePcLinkImu()
             if (lazy3dEnabled) reapplyLazy3dToActiveView()
         } catch (e: Throwable) {
-            android.util.Log.e("XPlayer2", "Failed to show Presentation", e)
+            android.util.Log.e("XPlayer2", "Failed to show Presentation (attempt ${presentationRetries + 1})", e)
             presentation = null
             presentationDisplayId = -1
+            // The display is there — it was just picked — but the system can still refuse the
+            // window for a moment: the main screen's menu mirror is a presentation on these same
+            // glasses and is only taken down once this activity has finished coming forward, and
+            // newer Android allows one presentation per display. Nothing else would ever ask
+            // again (no display is added or removed), which left the film on the phone, mirrored.
+            if (presentationRetries < PRESENTATION_MAX_RETRIES) {
+                presentationRetries++
+                uiHandler.removeCallbacks(presentationRetry)
+                uiHandler.postDelayed(presentationRetry, PRESENTATION_RETRY_MS)
+            }
             // Restore local rendering
             foldPlayerLayout?.refresh()
             glView?.visibility = View.VISIBLE
@@ -2351,13 +2393,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             C.STEREO_MODE_TOP_BOTTOM -> return SourceLayout.Ou
             C.STEREO_MODE_MONO -> return SourceLayout.Mono
         }
-        val w = lastVideoWidth
-        val h = lastVideoHeight
-        if (w <= 0 || h <= 0) return SourceLayout.Mono
-        val aspect = w.toFloat() / h.toFloat()
-        return when {
-            aspect >= 2.6f -> SourceLayout.Sbs
-            aspect <= 1.05f -> SourceLayout.Ou
+        return when (SourceLayoutRule.guess(lastVideoWidth, lastVideoHeight, lastVideoRotation)) {
+            SourceLayoutRule.SBS -> SourceLayout.Sbs
+            SourceLayoutRule.OU -> SourceLayout.Ou
             else -> SourceLayout.Mono
         }
     }
@@ -4048,10 +4086,111 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
      * case the desktop renders head-fixed until one exists.
      */
     private fun updatePcLinkImu() {
-        val want = isPcLinkMode && presentation?.isWorldFixedDesktop == true
+        // A film on the glasses with the world-fixed screen switched on needs the same stream.
+        // PC Link keeps its own renderer and its own rule, so the two never apply at once.
+        val film = if (isPcLinkMode) null else presentation?.renderView
+        val headLock = film != null && isHeadLockEnabled()
+        if (headLock) film?.setOrientationProvider { acquiredGlasses?.headOrientationDegrees() }
+        presentation?.renderView?.setSmoothFollow(headLockMode() == HEAD_LOCK_FOLLOW)
+        presentation?.renderView?.setScreenScale(headLockScale())
+        presentation?.renderView?.setRollWithHead(isTiltLockEnabled())
+        presentation?.renderView?.setCurved(isCurvedScreenEnabled())
+        presentation?.renderView?.setWorldFixed(headLock)
+        val want = (isPcLinkMode && presentation?.isWorldFixedDesktop == true) || headLock
+        uiHandler.removeCallbacks(imuKeepAlive)
+        if (want) uiHandler.postDelayed(imuKeepAlive, IMU_KEEPALIVE_MS)
         if (want == pcImuStreaming) return
         pcImuStreaming = want
-        acquiredGlasses?.setImuStreaming(want)
+        acquiredGlasses?.setImuStreaming(want, IMU_OWNER)
+    }
+
+    /**
+     * Says "still wanted" every couple of seconds while the screen is pinned.
+     *
+     * Asking once is not enough. A start takes a second or two of USB traffic and is abandoned if
+     * anything stops the stream meanwhile; the glasses re-enumerate when their display mode
+     * changes; and opening another film tears the presentation down and puts it back. Any of them
+     * can leave the stream off while this activity still believes it asked for it — and then the
+     * screen quietly rides with the head until something unrelated happens to restart it. Asking
+     * again is free when the stream is already running.
+     *
+     * It also picks up a glasses controller that did not exist when this activity was created
+     * (a film opened from another app before the main screen had ever been shown).
+     */
+    private val imuKeepAlive = object : Runnable {
+        override fun run() {
+            if (isFinishing || isDestroyed || !pcImuStreaming) return
+            if (acquiredGlasses == null) {
+                acquiredGlasses = MainActivity.glassesControllerForPlayback?.also { it.register() }
+            }
+            acquiredGlasses?.setImuStreaming(true, IMU_OWNER)
+            uiHandler.postDelayed(this, IMU_KEEPALIVE_MS)
+        }
+    }
+
+    // --- World-fixed screen (3-DoF) for films -----------------------------------------------------
+
+    /**
+     * The user's wish, remembered across films: [HEAD_LOCK_OFF] (the screen rides with the head),
+     * [HEAD_LOCK_PINNED] (it stays where it was put) or [HEAD_LOCK_FOLLOW] (pinned, but it comes
+     * back in front once the head has turned well away). Follow by default — it needs no upkeep,
+     * and without head data none of the three changes anything.
+     */
+    fun headLockMode(): Int =
+        getSharedPreferences(HEAD_LOCK_PREFS, MODE_PRIVATE).getInt(HEAD_LOCK_MODE_KEY, HEAD_LOCK_FOLLOW)
+
+    fun isHeadLockEnabled(): Boolean = headLockMode() != HEAD_LOCK_OFF
+
+    /** Whether the screen is pinned right now — the wish is on and the glasses are reporting. */
+    fun isHeadLockTracking(): Boolean = presentation?.renderView?.isHeadTracking() == true
+
+    /** Remote-control entry point: pin the screen in the world, or let it ride with the head. */
+    /** Remote-control entry point: off → pinned → follow → off. Returns the new mode. */
+    fun cycleHeadLockMode(): Int {
+        val next = (headLockMode() + 1) % 3
+        getSharedPreferences(HEAD_LOCK_PREFS, MODE_PRIVATE).edit().putInt(HEAD_LOCK_MODE_KEY, next).apply()
+        updatePcLinkImu()
+        return next
+    }
+
+    /** Size of the pinned screen, remembered across films ([HeadLockMath.DEFAULT_SCREEN_SCALE]). */
+    fun headLockScale(): Float =
+        getSharedPreferences(HEAD_LOCK_PREFS, MODE_PRIVATE)
+            .getFloat(HEAD_LOCK_SCALE_KEY, HeadLockMath.DEFAULT_SCREEN_SCALE)
+
+    /** Remote-control entry point: one notch larger ([steps] > 0) or smaller. Returns the new size. */
+    fun stepHeadLockScale(steps: Int): Float {
+        val next = HeadLockMath.stepScreenScale(headLockScale(), steps)
+        getSharedPreferences(HEAD_LOCK_PREFS, MODE_PRIVATE).edit().putFloat(HEAD_LOCK_SCALE_KEY, next).apply()
+        presentation?.renderView?.setScreenScale(next)
+        return next
+    }
+
+    /** Tilt lock: the pinned screen leans with the head instead of keeping the room's horizon. */
+    fun isTiltLockEnabled(): Boolean =
+        getSharedPreferences(HEAD_LOCK_PREFS, MODE_PRIVATE).getBoolean(HEAD_LOCK_TILT_KEY, false)
+
+    fun toggleTiltLock(): Boolean {
+        val on = !isTiltLockEnabled()
+        getSharedPreferences(HEAD_LOCK_PREFS, MODE_PRIVATE).edit().putBoolean(HEAD_LOCK_TILT_KEY, on).apply()
+        presentation?.renderView?.setRollWithHead(on)
+        return on
+    }
+
+    /** Curved screen: the pinned screen is wrapped round the viewer instead of lying flat. */
+    fun isCurvedScreenEnabled(): Boolean =
+        getSharedPreferences(HEAD_LOCK_PREFS, MODE_PRIVATE).getBoolean(HEAD_LOCK_CURVED_KEY, false)
+
+    fun toggleCurvedScreen(): Boolean {
+        val on = !isCurvedScreenEnabled()
+        getSharedPreferences(HEAD_LOCK_PREFS, MODE_PRIVATE).edit().putBoolean(HEAD_LOCK_CURVED_KEY, on).apply()
+        presentation?.renderView?.setCurved(on)
+        return on
+    }
+
+    /** Put the pinned screen dead ahead of wherever the user is looking now (yaw drifts). */
+    fun recenterHeadLock() {
+        presentation?.renderView?.recenter()
     }
 
     private val pcLinkListener = object : PcLinkClient.Listener {

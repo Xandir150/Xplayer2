@@ -353,6 +353,119 @@
                             android:visibility="gone" />
                     </LinearLayout>
 
+                    <!-- Row: world-fixed screen (3-DoF) | re-centre (only while it is on). Labels are
+                         kept to one short word: half a row is narrow once the icon is in it, and a
+                         label that wraps makes its button taller than its neighbour. -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:baselineAligned="false"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnHeadLock"
+                            style="@style/Widget.XPlayer.RemoteRow"
+                            android:layout_width="0dp"
+                            android:layout_weight="1"
+                            android:layout_height="44dp"
+                            android:text="@string/remote_head_lock_follow"
+                            android:maxLines="1"
+                            android:ellipsize="end"
+                            android:checkable="true"
+                            app:icon="@drawable/ic_glasses" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnRecenter"
+                            style="@style/Widget.XPlayer.RemoteRow"
+                            android:layout_width="0dp"
+                            android:layout_weight="1"
+                            android:layout_height="44dp"
+                            android:layout_marginStart="8dp"
+                            android:text="@string/remote_recenter"
+                            android:maxLines="1"
+                            android:ellipsize="end"
+                            app:icon="@drawable/ic_recenter_24" />
+                    </LinearLayout>
+
+                    <!-- Row: pinned-screen size (only while the world-fixed screen is on). -->
+                    <LinearLayout
+                        android:id="@+id/rowScreenSize"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:gravity="center_vertical"
+                        android:baselineAligned="false"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnScreenSmaller"
+                            style="@style/Widget.XPlayer.RemoteRow"
+                            android:gravity="center"
+                            android:paddingStart="0dp"
+                            android:paddingEnd="0dp"
+                            android:textSize="22sp"
+                            android:layout_width="0dp"
+                            android:layout_weight="1"
+                            android:layout_height="44dp"
+                            android:contentDescription="@string/remote_screen_smaller"
+                            android:text="−" />
+
+                        <TextView
+                            android:id="@+id/tvScreenSize"
+                            android:layout_width="0dp"
+                            android:layout_weight="2"
+                            android:layout_height="wrap_content"
+                            android:gravity="center"
+                            android:textAppearance="@style/TextAppearance.XPlayer.Section" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnScreenLarger"
+                            style="@style/Widget.XPlayer.RemoteRow"
+                            android:layout_width="0dp"
+                            android:layout_weight="1"
+                            android:layout_height="44dp"
+                            android:contentDescription="@string/remote_screen_larger"
+                            android:gravity="center"
+                            android:paddingStart="0dp"
+                            android:paddingEnd="0dp"
+                            android:textSize="22sp"
+                            android:text="+" />
+                    </LinearLayout>
+
+                    <!-- Row: tilt lock | curved screen (only while the world-fixed screen is on). -->
+                    <LinearLayout
+                        android:id="@+id/rowScreenShape"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:baselineAligned="false"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnTiltLock"
+                            style="@style/Widget.XPlayer.RemoteRow"
+                            android:layout_width="0dp"
+                            android:layout_weight="1"
+                            android:layout_height="44dp"
+                            android:text="@string/remote_tilt_lock"
+                            android:maxLines="1"
+                            android:ellipsize="end"
+                            android:checkable="true" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnCurved"
+                            style="@style/Widget.XPlayer.RemoteRow"
+                            android:layout_width="0dp"
+                            android:layout_weight="1"
+                            android:layout_height="44dp"
+                            android:layout_marginStart="8dp"
+                            android:text="@string/remote_curved"
+                            android:maxLines="1"
+                            android:ellipsize="end"
+                            android:checkable="true" />
+                    </LinearLayout>
+
                     <!-- Row: aspect ratio | quality (quality appears only for multi-quality sources). -->
                     <LinearLayout
                         android:layout_width="match_parent"

@@ -41,6 +41,11 @@ android {
     buildTypes {
         // Local device validation without Android's debug-only compatibility dialogs.
         // Keep the debug certificate so installation preserves existing tester data.
+        // Installs beside the Play build (different signature, so it could never update it).
+        getByName("debug") {
+            applicationIdSuffix = ".dof"
+            versionNameSuffix = "-3dof"
+        }
         create("preview") {
             initWith(getByName("debug"))
             isDebuggable = false
@@ -83,7 +88,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_11
     }
     androidResources {
-        localeFilters += listOf("en", "ru", "es", "zh")
+        localeFilters += listOf("en", "ru", "es", "zh", "tr")
     }
     externalNativeBuild {
         cmake {

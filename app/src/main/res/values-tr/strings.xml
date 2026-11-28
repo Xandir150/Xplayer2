@@ -1,0 +1,335 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="press_back_again_to_exit">Çıkmak için Geri\'ye tekrar basın</string>
+
+    <!-- Tabs -->
+    <string name="tab_recent">Son</string>
+    <string name="tab_files">Dosyalar</string>
+    <string name="tab_network">Ağ</string>
+    <string name="tab_pc_mirror">PC-Mirror</string>
+
+    <!-- Player menu -->
+    <string name="menu_audio">Ses parçası</string>
+    <string name="menu_subtitle">Altyazı</string>
+    <string name="menu_stereo">Stereo: değiştir</string>
+    <string name="menu_stereo_short">SBS</string>
+    <string name="menu_back">Geri</string>
+    <string name="select_audio_track">Ses parçası seçin</string>
+    <string name="select_subtitle">Altyazı seçin</string>
+    <string name="quality">Kalite</string>
+    <string name="subtitle_off">Kapalı</string>
+    <string name="subtitle_none">Altyazı yok</string>
+
+    <!-- Volume boost -->
+    <string name="volume_boost_off">Ses yükseltme: kapalı</string>
+    <string name="spatial_audio_on">Uzamsal ses: açık</string>
+    <string name="spatial_audio_off">Uzamsal ses: kapalı</string>
+    <string name="volume_boost_with_value">Ses yükseltme: +%1$d dB</string>
+
+    <!-- Stereo modes -->
+    <string name="stereo_mode_normal">Stereo modu: Normal</string>
+    <string name="stereo_mode_sbs">Stereo modu: SBS</string>
+
+    <!-- Player controls overlay -->
+    <string name="player_back">Geri</string>
+    <string name="player_ou_to_sbs">OU➤SBS</string>
+    <string name="player_auto">Otomatik</string>
+    <string name="player_shift">Kaydırma</string>
+    <string name="player_rewind">10 sn geri</string>
+    <string name="player_play_pause">Oynat/Duraklat</string>
+    <string name="player_forward">10 sn ileri</string>
+    <string name="player_stop_playback">Oynatmayı durdur</string>
+
+    <!-- Remote control -->
+    <string name="remote_now_playing">Şimdi oynatılıyor</string>
+    <string name="remote_3d_mode">3D modu</string>
+    <string name="remote_ou_to_sbs">OU→SBS</string>
+    <string name="remote_auto">Otomatik</string>
+    <string name="remote_head_lock_off">3DoF kapalı</string>
+    <string name="remote_head_lock_pinned">Sabit</string>
+    <string name="remote_head_lock_follow">Takip</string>
+    <string name="remote_recenter">Ortala</string>
+    <string name="remote_screen_size">Boyut %1$d%%</string>
+    <string name="remote_screen_smaller">Ekranı küçült</string>
+    <string name="remote_screen_larger">Ekranı büyüt</string>
+    <string name="remote_tilt_lock">Yatarak izle</string>
+    <string name="remote_curved">Kavisli</string>
+    <string name="remote_shift">Kaydırma</string>
+    <string name="swap_eyes_off">Sol ve sağ göz görüntülerini değiştir (kapalı)</string>
+    <string name="swap_eyes_on">Sol ve sağ göz görüntüleri değiştirildi (açık)</string>
+    <string name="remote_lazy3d">2D→3D</string>
+    <string name="remote_lazy3d_starting">2D→3D — başlatılıyor…</string>
+    <string name="remote_audio_track">Ses parçası</string>
+    <string name="remote_stop_playback">Oynatmayı durdur</string>
+
+    <!-- Glasses -->
+    <string name="glasses_mode">Gözlük modu</string>
+    <string name="glasses_mode_title">Gözlük görüntü modu</string>
+    <string name="glasses_mode_current">Geçerli: %1$s — değiştirmek için dokunun</string>
+    <string name="glasses_mode_2d">2D %1$dHz</string>
+    <string name="glasses_mode_3d_sbs">3D SBS %1$dHz</string>
+    <string name="glasses_mode_3d_half">3D yarım SBS %1$dHz (1920×1080)</string>
+    <string name="glasses_mode_2d_plain">2D</string>
+    <string name="glasses_mode_3d_plain">3D (SBS)</string>
+    <string name="glasses_disabled_while_playing">Gözlük modunu değiştirmek için oynatmayı duraklatın</string>
+    <string name="glasses_needs_permission">Gözlük için USB izni gerekiyor</string>
+    <string name="glasses_not_3d_warning">Gözlüğünüz 3D modunda görünmüyor — görüntü doğru görünmeyecek. Gözlüğü 3D (SBS) moduna alın.</string>
+    <string name="glasses_send_failed">Gözlük modu değiştirilemedi</string>
+    <string name="glasses_brand_unsupported">Gözlük görüntü modunu değiştirmek için uygulamaya dahil olmayan kapalı kaynaklı %1$s SDK\'sı gerekiyor. Şimdilik modu değiştirmek için lütfen gözlüğün kendi menüsünü kullanın.</string>
+    <string name="glasses_rayneo_manual">RayNeo Air, 2D/3D geçişini gözlüğün üzerinden yapar: Ses düğmesine (sol sap) ve Parlaklık düğmesine (sağ sap) aynı anda basın. Bağlantıyı kestiğinizde 3D kendiliğinden kapanır.</string>
+    <string name="glasses_not_connected">USB\'de desteklenen bir XR gözlük algılanmadı. Gözlüğü takın (XREAL Air / Air 2 / Air 2 Pro / Air 2 Ultra / One / One Pro / One S) ve istendiğinde USB izni verin.</string>
+    <string name="glasses_not_connected_companion">XPlayer2 bu gözlüğü USB üzerinden kontrol edemiyor. Gözlüğün cihazın ekranı olduğu Pocket TV gibi yardımcı cihazlarda bu normaldir. 2D/3D geçişini gözlükteki düğmelerle yapın. Ekran 32:9 olduğunda arayüz iki göz için yan yana gösterilir.</string>
+    <string name="glasses_fallback_name">Gözlük</string>
+
+    <string name="pclink_get_desktop_app">Masaüstü uygulaması mı gerekiyor? xplayer2.app/#pclink adresinden indirin</string>
+    <!-- Lazy 3D -->
+    <string name="lazy3d_downloading">2D→3D derinlik modeli indiriliyor (~65 MB)…</string>
+    <string name="lazy3d_downloaded">2D→3D derinlik modeli hazır</string>
+    <string name="lazy3d_download_failed">2D→3D derinlik modeli indirilemedi</string>
+    <string name="lazy3d_download_failed_host">3D modeli %1$s adresinden indirilemedi — bağlantınızı kontrol edin</string>
+    <string name="lazy3d_thermal_reduced">2D→3D kalitesi düşürüldü — cihaz ısınıyor</string>
+    <string name="lazy3d_thermal_paused">Cihazı soğutmak için 2D→3D derinlik güncellemeleri duraklatıldı</string>
+
+    <!-- Depth model picker -->
+    <string name="depth_model_picker_title">2D→3D — derinlik modeli</string>
+    <string name="depth_model_picker_subtitle">Beta testi — karşılaştırmak için birini seçin</string>
+    <string name="depth_model_label_midas">MiDaS small — hızlı (geçerli varsayılan)</string>
+    <string name="depth_model_label_v_model">V-Model — DA-V2 damıtmamız (beta)</string>
+
+    <!-- Network -->
+    <string name="network_enter_url">URL yapıştırın (http, https, msf, content)</string>
+    <string name="network_open">Aç</string>
+    <string name="network_add_share">Paylaşım ekle</string>
+    <string name="network_smb_name">Ad</string>
+    <string name="network_smb_uri">SMB URI (ör. smb://server/share)</string>
+    <string name="network_smb_user">Kullanıcı adı (boş = misafir)</string>
+    <string name="network_smb_password">Parola</string>
+    <string name="network_smb_domain">Etki alanı (isteğe bağlı)</string>
+    <string name="smb_login_title">Oturum açın: %s</string>
+    <string name="smb_open_failed">Paylaşım açılamıyor: %s</string>
+    <string name="network_enter_url_error">Önce bir URL girin</string>
+    <string name="network_url_invalid">Geçersiz URL</string>
+    <string name="network_open_failed">Açılamadı: %1$s</string>
+    <string name="dlna_not_found">DLNA: ContentDirectory bulunamadı</string>
+    <string name="dlna_browse_failed">DLNA\'da gezinilemedi: %1$s</string>
+    <string name="dlna_list_truncated">Klasör çok büyük; yalnızca ilk öğeler gösteriliyor</string>
+
+    <!-- PC Link (PC -> glasses desktop streaming) -->
+    <string name="pclink_title">PC Link</string>
+    <string name="pclink_row_subtitle">Bilgisayarınızın ekranını yayınlayın</string>
+    <string name="pclink_manual_ip_hint">PC IP adresi (ör. 192.168.1.10)</string>
+    <string name="pclink_connect">Bağlan</string>
+    <string name="pclink_discovered_label">Ağınızda bulunanlar</string>
+    <string name="pclink_refresh">Yenile</string>
+    <string name="pclink_empty">Burada görmek için bilgisayarınızda XPlayer Link\'i başlatın</string>
+    <string name="pclink_connecting">Bağlanıyor…</string>
+    <string name="pclink_invalid_host">Geçerli bir IP adresi veya ana makine adı girin</string>
+    <string name="pclink_error_ipv6_unsupported">IPv6 adresleri henüz desteklenmiyor — XPlayer Link\'te gösterilen IPv4 adresini kullanın</string>
+    <string name="pclink_manual_unreachable">Bu adreste XPlayer Link\'e ulaşılamadı</string>
+    <string name="pclink_recentered">Ekran yeniden ortalandı</string>
+    <string name="pclink_audio_on">Ses: gözlük</string>
+    <string name="pclink_audio_muted">Ses: bilgisayar</string>
+    <string name="pclink_ended_for_playback">PC Link bağlantısı kesildi</string>
+
+    <string name="pclink_find_pc">PC\'nizi bulun</string>
+    <string name="pclink_add_pc">Bilgisayar ekle</string>
+    <string name="pclink_disconnect">Bağlantıyı kes</string>
+    <string name="pclink_state_connecting">Bağlanıyor…</string>
+    <string name="pclink_state_streaming">Gözlüğe yayınlanıyor</string>
+    <string name="pclink_state_reconnecting">Yeniden bağlanıyor…</string>
+    <string name="pclink_state_failed">Bağlantı kesildi</string>
+
+    <string name="pclink_stat_fps">Kare</string>
+    <string name="pclink_stat_bitrate">Bit hızı</string>
+
+    <string name="pclink_stats_details">Ayrıntılar</string>
+    <string name="pclink_details_show">Ayrıntıları göster</string>
+    <string name="pclink_details_hide">Ayrıntıları gizle</string>
+    <string name="pclink_stat_latency">Ağ gecikmesi</string>
+    <string name="pclink_stat_format">Yayın biçimi</string>
+    <string name="pclink_stat_dropped">Atlanan kareler</string>
+    <string name="pclink_stat_audio_output">Ses çıkışı</string>
+    <string name="pclink_stat_audio_buffer">Ses arabelleği</string>
+    <string name="pclink_stat_skew">Ses/görüntü kayması</string>
+    <string name="pclink_stat_audio_dropouts">Ses kesintileri</string>
+
+    <!-- Units -->
+    <string name="pclink_value_fps">%1$s fps</string>
+    <string name="pclink_value_mbps">%1$s Mbps</string>
+    <string name="pclink_value_ms">%1$s ms</string>
+    <string name="pclink_value_format">%1$s · %2$d×%3$d · %4$s</string>
+    <string name="pclink_value_audio_format">%1$d kHz · %2$d kanal</string>
+    <string name="pclink_value_none">—</string>
+
+    <string name="pclink_section_audio">Ses</string>
+    <string name="pclink_audio_to_glasses">Ses — gözlükte</string>
+    <string name="pclink_audio_to_computer">Ses: bilgisayarda</string>
+    <string name="pclink_audio_hint_glasses">Siz buradan dinlerken bilgisayar sessiz kalır</string>
+    <string name="pclink_audio_hint_computer">Ses bilgisayarda çalıyor</string>
+    <string name="pclink_audio_none">Bu PC hiç ses göndermiyor</string>
+
+    <string name="pclink_paired_label">Bilgisayarlarınız</string>
+    <string name="pclink_paired_no_address">Adres henüz kaydedilmedi</string>
+    <string name="pclink_paired_empty">Henüz bilgisayar yok — eklemek için + simgesine dokunun</string>
+    <string name="pclink_paired_unreachable">Bu bilgisayara ulaşılamadı. Üzerinde XPlayer Link\'in çalıştığından emin olun.</string>
+    <string name="pclink_open_remote">Kumandayı aç</string>
+
+    <string name="pclink_needs_glasses_title">Gözlüğünüzü bağlayın</string>
+    <string name="pclink_needs_glasses_body">PC Link, bilgisayarınızın ekranını XR gözlüğe yansıtır. Gözlüğü bu telefona takın (veya harici bir ekran bağlayın) ve tekrar deneyin.</string>
+
+    <string name="pclink_recenter">Ekranı yeniden ortala</string>
+    <string name="pclink_remote_surface_hint">Ses için yukarı veya aşağı sürükleyin\nYeniden ortalamak için uzun basın</string>
+
+    <string name="pclink_section_input">PC\'yi kontrol edin</string>
+    <string name="pclink_input_control">Fare ve klavye</string>
+    <string name="pclink_input_absolute">Dokunmatik alan = ekran</string>
+    <string name="pclink_input_keyboard">PC\'de yazın</string>
+    <string name="pclink_input_hint_ready">Hareket için sürükleyin, tıklamak için dokunun, kaydırmak için iki parmak kullanın</string>
+    <string name="pclink_input_hint_absolute">İmleci göndermek için alanda bir noktaya dokunun</string>
+    <string name="pclink_input_hint_captured">Fare yakalandı — Geri tuşu serbest bırakır</string>
+    <string name="pclink_input_hint_not_encrypted">Bu bağlantı şifreli değil, bu yüzden kontrol kapalı. Bu PC\'yi unutun ve yeniden eşleştirin.</string>
+    <string name="pclink_input_hint_operator_off">PC\'de \"bu telefonun beni kontrol etmesine izin ver\" seçeneğini açın.</string>
+    <string name="pclink_input_surface_hint">Hareket için sürükleyin · tıklamak için dokunun\nKaydırmak için iki parmak</string>
+
+    <string name="pclink_section_depth">3D derinlik</string>
+    <string name="pclink_depth_strength">Güç</string>
+    <string name="pclink_depth_convergence">Yakınsama</string>
+    <string name="pclink_depth_reset">Varsayılanlara sıfırla</string>
+    <string name="pclink_depth_off">3D, PC\'deki XPlayer Link\'te kapalı</string>
+
+    <string name="pclink_stat_pc_capture">PC yakalama</string>
+    <string name="pclink_stat_pc_encode">PC kodlama</string>
+    <string name="pclink_stat_pc_encode_time">PC kodlama süresi</string>
+    <string name="pclink_stat_pc_sent">PC gönderimi</string>
+
+    <string name="pclink_media_previous">Önceki parça</string>
+    <string name="pclink_media_play_pause">PC\'de oynat veya duraklat</string>
+    <string name="pclink_media_next">Sonraki parça</string>
+    <string name="pclink_media_volume_down">PC sesini kıs</string>
+    <string name="pclink_media_volume_up">PC sesini aç</string>
+    <string name="pclink_media_mute">PC\'nin sesini kapat</string>
+
+    <!-- PC Link pairing -->
+    <string name="pclink_pair_title">\"%1$s\" ile eşleştirilsin mi?</string>
+    <string name="pclink_pair_body">PC\'nizde aynı kodun göründüğünden emin olun:</string>
+    <string name="pclink_pair_hint">Kodlar farklıysa veya PC\'de kod görünmüyorsa İptal\'e dokunun.</string>
+    <string name="pclink_pair_code_description">Eşleştirme kodu</string>
+    <string name="pclink_pair_accept">Eşleştir</string>
+    <string name="pclink_pairing_progress">Eşleştiriliyor…</string>
+    <string name="pclink_authenticating">Bu PC kontrol ediliyor…</string>
+    <string name="pclink_paired_badge">Eşleştirildi</string>
+
+    <!-- Pairing outcomes -->
+    <string name="pclink_pair_cancelled">Eşleştirme iptal edildi.</string>
+    <string name="pclink_pair_failed">Eşleştirme başarısız oldu. Tekrar deneyin.</string>
+    <string name="pclink_pair_busy">Bu PC zaten başka bir cihazla eşleştiriliyor.</string>
+    <string name="pclink_pair_rate_limited">Çok fazla deneme yapıldı. Biraz bekleyip tekrar deneyin.</string>
+    <string name="pclink_pair_version">Bu PC için daha yeni bir XPlayer sürümü gerekiyor.</string>
+    <string name="pclink_pair_timeout">Zamanında onaylanmadı. Tekrar deneyin.</string>
+    <string name="pclink_pair_lost">Bu PC ile bağlantı kesildi.</string>
+    <string name="pclink_auth_failed">Bu PC doğrulanamadı. Biri ağınıza müdahale ediyor olabilir veya eşleştirme bozulmuş olabilir.</string>
+    <string name="pclink_encryption_required">Bu bağlantı şifreli değildi, oysa bu PC daha önce şifreleme kullandı. Biri ağınıza müdahale ediyor olabilir veya PC, XPlayer Link\'in eski bir sürümüne dönmüş olabilir \u2014 bunu siz yaptıysanız PC\'yi unutup yeniden eşleştirin.</string>
+
+    <string name="pclink_stream_auth_failed">bu PC doğrulanamadı. Biri ağınıza müdahale ediyor olabilir veya eşleştirme bozulmuş olabilir.</string>
+    <string name="pclink_stream_auth_error">bu PC\'de oturum açılamadı. Yeniden bağlanmayı deneyin.</string>
+    <string name="pclink_stream_encryption_required">bu bağlantı şifreli değildi, oysa bu PC daha önce şifreleme kullandı. Biri ağınıza müdahale ediyor olabilir.</string>
+    <string name="pclink_stream_unknown_client">bu PC artık cihazınızı tanımıyor.</string>
+    <string name="pclink_stream_reconnecting">yeniden bağlanıyor (%1$d)</string>
+    <string name="pclink_stream_disconnected">bağlantı kesildi: %1$s</string>
+
+    <string name="pclink_repair_title">Yeniden eşleştirilsin mi?</string>
+    <string name="pclink_repair_body">Bu PC artık cihazınızı tanımıyor. Yeniden eşleştirilsin mi?</string>
+    <string name="pclink_repair_accept">Yeniden eşleştir</string>
+
+    <string name="pclink_invite_title">\"%1$s\" eşleşmek istiyor</string>
+    <string name="pclink_invite_accept">Bağlan</string>
+    <string name="pclink_invite_ignore">Yoksay</string>
+
+    <string name="pclink_forget_title">\"%1$s\" unutulsun mu?</string>
+    <string name="pclink_forget_body">Bir sonraki bağlantınızda bu PC\'nin yeni bir kodla yeniden eşleştirilmesi gerekecek.</string>
+    <string name="pclink_forget">Bu PC\'yi unut</string>
+    <string name="pclink_forgotten">\"%1$s\" unutuldu</string>
+
+    <!-- Common -->
+    <string name="common_add">Ekle</string>
+    <string name="common_cancel">İptal</string>
+    <string name="delete">Sil</string>
+    <string name="recent_deleted">Silindi</string>
+    <string name="recent_delete_confirm">Son oynatılanlardan kaldırılsın mı?</string>
+    <string name="undo">Geri al</string>
+    <string name="stop">Durdur</string>
+
+    <!-- Errors / status -->
+    <string name="error_invalid_input">Girdiğiniz bilgileri kontrol edin</string>
+    <string name="loading_stream">Video yükleniyor…</string>
+    <string name="stream_extraction_failed">Video akışı alınamadı</string>
+    <string name="file_unavailable">Dosya kullanılamıyor. Lütfen yeniden seçin.</string>
+    <string name="file_open_failed">Dosya açılamadı: %1$s</string>
+
+    <!-- Playback notification -->
+    <string name="playback_channel_name">Oynatma</string>
+    <string name="playback_channel_description">Harici ekran için oynatma bildirimi</string>
+    <string name="playing_on_external_display">Harici ekranda oynatılıyor</string>
+
+    <!-- Files fragment -->
+    <string name="file_picker_open">Video aç</string>
+
+    <!-- Recent fragment -->
+    <string name="recent_empty">Son oynatılanlar: boş</string>
+    <string name="source_type">Kaynak türü</string>
+
+    <!-- Dialogs -->
+    <string name="dialog_audio_track_title">Ses parçası</string>
+
+    <!-- DLNA list items -->
+    <string name="dlna_up_subtitle">Yukarı</string>
+    <string name="dlna_folder_subtitle">Klasör</string>
+    <string name="dlna_device_fallback">DLNA cihazı</string>
+
+    <!-- Recent subtitle -->
+    <string name="recent_position_prefix">Konum: </string>
+
+    <!-- Hughey VK 3D-films shortcut (Network tab) -->
+    <string name="network_hughey">Hughey</string>
+    <string name="network_hughey_added">Hughey kaynağı eklendi</string>
+    <string name="vk_club_empty">Video bulunamadı</string>
+    <string name="vk_club_boosty">Boosty\'de Hughey</string>
+    <string name="vk_club_search_hint">Başlığa göre ara</string>
+
+    <!-- Remote redesign section captions -->
+    <string name="remote_now_playing_label">Şimdi oynatılıyor</string>
+    <string name="remote_section_display">Görüntü</string>
+    <string name="remote_section_audio">Ses &amp; altyazı</string>
+    <string name="remote_touchpad_hint">Dokunun — oynat / duraklat\nKaydırın ⇆ — ±10 sn\nKaydırın ⇅ — ses\nEkran kendiliğinden kararır — uyandırmak için dokunun</string>
+    <string name="remote_page_handle_desc">Düğmeler ile dokunmatik alan arasında geçiş yapmak için kaydırın veya dokunun</string>
+    <string name="remote_button_page_hint">Dokunun — oynat / duraklat\nKaydırın veya çift dokunun ⇆ — ±10 sn</string>
+
+    <!-- Yandex Disk public-link browser -->
+    <string name="yadisk_title">Yandex Disk</string>
+    <string name="yadisk_empty">Burada video yok</string>
+    <string name="yadisk_error">Bu Yandex Disk bağlantısı açılamadı</string>
+    <string name="yadisk_folder">Klasör</string>
+
+    <!-- Mail.ru Cloud public-link browser -->
+    <string name="mailru_title">Mail.ru Cloud</string>
+    <string name="mailru_empty">Burada video yok</string>
+    <string name="mailru_error">Bu Mail.ru Cloud bağlantısı açılamadı</string>
+
+    <!-- XREAL One glasses control (Glasses tab) -->
+    <string name="tab_glasses">Gözlük</string>
+    <string name="xreal_connected">Bağlı</string>
+    <string name="xreal_screen_mode">Ekran modu</string>
+    <string name="xreal_screen_mode_hint">3D, iki gözü tek bir 3840×1080 ekranda gösterir. Normal video için 2D\'yi seçin.</string>
+    <string name="xreal_brightness">Parlaklık</string>
+    <string name="xreal_brightness_value">%1$d / %2$d</string>
+    <string name="xreal_dimmer">Karartma</string>
+    <string name="xreal_dimmer_lightest">En düşük</string>
+    <string name="xreal_dimmer_middle">Orta</string>
+    <string name="xreal_dimmer_dimmest">En yüksek</string>
+    <string name="xreal_last_value_note">Gözlük, parlaklık veya karartma değerini bildirmiyor. Bu uygulamada ayarlanan son değer gösterilir.</string>
+    <string name="xreal_id_label">ID: %1$s</string>
+    <string name="xreal_command_failed">Gözlük komutu kabul etmedi. Tekrar deneyin.</string>
+    <string name="xreal_detail_hd">1080p · %1$d Hz</string>
+    <string name="xreal_detail_sbs">3840×1080 · %1$d Hz</string>
+    <string name="files_hint">Bu telefonda kayıtlı bir video seçin.</string>
+</resources>

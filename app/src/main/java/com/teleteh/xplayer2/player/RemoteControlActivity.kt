@@ -44,6 +44,13 @@ class RemoteControlActivity : AppCompatActivity() {
     private lateinit var btnPlayPause: ImageButton
     private lateinit var btnSbs: MaterialButton
     private lateinit var btnShift: MaterialButton
+    private lateinit var btnHeadLock: MaterialButton
+    private lateinit var btnRecenter: MaterialButton
+    private lateinit var rowScreenSize: View
+    private lateinit var rowScreenShape: View
+    private lateinit var btnTiltLock: MaterialButton
+    private lateinit var btnCurved: MaterialButton
+    private lateinit var tvScreenSize: TextView
     private lateinit var btnResizeMode: MaterialButton
     private lateinit var btnVolumeBoost: MaterialButton
     private lateinit var btnQuality: MaterialButton
@@ -168,6 +175,48 @@ class RemoteControlActivity : AppCompatActivity() {
         btnShift.setOnClickListener {
             hapticClick()
             PlayerActivity.currentInstance?.toggleShift()
+            updateButtons()
+        }
+
+        // World-fixed screen (3-DoF): pin the picture in the room, and put it back in front.
+        btnHeadLock = findViewById(R.id.btnHeadLock)
+        btnRecenter = findViewById(R.id.btnRecenter)
+        btnHeadLock.setOnClickListener {
+            hapticClick()
+            PlayerActivity.currentInstance?.cycleHeadLockMode()
+            updateButtons()
+        }
+        btnRecenter.setOnClickListener {
+            hapticClick()
+            PlayerActivity.currentInstance?.recenterHeadLock()
+        }
+
+        // Tilt lock and curved screen — both only mean something while the screen is pinned.
+        rowScreenShape = findViewById(R.id.rowScreenShape)
+        btnTiltLock = findViewById(R.id.btnTiltLock)
+        btnCurved = findViewById(R.id.btnCurved)
+        btnTiltLock.setOnClickListener {
+            hapticClick()
+            PlayerActivity.currentInstance?.toggleTiltLock()
+            updateButtons()
+        }
+        btnCurved.setOnClickListener {
+            hapticClick()
+            PlayerActivity.currentInstance?.toggleCurvedScreen()
+            updateButtons()
+        }
+
+        // Size of the pinned screen.
+        rowScreenSize = findViewById(R.id.rowScreenSize)
+        tvScreenSize = findViewById(R.id.tvScreenSize)
+        findViewById<MaterialButton>(R.id.btnScreenSmaller).setOnClickListener {
+            hapticTick()
+            PlayerActivity.currentInstance?.stepHeadLockScale(-1)
+            updateButtons()
+        }
+        findViewById<MaterialButton>(R.id.btnScreenLarger).setOnClickListener {
+            hapticTick()
+            PlayerActivity.currentInstance?.stepHeadLockScale(1)
             updateButtons()
         }
 
@@ -343,6 +392,12 @@ class RemoteControlActivity : AppCompatActivity() {
                     // PC Link: long-press re-centers the world-fixed virtual desktop to wherever
                     // the head points right now (gyro yaw drifts over a long session).
                     player.recenterPcLink()
+                    showTouchFeedback("⌖")
+                    return
+                }
+                if (player?.isHeadLockEnabled() == true && player.isHeadLockTracking()) {
+                    // Same eyes-free gesture as PC Link: bring the pinned screen back in front.
+                    player.recenterHeadLock()
                     showTouchFeedback("⌖")
                     return
                 }
@@ -752,6 +807,30 @@ class RemoteControlActivity : AppCompatActivity() {
         val shiftEnabled = player.isShiftEnabled()
         btnShift.isChecked = shiftEnabled
         applyButtonStyle(btnShift, shiftEnabled)
+
+        // World-fixed screen. Re-centre only means something while it is on.
+        val headLock = player.isHeadLockEnabled()
+        btnHeadLock.setText(
+            when (player.headLockMode()) {
+                PlayerActivity.HEAD_LOCK_PINNED -> R.string.remote_head_lock_pinned
+                PlayerActivity.HEAD_LOCK_FOLLOW -> R.string.remote_head_lock_follow
+                else -> R.string.remote_head_lock_off
+            }
+        )
+        btnHeadLock.isChecked = headLock
+        applyButtonStyle(btnHeadLock, headLock)
+        btnRecenter.visibility = if (headLock) View.VISIBLE else View.GONE
+        rowScreenSize.visibility = if (headLock) View.VISIBLE else View.GONE
+        rowScreenShape.visibility = if (headLock) View.VISIBLE else View.GONE
+        val tilt = player.isTiltLockEnabled()
+        btnTiltLock.isChecked = tilt
+        applyButtonStyle(btnTiltLock, tilt)
+        val curved = player.isCurvedScreenEnabled()
+        btnCurved.isChecked = curved
+        applyButtonStyle(btnCurved, curved)
+        tvScreenSize.text = getString(
+            R.string.remote_screen_size, Math.round(player.headLockScale() * 100f)
+        )
 
         // Resize mode (Auto/16:9/...). Label only — no checked state.
         btnResizeMode.text = player.getResizeModeLabel()
