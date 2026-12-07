@@ -129,6 +129,12 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // iOS has to synthesise a scene itself and asks first, while here the platform is doing
         // it and has already said it can, so the honest default is on.
         const val SPATIAL_PREFS = "audio"
+        // Android 17 refuses a second presentation on the glasses while MainActivity's menu
+        // mirror still holds them; it lets go within about a second (issue #17).
+        const val PRESENTATION_MAX_RETRIES = 12
+        const val PRESENTATION_RETRY_MS = 250L
+        const val IMU_OWNER = "player"
+        const val IMU_KEEPALIVE_MS = 2000L
         const val SPATIAL_KEY = "spatial_audio"
         const val EXTRA_START_POSITION_MS = "start_position_ms"
         const val EXTRA_TITLE = "title"
@@ -320,6 +326,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     private var swapEyes: Boolean = false
     // No need for reentrancy guard when we don't call show/hide inside listener
     private var lastVideoWidth: Int = 0
+    /** Rotation the container asked for — an upright camera recording has one; see [SourceLayoutRule]. */
+    private var lastVideoRotation = 0
     private var lastVideoHeight: Int = 0
     // Source layout detected from container metadata (Media3 Format.stereoMode).
     // null means "no explicit metadata; fall back to aspect-ratio heuristic".
@@ -751,6 +759,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         currentPipeline = VideoPipeline.GL
         lastVideoWidth = 0
         lastVideoHeight = 0
+        lastVideoRotation = 0
         loadFromIntent(intent)
     }
 
@@ -1219,6 +1228,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                     override fun onVideoSizeChanged(videoSize: VideoSize) {
                         lastVideoWidth = videoSize.width
                         lastVideoHeight = videoSize.height
+                        lastVideoRotation = player?.videoFormat?.rotationDegrees ?: 0
                         activeGlView()?.updateVideoAspectRatio(videoSize.width, videoSize.height)
                         // Re-derive the whole render mode from the now-known frame size.
                         applyRenderMode()
@@ -1353,7 +1363,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // a `unknown_client` refusal is waiting to take the user back to the connect screen, which
         // it couldn't do while this activity was stopped.
         if (isPcLinkMode && !bouncePcLinkRepair()) connectPcLink()
-        // Try to show Presentation on external display
+        // Try to show Presentation on external display. A fresh start gets a fresh set of retries.
+        presentationRetries = 0
         tryShowExternalPresentation()
         // If the picture is on the goggles, bring the phone-side remote to the front.
         showRemoteControlFront()
@@ -1522,6 +1533,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // Release our hold on the glasses USB link (ref-counted; MainActivity keeps it alive if
         // it's in the foreground). Done after stopLazy3d() so the IMU stream is halted first.
         // Strictly the same instance onCreate registered on — see the comment there.
+        uiHandler.removeCallbacks(presentationRetry)
+        uiHandler.removeCallbacks(imuKeepAlive)
+        acquiredGlasses?.setImuStreaming(false, IMU_OWNER)
+        pcImuStreaming = false
         acquiredGlasses?.unregister()
         acquiredGlasses = null
         releaseLoudnessEnhancer()
@@ -2025,6 +2040,16 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     // Backward-compat alias used by getSelectedAudioTrackIndex/selectAudioTrack remote control API
     private fun applyAudioSelection(item: TrackMenuItem) = applyTrackSelection(item, C.TRACK_TYPE_AUDIO)
 
+    private var presentationRetries = 0
+    private val presentationRetry = Runnable {
+        if (!isFinishing && !isDestroyed && presentation == null &&
+            lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        ) {
+            tryShowExternalPresentation()
+            showRemoteControlFront()
+        }
+    }
+
     private fun tryShowExternalPresentation() {
         // Find external display for Presentation
         val ext = DisplayUtils.findUltraWideExternalDisplay(this) ?: run {
@@ -2083,6 +2108,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         presentationDisplayId = ext.displayId
         try {
             pres.show()
+            presentationRetries = 0
+            uiHandler.removeCallbacks(presentationRetry)
             // A panel this cast has had: losing it later is an ending, and one the user can see
             // the cause of. (The reconcile records the same fact, but a presentation can be raised
             // from the lifecycle without one having run.)
@@ -2106,9 +2133,19 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             updatePcLinkImu()
             if (lazy3dEnabled) reapplyLazy3dToActiveView()
         } catch (e: Throwable) {
-            android.util.Log.e("XPlayer2", "Failed to show Presentation", e)
+            android.util.Log.e("XPlayer2", "Failed to show Presentation (attempt ${presentationRetries + 1})", e)
             presentation = null
             presentationDisplayId = -1
+            // The display is there (it was just picked), but the system can still refuse the
+            // window for a moment: MainActivity's menu mirror is a presentation on the same glasses
+            // and is taken down only in its onStop, and Android 17 allows one presentation per
+            // display. No display event follows, so nothing else would ask again and the film
+            // stayed on the phone, mirrored (issue #17).
+            if (e is WindowManager.InvalidDisplayException && presentationRetries < PRESENTATION_MAX_RETRIES) {
+                presentationRetries++
+                uiHandler.removeCallbacks(presentationRetry)
+                uiHandler.postDelayed(presentationRetry, PRESENTATION_RETRY_MS)
+            }
             // Restore local rendering
             foldPlayerLayout?.refresh()
             glView?.visibility = View.VISIBLE
@@ -2351,13 +2388,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             C.STEREO_MODE_TOP_BOTTOM -> return SourceLayout.Ou
             C.STEREO_MODE_MONO -> return SourceLayout.Mono
         }
-        val w = lastVideoWidth
-        val h = lastVideoHeight
-        if (w <= 0 || h <= 0) return SourceLayout.Mono
-        val aspect = w.toFloat() / h.toFloat()
-        return when {
-            aspect >= 2.6f -> SourceLayout.Sbs
-            aspect <= 1.05f -> SourceLayout.Ou
+        return when (SourceLayoutRule.guess(lastVideoWidth, lastVideoHeight, lastVideoRotation)) {
+            SourceLayoutRule.SBS -> SourceLayout.Sbs
+            SourceLayoutRule.OU -> SourceLayout.Ou
             else -> SourceLayout.Mono
         }
     }
@@ -4049,9 +4082,25 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
      */
     private fun updatePcLinkImu() {
         val want = isPcLinkMode && presentation?.isWorldFixedDesktop == true
+        uiHandler.removeCallbacks(imuKeepAlive)
+        if (want) uiHandler.postDelayed(imuKeepAlive, IMU_KEEPALIVE_MS)
         if (want == pcImuStreaming) return
         pcImuStreaming = want
-        acquiredGlasses?.setImuStreaming(want)
+        acquiredGlasses?.setImuStreaming(want, IMU_OWNER)
+    }
+
+    /**
+     * Repeats "still wanted" every [IMU_KEEPALIVE_MS] while the world-fixed desktop needs the IMU.
+     * One request is not enough: a start takes USB traffic and is dropped when anything stops the
+     * stream meanwhile, and the glasses re-enumerate on a display-mode change. A repeat is free
+     * while the stream runs (issue #17).
+     */
+    private val imuKeepAlive = object : Runnable {
+        override fun run() {
+            if (isFinishing || isDestroyed || !pcImuStreaming) return
+            acquiredGlasses?.setImuStreaming(true, IMU_OWNER)
+            uiHandler.postDelayed(this, IMU_KEEPALIVE_MS)
+        }
     }
 
     private val pcLinkListener = object : PcLinkClient.Listener {
