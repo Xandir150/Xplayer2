@@ -595,8 +595,10 @@ class GlassesController(private val appContext: Context) {
         }
         pendingModePush = push
         mainHandler.postDelayed(push, MODE_PUSH_DELAY_MS)
-        // IMU is started on demand (setImuStreaming) only while the head-gesture menu is shown,
-        // so it doesn't burn power streaming continuously while connected.
+        // IMU is started on demand (setImuStreaming) so it doesn't burn power streaming
+        // continuously while connected — but a wish expressed before the glasses were open
+        // (player raised first, USB permission granted after) is honoured now.
+        if (synchronized(imuOwners) { imuOwners.isNotEmpty() }) startImuTelemetry()
     }
 
     /**
@@ -720,9 +722,24 @@ class GlassesController(private val appContext: Context) {
             floatArrayOf(imuGx, imuGy, imuGz, imuAx, imuAy, imuAz, imuTemp)
         else null
 
-    /** Stream the IMU only while it's actually needed (head-gesture menu shown) to save power. */
-    fun setImuStreaming(enable: Boolean) {
-        if (enable) startImuTelemetry() else stopImuTelemetry()
+    // Who currently wants the IMU. The head-gesture menu and the player's world-fixed screen both
+    // use it and switch it independently; without this the menu going away (which happens exactly
+    // when a film starts) would switch the stream off under the player.
+    private val imuOwners = HashSet<String>()
+
+    /**
+     * Stream the IMU only while somebody actually needs it, to save power. [owner] names the
+     * caller; the stream runs while at least one owner wants it. The wish is remembered, so
+     * glasses that finish connecting later start streaming on their own (see [openDevice]).
+     */
+    fun setImuStreaming(enable: Boolean, owner: String = "menu") {
+        val (changed, wanted) = synchronized(imuOwners) {
+            val c = if (enable) imuOwners.add(owner) else imuOwners.remove(owner)
+            c to imuOwners.isNotEmpty()
+        }
+        // Only a change is worth a line: callers that depend on the stream re-assert it.
+        if (changed) Log.i(TAG, "IMU ${if (enable) "wanted" else "released"} by $owner; streaming=$wanted")
+        if (wanted) startImuTelemetry() else stopImuTelemetry()
     }
 
     private fun sendMcuCommand(msgId: Int, data: ByteArray): Boolean {
