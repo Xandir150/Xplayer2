@@ -17,6 +17,9 @@
     <usb-device vendor-id="13080" product-id="1079" />  <!-- 0x0437 One -->
     <usb-device vendor-id="13080" product-id="1080" />  <!-- 0x0438 One -->
     <usb-device vendor-id="13080" product-id="1086" />  <!-- 0x043e One S -->
+    <usb-device vendor-id="13080" product-id="1085" />  <!-- 0x043d One S -->
+    <usb-device vendor-id="13080" product-id="1088" />  <!-- 0x0440 xbx a01 -->
+    <usb-device vendor-id="13080" product-id="1090" />  <!-- 0x0442 xbx a01+ -->
 
     <!-- VITURE: VID 0x35ca (decimal 13770) -->
     <usb-device vendor-id="13770" product-id="4113" />  <!-- 0x1011 One -->
