@@ -972,6 +972,12 @@ class GlassesController(private val appContext: Context) {
             SupportedDevice(0x3318, 0x0437, Brand.XREAL, "One"),
             SupportedDevice(0x3318, 0x0438, Brand.XREAL, "One"),
             SupportedDevice(0x3318, 0x043e, Brand.XREAL, "One S"),
+            SupportedDevice(0x3318, 0x043d, Brand.XREAL, "One S"),
+            // xbx a01 / a01+: USB HID like the Air line (XRLinuxDriver uses the HID transport for
+            // them). The panel has a 3840x1080 3D mode; the MCU display-mode write is not yet
+            // confirmed on real hardware (XRLinuxDriver marks SBS as unsupported for these PIDs).
+            SupportedDevice(0x3318, 0x0440, Brand.XREAL, "xbx a01"),
+            SupportedDevice(0x3318, 0x0442, Brand.XREAL, "xbx a01+"),
 
             // VITURE — 2D/3D switching via the bundled VITURE One SDK (see VitureController).
             SupportedDevice(0x35ca, 0x1011, Brand.VITURE, "One"),
