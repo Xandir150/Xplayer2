@@ -63,14 +63,18 @@ jobs:
         run: ./gradlew :app:assembleFullRelease --no-daemon --stacktrace
 
       - name: Rename APK
+        # A manual run on a branch such as "claude/foo" gives a ref name with "/". A file name and
+        # an artifact name cannot contain "/", so replace it with "-".
         run: |
           TAG="${GITHUB_REF_NAME:-dev}"
+          TAG="${TAG//\//-}"
+          echo "APK_TAG=$TAG" >> "$GITHUB_ENV"
           mv app/build/outputs/apk/full/release/app-full-release.apk "app/build/outputs/apk/full/release/XPlayer2-${TAG}.apk"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v7
         with:
-          name: XPlayer2-${{ github.ref_name }}
+          name: XPlayer2-${{ env.APK_TAG }}
           path: app/build/outputs/apk/full/release/XPlayer2-*.apk
 
       - name: Attach APK to GitHub Release
