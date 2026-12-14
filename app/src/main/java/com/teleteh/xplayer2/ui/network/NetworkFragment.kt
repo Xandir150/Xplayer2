@@ -14,9 +14,6 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.activity.addCallback
-import androidx.activity.result.ActivityResultLauncher
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
 import androidx.core.net.toUri
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
@@ -29,7 +26,6 @@ import com.teleteh.xplayer2.data.network.DlnaDiscovery
 import com.teleteh.xplayer2.data.network.NetworkItem
 import com.teleteh.xplayer2.data.network.SmbClient
 import com.teleteh.xplayer2.data.network.SmbCredentials
-import com.teleteh.xplayer2.data.network.SmbLoginRequired
 import com.teleteh.xplayer2.data.network.SmbStorage
 import com.teleteh.xplayer2.data.network.WebSourceStore
 import com.teleteh.xplayer2.data.network.WebSourceType
@@ -39,8 +35,12 @@ import com.teleteh.xplayer2.ui.VkClubActivity
 import com.teleteh.xplayer2.ui.YaDiskActivity
 import com.teleteh.xplayer2.ui.util.DisplayUtils
 import com.teleteh.xplayer2.util.WebSourceClassifier
-import kotlinx.coroutines.launch
+import kotlin.coroutines.resume
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
 class NetworkFragment : Fragment(R.layout.fragment_network) {
@@ -57,8 +57,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
     private var currentDlnaDeviceLocation: String? = null
     private val dlnaBackStack = ArrayDeque<String>() // container IDs
     private val smbClient by lazy { SmbClient(requireContext()) }
-    private var currentSmbUri: String? = null
-    private val smbBackStack = ArrayDeque<String>() // parent folder URIs
+    private val navigation = FolderNavigation()
     private val discoveredDevices = mutableListOf<NetworkItem.DlnaDevice>()
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -99,6 +98,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
         }
         refreshHughey()
         btnHughey.setOnClickListener {
+            navigation.cancel()
             startActivity(Intent(requireContext(), VkClubActivity::class.java).apply {
                 putExtra(VkClubActivity.EXTRA_OWNER_ID, "-225720479")
                 putExtra(VkClubActivity.EXTRA_TITLE_FILTER, "3D")
@@ -127,6 +127,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
             // Classify the link. Container types (VK playlist/group, Yandex Disk folder) are opened
             // in their browser AND remembered as a Sources row; single videos / direct links play as
             // before. (YaDisk folder-vs-file is settled inside YaDiskActivity — see EXTRA_REMEMBER_URL.)
+            navigation.cancel()
             val kind = WebSourceClassifier.classify(raw)
             val intent = WebSourceClassifier.openIntent(requireContext(), raw, kind)
             if (intent != null) {
@@ -207,20 +208,20 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
         // Start discovery with multicast lock
         startDiscovery()
 
-        // Back navigation within DLNA
+        // Back navigation within SMB and DLNA
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner) {
-            if (currentSmbUri != null) {
+            if (navigation.smb != null) {
                 smbUp()
             } else if (currentDlnaControlUrl != null) {
                 val control = currentDlnaControlUrl
                 if (control != null && dlnaBackStack.isNotEmpty()) {
                     dlnaUp(control)
                 } else {
-                    // Exit DLNA browsing: restore initial list
-                    currentDlnaControlUrl = null
-                    currentDlnaDeviceLocation = null
-                    rebuildInitialList()
+                    reloadShares()
                 }
+            } else if (navigation.loading) {
+                // Still on the sources screen: Back cancels opening the root.
+                navigation.cancel()
             } else {
                 // Not handling, let system handle default back
                 // Disabled only for this one dispatch: staying disabled would stop Back from going
@@ -246,7 +247,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
         // YaDiskActivity persists a folder only AFTER it confirms the listing, i.e. after we've
         // already returned from tryOpen(). Rebuild on return so the new row shows up. Skip while
         // browsing a DLNA device or an SMB share so we don't drop out of that view.
-        if (currentDlnaControlUrl == null && currentSmbUri == null) {
+        if (currentDlnaControlUrl == null && navigation.smb == null) {
             rebuildInitialList()
         }
     }
@@ -257,18 +258,17 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
     }
 
     private fun onItemClick(item: NetworkItem) {
+        // ListAdapter can still display the previous folder until its background diff is ready.
+        if (item !in items) return
         when (item) {
-            is NetworkItem.SmbShare -> {
-                smbBackStack.clear()
-                browseSmb(item.uri)
-            }
+            is NetworkItem.SmbShare -> browseSmb(SmbFolder(item.uri))
 
             is NetworkItem.SmbUp -> smbUp()
 
             is NetworkItem.SmbEntryItem -> {
                 if (item.isDirectory) {
-                    currentSmbUri?.let { smbBackStack.addLast(it) }
-                    browseSmb(item.uri)
+                    val parent = navigation.smb ?: return
+                    browseSmb(SmbFolder(item.uri, parent))
                 } else {
                     playMediaUrl(item.uri, item.title)
                 }
@@ -279,10 +279,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
                 if (control != null && dlnaBackStack.isNotEmpty()) {
                     dlnaUp(control)
                 } else {
-                    // No parent – exit DLNA to device list
-                    currentDlnaControlUrl = null
-                    currentDlnaDeviceLocation = null
-                    rebuildInitialList()
+                    reloadShares()
                 }
             }
 
@@ -306,6 +303,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
 
     /** Re-open a remembered container in the right browser, routed by its type. */
     private fun openWebSource(item: NetworkItem.WebSource) {
+        navigation.cancel()
         when (item.type) {
             WebSourceType.YADISK_FOLDER ->
                 startActivity(Intent(requireContext(), YaDiskActivity::class.java).apply {
@@ -339,9 +337,15 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
     }
 
     private fun reloadShares() {
-        // SMB shares and web sources both live in the "initial" (non-DLNA-browsing) list, so a
-        // change to either just rebuilds it. Safe because this is never called mid-DLNA-browse.
+        navigation.reset()
+        clearDlna()
         rebuildInitialList()
+    }
+
+    private fun clearDlna() {
+        currentDlnaControlUrl = null
+        currentDlnaDeviceLocation = null
+        dlnaBackStack.clear()
     }
 
     /** A vertical form of labelled text fields; returns the container and the fields in order. */
@@ -364,6 +368,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
     }
 
     private fun showAddSmbDialog() {
+        navigation.cancel()
         val ctx = requireContext()
         val text = InputType.TYPE_CLASS_TEXT
         val (form, f) = smbForm(
@@ -398,8 +403,8 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
             .show()
     }
 
-    /** Ask for a login for [host], save it, and call [retry]. */
-    private fun promptSmbLogin(host: String, retry: () -> Unit) {
+    /** Dismissal abandons the proposed destination. A new navigation also closes this prompt. */
+    private suspend fun promptSmbLogin(host: String): Boolean = suspendCancellableCoroutine { reply ->
         val text = InputType.TYPE_CLASS_TEXT
         val (form, f) = smbForm(
             R.string.network_smb_user to text,
@@ -409,11 +414,13 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
         val saved = smbStorage.credentialsFor(host)
         f[0].setText(saved.user)
         f[2].setText(saved.domain)
-        com.teleteh.xplayer2.ui.Sbs3dDialog.builder(requireContext())
+        val dialog = com.teleteh.xplayer2.ui.Sbs3dDialog.builder(requireContext())
             .setTitle(getString(R.string.smb_login_title, host))
             .setView(form)
             .setNegativeButton(R.string.common_cancel, null)
+            .setOnDismissListener { if (reply.isActive) reply.resume(false) }
             .setPositiveButton(android.R.string.ok) { _, _ ->
+                if (!reply.isActive) return@setPositiveButton
                 smbStorage.saveCredentials(
                     host,
                     SmbCredentials(
@@ -422,39 +429,41 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
                         f[2].text?.toString()?.trim().orEmpty()
                     )
                 )
-                retry()
+                reply.resume(true)
             }
             .show()
+        reply.invokeOnCancellation { dialog.dismiss() }
     }
 
-    private fun browseSmb(uri: String) {
-        viewLifecycleOwner.lifecycleScope.launch {
-            try {
-                val entries = withContext(Dispatchers.IO) { smbClient.list(uri) }
-                currentSmbUri = uri
-                val rows = mutableListOf<NetworkItem>(NetworkItem.SmbUp)
-                entries.filter { it.isDirectory || SmbClient.isMedia(it.name) }
-                    .mapTo(rows) { NetworkItem.SmbEntryItem(it.name, it.uri, it.isDirectory, it.size) }
-                items.clear()
-                items.addAll(rows)
-                adapter.submitList(items.toList())
-            } catch (e: SmbLoginRequired) {
-                // Stay where we were; the retry re-enters this folder with the new login.
-                promptSmbLogin(e.host) { browseSmb(uri) }
-            } catch (t: Throwable) {
-                if (smbBackStack.isNotEmpty() && currentSmbUri != null) smbBackStack.removeLast()
-                Toast.makeText(requireContext(), getString(R.string.smb_open_failed, t.message ?: t.javaClass.simpleName), Toast.LENGTH_LONG).show()
+    private fun browseSmb(target: SmbFolder) {
+        navigation.navigate(viewLifecycleOwner.lifecycleScope) {
+            val rows = try {
+                navigation.loadSmb(target, ::promptSmbLogin) { uri ->
+                    withContext(Dispatchers.IO) {
+                        val result = mutableListOf<NetworkItem>(NetworkItem.SmbUp)
+                        smbClient.list(uri).filter { it.isDirectory || SmbClient.isMedia(it.name) }
+                            .mapTo(result) { NetworkItem.SmbEntryItem(it.name, it.uri, it.isDirectory, it.size) }
+                        result
+                    }
+                } ?: return@navigate
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ensureActive()
+                val message = getString(R.string.smb_open_failed, e.message ?: e.javaClass.simpleName)
+                Toast.makeText(requireContext(), message, Toast.LENGTH_LONG).show()
+                return@navigate
             }
+            clearDlna()
+            items.clear()
+            items.addAll(rows)
+            adapter.submitList(items.toList())
         }
     }
 
     private fun smbUp() {
-        if (smbBackStack.isNotEmpty()) {
-            browseSmb(smbBackStack.removeLast())
-        } else {
-            currentSmbUri = null
-            rebuildInitialList()
-        }
+        val parent = navigation.smb?.parent
+        if (parent == null) reloadShares() else browseSmb(parent)
     }
 
     @Volatile private var discovering = false
@@ -478,7 +487,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
                 discoveredDevices.add(device)
                 // Only update list if we are not browsing a DLNA device. Rebuild (rather than a bare
                 // append) so the order stays SMB + DLNA, then web sources at the end.
-                if (currentDlnaControlUrl == null && currentSmbUri == null) {
+                if (currentDlnaControlUrl == null && navigation.smb == null) {
                     rebuildInitialList()
                 }
             }
@@ -486,8 +495,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
     }
 
     private fun rebuildInitialList() {
-        currentSmbUri = null
-        smbBackStack.clear()
+        // Discovery may refresh this list while a share is opening. Do not cancel its request.
         // Order: SMB shares + discovered DLNA devices, remembered web sources appended at the end.
         // PC Link used to be pinned to the top here as a static row; it has its own tab now
         // (PC-Mirror), which is both the way in and the remote for a running session — so this
@@ -500,12 +508,8 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
     }
 
     private fun browseDlnaDevice(device: NetworkItem.DlnaDevice) {
-        // Clear DLNA nav state
-        currentDlnaControlUrl = null
-        currentDlnaDeviceLocation = device.location
-        dlnaBackStack.clear()
         // Resolve control URL then browse root ("0")
-        viewLifecycleOwner.lifecycleScope.launch {
+        navigation.navigate(viewLifecycleOwner.lifecycleScope) {
             var control = dlnaBrowser.resolveContentDirectoryControlUrl(device.location)
             if (control == null) {
                 // Fallbacks for common servers (e.g., MiniDLNA) when parsing fails
@@ -521,21 +525,25 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
                             control = url; break
                         }
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (_: Exception) {
                 }
             }
+            ensureActive()
             if (control == null) {
                 Toast.makeText(
                     requireContext(),
                     R.string.dlna_not_found,
                     Toast.LENGTH_SHORT
                 ).show()
-                return@launch
+                return@navigate
             }
             browseAndShow(control, "0") {
                 // Committed only once the root has loaded: a failed browse leaves the device list
                 // as it was instead of an empty "inside the device" view.
                 currentDlnaControlUrl = control
+                currentDlnaDeviceLocation = device.location
                 dlnaBackStack.clear()
             }
         }
@@ -544,7 +552,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
     private fun browseDlnaContainer(container: NetworkItem.DlnaContainer) {
         val control = currentDlnaControlUrl ?: container.controlUrl
         val here = container.parentId ?: "0"
-        viewLifecycleOwner.lifecycleScope.launch {
+        navigation.navigate(viewLifecycleOwner.lifecycleScope) {
             // The current folder goes on the back stack only if the child opens; otherwise Up would
             // lead to a folder we never left.
             browseAndShow(control, container.id) { dlnaBackStack.addLast(here) }
@@ -554,13 +562,10 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
     /** Goes to the folder on top of the back stack; the stack is popped only if it loads. */
     private fun dlnaUp(control: String) {
         val parentId = dlnaBackStack.lastOrNull() ?: return
-        viewLifecycleOwner.lifecycleScope.launch {
+        navigation.navigate(viewLifecycleOwner.lifecycleScope) {
             browseAndShow(control, parentId) { dlnaBackStack.removeLast() }
         }
     }
-
-    /** Bumped on every navigation, so an answer that arrives after a newer tap is dropped. */
-    private var dlnaNavSeq = 0
 
     /**
      * Browses [objectId] and shows it. [commit] updates the navigation state and runs only when this
@@ -568,14 +573,14 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
      * Errors are shown to the user, never turned into an empty folder.
      */
     private suspend fun browseAndShow(controlUrl: String, objectId: String, commit: () -> Unit) {
-        val seq = ++dlnaNavSeq
         run {
             val res = try {
                 dlnaBrowser.browse(controlUrl, objectId)
-            } catch (e: kotlinx.coroutines.CancellationException) {
+            } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (seq == dlnaNavSeq && isAdded) {
+                currentCoroutineContext().ensureActive()
+                if (isAdded) {
                     Toast.makeText(
                         requireContext(),
                         getString(R.string.dlna_browse_failed, e.message ?: e.javaClass.simpleName),
@@ -584,7 +589,8 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
                 }
                 return
             }
-            if (seq != dlnaNavSeq || !isAdded) return
+            currentCoroutineContext().ensureActive()
+            if (!isAdded) return
             commit()
             if (res.truncated) {
                 Toast.makeText(requireContext(), R.string.dlna_list_truncated, Toast.LENGTH_SHORT).show()
@@ -628,6 +634,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
     }
 
     private fun playMediaUrl(url: String, title: String? = null) {
+        navigation.cancel()
         try {
             val uri = Uri.parse(url)
             val i = Intent(requireContext(), PlayerActivity::class.java)
