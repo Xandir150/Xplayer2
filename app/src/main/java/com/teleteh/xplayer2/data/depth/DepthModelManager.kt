@@ -3,7 +3,9 @@ package com.teleteh.xplayer2.data.depth
 import android.content.Context
 import android.util.Log
 import com.teleteh.xplayer2.R
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -204,6 +206,9 @@ class DepthModelManager(
                         var sent = 0L
                         var lastReport = 0L
                         while (true) {
+                            // A cancelled conversion should release the single-flight lock even
+                            // while a long transfer is in progress, as soon as the read returns.
+                            ensureActive()
                             val n = input.read(buf)
                             if (n < 0) break
                             out.write(buf, 0, n)
@@ -219,6 +224,7 @@ class DepthModelManager(
             } finally {
                 conn.disconnect()
             }
+            ensureActive()
             if (tmp.length() < 1_000_000) {
                 Log.w(TAG, "Downloaded file too small (${tmp.length()} bytes), discarding")
                 tmp.delete()
@@ -244,6 +250,9 @@ class DepthModelManager(
             } else {
                 Log.i(TAG, "Depth model downloaded: ${model.filename} ${target.length()} bytes")
             }
+        } catch (e: CancellationException) {
+            tmp.delete()
+            throw e
         } catch (e: Throwable) {
             Log.e(TAG, "Download failed", e)
             tmp.delete()
