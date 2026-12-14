@@ -12,7 +12,7 @@
     <!-- Player menu -->
     <string name="menu_audio">Аудиодорожка</string>
     <string name="menu_subtitle">Субтитры</string>
-    <string name="menu_stereo">Стерео: переключить</string>
+    <string name="menu_stereo">Режим стерео</string>
     <string name="menu_stereo_short">SBS</string>
     <string name="menu_back">Назад</string>
     <string name="select_audio_track">Выбрать аудиодорожку</string>

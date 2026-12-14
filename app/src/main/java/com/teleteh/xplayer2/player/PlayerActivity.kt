@@ -1,5 +1,6 @@
     package com.teleteh.xplayer2.player
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -95,6 +96,7 @@ import com.teleteh.xplayer2.data.network.PcLinkPairingStore
 import com.teleteh.xplayer2.data.network.PcLinkState
 import com.teleteh.xplayer2.data.network.PcLinkStreamConfig
 import com.teleteh.xplayer2.data.network.PcVideoFrame
+import com.teleteh.xplayer2.ui.Sbs3dDialog
 import com.teleteh.xplayer2.ui.network.PcConnectActivity
 import com.teleteh.xplayer2.ui.pclink.PcLinkRemoteActivity
 import com.teleteh.xplayer2.ui.pclink.PcLinkRemotePolicy
@@ -630,7 +632,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         btnSbs.isChecked = getStereoSbs()
         applySbsButtonVisual(btnSbs)
         btnSbs.setOnClickListener {
-            toggleStereoMode()
+            showStereoMenu(this)
             applySbsButtonVisual(btnSbs)
         }
         // Resize mode button cycles through aspect ratios
@@ -1458,7 +1460,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             }
 
             R.id.menu_stereo -> {
-                toggleStereoMode()
+                showStereoMenu(this)
                 true
             }
 
@@ -2346,7 +2348,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         RecentStore(this).upsert(entry)
     }
 
-    private fun resolveStereoMode(ultrawide: Boolean, manual: StereoMode? = manualStereoMode): StereoMode? {
+    private fun resolveStereoMode(ultrawide: Boolean): StereoMode? {
         val metadata = when (detectedSourceStereoMode) {
             C.STEREO_MODE_LEFT_RIGHT -> StereoMode.Sbs
             C.STEREO_MODE_TOP_BOTTOM -> StereoMode.Ou
@@ -2354,7 +2356,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             else -> null
         }
         return StereoMode.resolve(
-            manual, metadata,
+            manualStereoMode, metadata,
             SourceLayoutRule.guess(lastVideoWidth, lastVideoHeight, lastVideoRotation), ultrawide
         )
     }
@@ -2436,7 +2438,6 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         )
         applyRenderConfig()
         btnSbsRef?.let { applySbsButtonVisual(it) }
-        // Swap the Shift / Lazy-3D slot to match the new stereo mode.
         updateStereoControlButtons()
         // The phone-side remote sets its labels once on resume — if the mode was auto-derived
         // here afterwards (e.g. Full-SBS detected on the first frame), refresh it so its SBS
@@ -2468,7 +2469,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         val now = android.os.SystemClock.uptimeMillis()
         if (now - glassesNot3dWarnedAtMs < 30_000L) return
         glassesNot3dWarnedAtMs = now
-        // Same foreground rule as the depth-model picker: with the picture on the glasses, the
+        // With the picture on the glasses, the
         // remote is what's in front on the phone — a dialog on the backgrounded player never shows.
         val host: android.app.Activity = RemoteControlActivity.currentInstance ?: this
         if (host.isFinishing || host.isDestroyed) return
@@ -2621,112 +2622,62 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         }.start()
     }
 
-    // --- Stereo mode state ---
-    // Cycle the SBS button: 2D → OU→SBS → SBS → 2D. Manual press wins over auto-detection
-    // for the rest of this clip and is persisted, so Full-SBS/Full-OU clips (which look like
-    // 2D by resolution) keep the user's choice on reopen.
-    private fun cycleStereoMode() {
-        // One button, four states: 2D → Lazy 3D → OU→SBS → SBS → 2D. Lazy 3D is folded into this
-        // cycle (it used to be a separate button) and is skipped on devices that can't run it.
-        // TEMPORARY beta A/B: entering Lazy 3D asks which depth model to use; the dialog callback
-        // finishes the enable + UI refresh, so we return early here.
-        // Offer the 2D→3D step ONLY for a genuine 2D (mono) source — not for SBS/OU films, which are
-        // already stereo: there you just want the 2D↔SBS toggle, and a Lazy 3D prompt would hijack it
-        // (the tester's "after SBS→2D I can't get back to SBS"). Source layout comes from the stream
-        // metadata / aspect ratio — reliable, and independent of glasses detection.
-        if (stereoMode == StereoMode.Off && !lazy3dEnabled && isLazy3dSupported() &&
-            resolveStereoMode(ultrawide = false, manual = null) == StereoMode.Off) {
-            offerDepthModelPicker()
-            return
+    /** Use the window that received the tap or D-pad press, including the foreground remote. */
+    internal fun showStereoMenu(host: Activity) {
+        if (isPcLinkMode || host.isFinishing || host.isDestroyed) return
+        val generation = sourceGeneration
+        val selected = StereoChoice.current(manualStereoMode, lazy3dEnabled)
+        val choices = StereoChoice.entries
+        val labels = choices.map { choice ->
+            val label = when (choice) {
+                StereoChoice.Auto -> R.string.player_auto
+                StereoChoice.Flat -> R.string.glasses_mode_2d_plain
+                StereoChoice.Sbs -> R.string.menu_stereo_short
+                StereoChoice.Ou -> R.string.remote_ou_to_sbs
+                StereoChoice.Convert -> R.string.remote_lazy3d
+            }
+            (if (choice == selected) "✓ " else "") + host.getString(label)
         }
-        if (lazy3dEnabled) setLazy3dEnabled(false)
-        manualStereoMode = when (stereoMode) {
-            StereoMode.Off -> StereoMode.Ou
-            StereoMode.Ou -> StereoMode.Sbs
-            StereoMode.Sbs -> StereoMode.Off
-        }
-        finishStereoModeChange()
+        Sbs3dDialog.builder(host)
+            .setTitle(R.string.menu_stereo)
+            .setItems(labels.toTypedArray()) { _, index ->
+                if (generation != sourceGeneration || isFinishing || isDestroyed) return@setItems
+                val choice = choices[index]
+                if (choice.depth) {
+                    if (!lazy3dEnabled) offerDepthModelPicker(host, generation)
+                } else {
+                    applyStereoChoice(choice)
+                }
+            }
+            .show()
     }
 
-    private fun finishStereoModeChange() {
+    private fun offerDepthModelPicker(host: Activity, generation: Long) {
+        val models = DepthModelManager.DepthModel.entries.filter { it.selectable }
+        fun select(model: DepthModelManager.DepthModel) {
+            if (generation != sourceGeneration || isFinishing || isDestroyed) return
+            DepthModelManager.setActiveModel(this, model)
+            applyStereoChoice(StereoChoice.Convert)
+        }
+        if (models.size == 1) {
+            select(models.single())
+            return
+        }
+        val active = DepthModelManager.activeModel(this)
+        val labels = models.map { (if (it == active) "✓ " else "") + host.getString(it.uiLabelRes) }
+        Sbs3dDialog.builder(host)
+            .setTitle(R.string.depth_model_picker_title)
+            .setItems(labels.toTypedArray()) { _, index -> select(models[index]) }
+            .show()
+    }
+
+    private fun applyStereoChoice(choice: StereoChoice) {
+        manualStereoMode = choice.manual
+        setLazy3dEnabled(choice.depth)
         applyRenderMode()
         Toast.makeText(this, getStereoModeLabel(), Toast.LENGTH_SHORT).show()
-        if (lazy3dEnabled) reapplyLazy3dToActiveView()
-        updateStereoControlButtons()
-        btnSbsRef?.let { applySbsButtonVisual(it) }
-        RemoteControlActivity.currentInstance?.syncControls()
         saveProgress()
     }
-
-    /**
-     * Show the depth-model picker on whichever screen is actually in front. When the picture is
-     * on the glasses, [showRemoteControlFront] has pushed [RemoteControlActivity] in front of
-     * this activity on the phone — a Dialog built with THIS (backgrounded) activity as context
-     * doesn't show/isn't interactable, which used to make the stereo-mode cycle button appear
-     * stuck on 2D (it bailed into the dialog call every press and never reached the mode switch
-     * below). So delegate to the activity that's actually foreground; fall back to showing it
-     * here directly when there's no external presentation (phone-only playback).
-     */
-    private fun offerDepthModelPicker() {
-        // With a single selectable model there's nothing to A/B — enable it directly, no dialog.
-        // (The picker below stays wired for the day a second model becomes selectable again.)
-        val selectable = DepthModelManager.DepthModel.values().filter { it.selectable }
-        if (selectable.size == 1) {
-            applyChosenDepthModel(selectable.single())
-            return
-        }
-        val remote = RemoteControlActivity.currentInstance
-        if (presentation != null && remote != null) {
-            remote.showDepthModelDialog()
-        } else {
-            promptDepthModelThenEnableLazy3d()
-        }
-    }
-
-    /**
-     * TEMPORARY beta: ask which depth model to use before turning Lazy 3D on, so testers can A/B
-     * MiDaS vs Depth-Anything-V2. The choice is persisted and applied on the next Lazy 3D start
-     * (this one). Dialog is navigable by touch (phone) or the remote d-pad (glasses). Remove this
-     * prompt once we know which model wins.
-     */
-    private fun promptDepthModelThenEnableLazy3d() {
-        // Remote-styled custom dialog (dark rc_card + RemoteRow buttons) — see dialog_depth_model.xml.
-        // Navigable by touch (phone) or the remote d-pad (glasses-only boxes). Cancel (back/outside)
-        // leaves Lazy 3D off. TEMPORARY beta A/B picker.
-        val view = layoutInflater.inflate(R.layout.dialog_depth_model, null)
-        val container = view.findViewById<android.widget.LinearLayout>(R.id.modelContainer)
-        val dialog = android.app.Dialog(this)
-        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
-        dialog.setContentView(view)
-        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
-        dialog.window?.setLayout(
-            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-            android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
-        )
-        val active = DepthModelManager.activeModel(this)
-        for (m in DepthModelManager.DepthModel.values().filter { it.selectable }) {
-            val btn = layoutInflater.inflate(R.layout.item_depth_model_button, container, false)
-                    as com.google.android.material.button.MaterialButton
-            btn.text = getString(m.uiLabelRes)
-            btn.isChecked = (m == active)   // filled accent marks the current model (remote style)
-            btn.setOnClickListener {
-                dialog.dismiss()
-                applyChosenDepthModel(m)
-            }
-            container.addView(btn)
-        }
-        dialog.show()
-    }
-
-    /** Shared by [promptDepthModelThenEnableLazy3d] and RemoteControlActivity's mirrored dialog. */
-    fun applyChosenDepthModel(model: DepthModelManager.DepthModel) {
-        DepthModelManager.setActiveModel(this, model)
-        manualStereoMode = StereoMode.Off
-        setLazy3dEnabled(true)
-        finishStereoModeChange()
-    }
-
-    private fun toggleStereoMode() = cycleStereoMode()
 
     // "Is any stereo split active" — true for both OU→SBS and SBS modes, false for 2D.
     // Used by the pipeline / shift / save paths that only care whether we're splitting at all.
@@ -2789,9 +2740,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     private fun applySbsButtonVisual(btn: MaterialButton) {
         // Reflect the 4-state mode (2D / Lazy 3D / OU→SBS / SBS): label + filled (active) vs 2D outline.
         btn.text = getStereoModeLabel()
-        // While Lazy 3D is downloading the model / warming up, lock the button so testers wait
-        // (and watch the % on the caption) instead of re-tapping — a re-tap would cancel + cycle.
-        btn.isEnabled = !isLazy3dBusy()
+        // Keep the menu available so a real stereo source can bypass a pending download.
         val active = lazy3dEnabled || stereoMode != StereoMode.Off
         btn.isChecked = active
         applyToggleButtonVisual(btn, active)
@@ -2818,16 +2767,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         }
     }
 
-    /**
-     * Drive the Shift / Lazy-3D slot in the player's own top bar by stereo mode:
-     *   - OU→SBS : Shift (vertical pad toward 16:9) — meaningful only here.
-     *   - 2D     : Lazy 3D (2D→3D depth synthesis) toggle — only applies to a flat clip.
-     *   - SBS    : neither (the source is already stereo).
-     * The phone remote has its own equivalent logic and is intentionally left untouched.
-     */
     private fun updateStereoControlButtons() {
-        // Shift (vertical pad toward 16:9) is only meaningful in OU→SBS. Lazy 3D is no longer a
-        // separate button — it's a state of the stereo-mode cycle (see cycleStereoMode / btnSbs).
+        // Vertical padding is meaningful only for OU→SBS.
         btnShiftRef?.visibility = if (isOuSbsMode()) View.VISIBLE else View.GONE
     }
 
@@ -2895,9 +2836,6 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     /** True only in OU→SBS mode — the vertical Shift control is meaningful only there. */
     fun isOuSbsMode(): Boolean = stereoMode == StereoMode.Ou
 
-    /** Remote-control entry point: cycle 2D → OU→SBS → SBS. */
-    fun toggleStereoSbs() = cycleStereoMode()
-
     /** Current stereo-mode label for the remote ("2D" / "2D→3D" / "OU→SBS" / "SBS"). */
     fun getStereoModeLabel(): String = when {
         // "2D→3D" (not the internal "Lazy 3D" codename) — this is what the mode button shows.
@@ -2907,13 +2845,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         else -> "2D"
     }
 
-    /** True while Lazy 3D is downloading its model or warming up — taps should be ignored. */
-    fun isLazy3dBusy(): Boolean = lazy3dEnabled && (depthDownloadJob != null || depthStarting)
-
     /** Button caption during the busy phase ("2D→3D… 37%" download / "2D→3D…" warm-up), else null. */
     private fun lazy3dBusyLabel(): String? = when {
         lazy3dDownloadPct in 0..99 -> "2D→3D… ${lazy3dDownloadPct}%"
-        isLazy3dBusy() -> "2D→3D…"
+        depthDownloadJob != null || depthStarting -> "2D→3D…"
         else -> null
     }
 
@@ -2949,38 +2884,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         return if (elapsedMs > lazy3dStartupGraceMs) Lazy3dStatus.Active else Lazy3dStatus.Starting
     }
 
-    /**
-     * Whether the Lazy-3D toggle makes sense for the current clip — i.e. the source is plain 2D.
-     * Real SBS sources and OU sources we're already converting to SBS are themselves stereo and
-     * don't need synthesised depth on top.
-     */
-    // Lazy 3D synthesises depth from a flat image, so only offer it while the clip is actually
-    // shown in plain 2D — not when it's already being split as OU→SBS or SBS.
-    fun isLazy3dApplicable(): Boolean = stereoMode == StereoMode.Off
-
-    /**
-     * ALWAYS true: the 2D→3D step is offered on every plain-2D film regardless of glasses, display,
-     * network, or whether the model is downloaded yet (the cycle still requires a MONO source, so
-     * SBS/OU films keep the plain 2D↔SBS toggle). If the model isn't present, enabling it kicks off
-     * the download — the button shows progress and surfaces a network error (with the host) if it
-     * can't fetch — but the option is always there (matches iOS).
-     *
-     * Every display/glasses gate we tried proved unreliable and kept HIDING the option from real
-     * users (a glasses panel is 16:9 in 2D, mirror setups make no Presentation, new models like
-     * RayNeo 4Pro aren't in any VID/PID list), so we stopped gating entirely.
-     */
-    fun isLazy3dSupported(): Boolean = true
-
-    /**
-     * Lazy 3D synthesizes an SBS pair, so it's offered where one can be shown: supported XR glasses
-     * attached over USB, an external Presentation, or an ultrawide (~32:9) active display.
-     *
-     * The glasses-attached check is the RELIABLE signal. Geometry alone misses real setups: a glasses
-     * panel reports 16:9 in 2D and only becomes 32:9 once switched to 3D, so gating on "currently
-     * ultrawide" hid the option exactly when the user wanted to turn it on from 2D (chicken-and-egg)
-     * — that's why many users couldn't find it. A bare phone with no glasses has none of the three,
-     * so an SBS split — useless there — still isn't offered.
-     */
+    /** Used on display loss. An explicit conversion request never requires a device allowlist. */
     private fun hasLazy3dDisplay(): Boolean =
         GlassesController.anyAttached(this) ||   // static USB scan — works even without the main screen
             presentation != null ||
@@ -2991,7 +2895,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
      * on first use (~65 MB; only the first run on this device pays this cost), then starts
      * depth-based stereo synthesis. Stopping releases it so the feature costs nothing when off.
      */
-    fun setLazy3dEnabled(enabled: Boolean) {
+    private fun setLazy3dEnabled(enabled: Boolean) {
         if (enabled == lazy3dEnabled) return
         lazy3dEnabled = enabled
         if (enabled) {
@@ -3002,7 +2906,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 startLazy3dDepth()
             } else {
                 // Fetch the depth model in the background and light up depth synthesis once it lands.
-                // Show the % on the button + lock it so testers wait through the (up to ~99 MB) fetch.
+                // Show progress while keeping the direct mode menu available.
                 Toast.makeText(this, R.string.lazy3d_downloading, Toast.LENGTH_SHORT).show()
                 lazy3dDownloadPct = 0
                 btnSbsRef?.let { applySbsButtonVisual(it) }
@@ -3076,7 +2980,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         if (depthEstimator != null || depthStarting) return
         depthStarting = true
         lazy3dDownloadPct = -1   // download done (if any) — now warming up
-        btnSbsRef?.let { applySbsButtonVisual(it) }   // show "Lazy 3D…" + keep locked during warm-up
+        btnSbsRef?.let { applySbsButtonVisual(it) }
         RemoteControlActivity.currentInstance?.syncControls()
         val gen = lazy3dGen
         lifecycleScope.launch {
@@ -3129,7 +3033,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             }
             depthThermal = DepthThermalGovernor(applicationContext).also { it.start() }
             startDepthTick(worker, estimator)
-            // Warm-up done → unlock the button and show the active label.
+            // Warm-up complete. Show the active label.
             btnSbsRef?.let { applySbsButtonVisual(it) }
             RemoteControlActivity.currentInstance?.syncControls()
             android.util.Log.i("XPlayer2", "Lazy 3D: depth synthesis started on ${estimator.backend} (avg inference will appear in logs)")

@@ -12,7 +12,7 @@
     <!-- Player menu -->
     <string name="menu_audio">Pista de audio</string>
     <string name="menu_subtitle">Subtítulos</string>
-    <string name="menu_stereo">Estéreo: alternar</string>
+    <string name="menu_stereo">Modo estéreo</string>
     <string name="menu_stereo_short">SBS</string>
     <string name="menu_back">Atrás</string>
     <string name="select_audio_track">Seleccionar pista de audio</string>
@@ -49,7 +49,7 @@
     <string name="remote_shift">Ajuste</string>
     <string name="swap_eyes_off">Intercambiar las imágenes del ojo izquierdo y el derecho (desactivado)</string>
     <string name="swap_eyes_on">Imágenes del ojo izquierdo y el derecho intercambiadas (activado)</string>
-    <string name="remote_lazy3d">2D→3D (seguimiento de cabeza)</string>
+    <string name="remote_lazy3d">2D→3D</string>
     <string name="remote_lazy3d_starting">2D→3D — iniciando…</string>
     <string name="remote_audio_track">Pista de audio</string>
     <string name="remote_stop_playback">Detener</string>

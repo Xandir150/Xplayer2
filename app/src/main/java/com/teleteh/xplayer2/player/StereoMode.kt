@@ -18,3 +18,14 @@ internal enum class StereoMode(val code: Int) {
             }
     }
 }
+
+/** Each menu item is an absolute selection, independent of the previous mode or model status. */
+internal enum class StereoChoice(val manual: StereoMode?, val depth: Boolean = false) {
+    Auto(null), Flat(StereoMode.Off), Sbs(StereoMode.Sbs), Ou(StereoMode.Ou),
+    Convert(StereoMode.Off, depth = true);
+
+    companion object {
+        fun current(manual: StereoMode?, depth: Boolean): StereoChoice =
+            if (depth) Convert else entries.first { !it.depth && it.manual == manual }
+    }
+}

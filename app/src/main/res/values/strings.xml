@@ -13,7 +13,7 @@
     <!-- Player menu -->
     <string name="menu_audio">Audio track</string>
     <string name="menu_subtitle">Subtitles</string>
-    <string name="menu_stereo">Stereo: toggle</string>
+    <string name="menu_stereo">Stereo mode</string>
     <string name="menu_stereo_short">SBS</string>
     <string name="menu_back">Back</string>
     <string name="select_audio_track">Select audio track</string>

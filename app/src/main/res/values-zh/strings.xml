@@ -12,7 +12,7 @@
     <!-- Player menu -->
     <string name="menu_audio">音轨</string>
     <string name="menu_subtitle">字幕</string>
-    <string name="menu_stereo">立体声：切换</string>
+    <string name="menu_stereo">立体画面模式</string>
     <string name="menu_stereo_short">SBS</string>
     <string name="menu_back">返回</string>
     <string name="select_audio_track">选择音轨</string>
@@ -49,7 +49,7 @@
     <string name="remote_shift">偏移</string>
     <string name="swap_eyes_off">交换左右眼画面（关）</string>
     <string name="swap_eyes_on">左右眼画面已交换（开）</string>
-    <string name="remote_lazy3d">2D→3D（头部跟踪）</string>
+    <string name="remote_lazy3d">2D→3D</string>
     <string name="remote_lazy3d_starting">2D→3D — 启动中…</string>
     <string name="remote_audio_track">音轨</string>
     <string name="remote_stop_playback">停止播放</string>
