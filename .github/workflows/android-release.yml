@@ -41,9 +41,14 @@ jobs:
       - name: Download and extract VITURE SDK
         # The VITURE One SDK .aar is fetched at build time (not committed — no redistribution)
         # and dropped into app/libs, where the fileTree dependency picks it up.
+        # The archive goes into a signed release, so it is pinned: a changed or tampered download
+        # stops the job before anything is extracted. Update the hash together with the URL.
+        env:
+          VITURE_SDK_SHA256: 60c1cddf4d7bab8d02199ee29d6efc2c7db2ffcedf7d1b0d399e68913d0fd1cb
         run: |
-          curl -L -o viture_sdk.tar.xz https://static.viture.dev/external-file/sdk/viture_android_sdk_v1.0.7.tar.xz
-          tar -xf viture_sdk.tar.xz
+          curl -fL -o viture_sdk.tar.xz https://static.viture.dev/external-file/sdk/viture_android_sdk_v1.0.7.tar.xz
+          echo "${VITURE_SDK_SHA256}  viture_sdk.tar.xz" | sha256sum -c -
+          tar -xf viture_sdk.tar.xz aar/VITURE-SDK-1.0.7.aar
           mkdir -p app/libs
           cp aar/VITURE-SDK-1.0.7.aar app/libs/
 
