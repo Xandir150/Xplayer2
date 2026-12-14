@@ -33,6 +33,7 @@
     <string name="stereo_mode_sbs">Modo estéreo: SBS</string>
 
     <!-- Player controls overlay -->
+    <string name="player_more">Más opciones de reproducción</string>
     <string name="player_back">Atrás</string>
     <string name="player_ou_to_sbs">OU➤SBS</string>
     <string name="player_auto">Auto</string>

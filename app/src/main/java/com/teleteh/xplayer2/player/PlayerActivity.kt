@@ -487,7 +487,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     // The default selection is index 0 (the highest), which is what already plays.
     private var streamVariants: List<VideoStreamExtractor.StreamVariant> = emptyList()
     private var selectedVariantIndex: Int = 0
-    private var btnQualityRef: ImageButton? = null
+    private var btnQualityRef: MaterialButton? = null
 
     // --- PC Link (M1): the PC streams its desktop here, so there is no media item and no
     // ExoPlayer at all — a socket feeds MediaCodec, which renders into the same GL surface the
@@ -585,6 +585,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             val overlay = playerView.findViewById<android.widget.FrameLayout>(androidx.media3.ui.R.id.exo_overlay)
             when {
                 audioMenuRoot?.visibility == View.VISIBLE -> hideTrackMenu()
+                closePlayerActions() -> Unit
                 overlay?.visibility == View.VISIBLE || playerView.isControllerFullyVisible ->
                     playerView.hideController()
                 else -> navigateBackToPrimary()
@@ -611,13 +612,24 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 overlay.elevation = base + 2f
             }
         overlay.bringToFront()
-        val btnBack = overlay.findViewById<MaterialButton>(R.id.btnBack)
+        val btnBack = overlay.findViewById<ImageButton>(R.id.btnBack)
+        val more = overlay.findViewById<ImageButton>(R.id.btnMore)
+        val actions = overlay.findViewById<View>(R.id.playerActions)
+        actions.setOnClickListener { closePlayerActions() }
+        more.setOnClickListener {
+            if (!closePlayerActions()) {
+                actions.visibility = View.VISIBLE
+                foldPlayerLayout?.setMenuOpen(true)
+                actions.findViewById<ScrollView>(R.id.actionScroll).scrollTo(0, 0)
+                actions.findViewById<View>(R.id.btnResizeMode).requestFocus()
+            }
+        }
         val btnSbs = overlay.findViewById<MaterialButton>(R.id.btnSbs)
         val btnShift = overlay.findViewById<MaterialButton>(R.id.btnShift)
         val btnResizeMode = overlay.findViewById<MaterialButton>(R.id.btnResizeMode)
-        val btnAudio = overlay.findViewById<ImageButton>(R.id.btnAudio)
-        val btnSubtitle = overlay.findViewById<ImageButton>(R.id.btnSubtitle)
-        val btnQuality = overlay.findViewById<ImageButton>(R.id.btnQuality)
+        val btnAudio = overlay.findViewById<MaterialButton>(R.id.btnAudio)
+        val btnSubtitle = overlay.findViewById<MaterialButton>(R.id.btnSubtitle)
+        val btnQuality = overlay.findViewById<MaterialButton>(R.id.btnQuality)
         btnSbsRef = btnSbs
         btnShiftRef = btnShift
         btnResizeModeRef = btnResizeMode
@@ -971,6 +983,15 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         if (hasFocus) hideSystemBars()
     }
 
+    private fun closePlayerActions(): Boolean {
+        val actions = playerView.findViewById<View>(R.id.playerActions)
+        if (actions.visibility != View.VISIBLE) return false
+        actions.visibility = View.GONE
+        foldPlayerLayout?.setMenuOpen(false)
+        playerView.findViewById<View>(R.id.btnMore).requestFocus()
+        return true
+    }
+
     private fun isPlaybackUiHidden(): Boolean {
         val overlay = playerView.findViewById<android.widget.FrameLayout>(androidx.media3.ui.R.id.exo_overlay)
         val isOverlayVisible = overlay?.visibility == View.VISIBLE
@@ -1021,6 +1042,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             KeyEvent.KEYCODE_BACK -> {
                 if (isAudioMenuVisible) {
                     hideTrackMenu(); true
+                } else if (closePlayerActions()) {
+                    true
                 } else if (isOverlayVisible || isControllerVisible) {
                     playerView.hideController(); true
                 } else super.onKeyDown(keyCode, event)

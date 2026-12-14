@@ -7,7 +7,7 @@
          surface — where the film remote puts a touchpad, a desktop puts the two numbers that
          answer "is this working right now";
        * the controls card below it, in the same tonal rows;
-       * Stop, kept to half width and centred so it is hard to hit by accident.
+       * Stop, centred below the settings.
 
      There is no transport row and no seekbar: a desktop has no timeline. -->
 <com.teleteh.xplayer2.ui.fold.FoldRemoteLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -166,19 +166,16 @@
         app:strokeColor="@color/rc_outline"
         app:strokeWidth="1dp">
 
-        <LinearLayout
+        <com.teleteh.xplayer2.ui.fold.RemoteActionRow
             android:layout_width="match_parent"
-            android:layout_height="52dp"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp">
+            android:layout_height="wrap_content"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp">
 
             <ImageButton
                 android:id="@+id/btnMediaPrevious"
-                android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_weight="1"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:src="@android:drawable/ic_media_previous"
                 android:tint="@color/rc_on_surface"
@@ -187,9 +184,8 @@
 
             <ImageButton
                 android:id="@+id/btnMediaPlayPause"
-                android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_weight="1"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:src="@drawable/ic_media_play_pause_24"
                 android:tint="?attr/colorPrimary"
@@ -198,27 +194,18 @@
 
             <ImageButton
                 android:id="@+id/btnMediaNext"
-                android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_weight="1"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:src="@android:drawable/ic_media_next"
                 android:tint="@color/rc_on_surface"
                 android:scaleType="centerInside"
                 android:contentDescription="@string/pclink_media_next" />
 
-            <View
-                android:layout_width="1dp"
-                android:layout_height="24dp"
-                android:layout_marginStart="4dp"
-                android:layout_marginEnd="4dp"
-                android:background="@color/rc_outline" />
-
             <ImageButton
                 android:id="@+id/btnMediaVolumeDown"
-                android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_weight="1"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:src="@drawable/ic_volume_down_24"
                 android:tint="@color/rc_on_surface"
@@ -227,9 +214,8 @@
 
             <ImageButton
                 android:id="@+id/btnMediaVolumeUp"
-                android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_weight="1"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:src="@drawable/ic_volume_up_24"
                 android:tint="@color/rc_on_surface"
@@ -238,15 +224,14 @@
 
             <ImageButton
                 android:id="@+id/btnMediaMute"
-                android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_weight="1"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:src="@drawable/ic_volume_mute_24"
                 android:tint="@color/rc_on_surface"
                 android:scaleType="centerInside"
                 android:contentDescription="@string/pclink_media_mute" />
-        </LinearLayout>
+        </com.teleteh.xplayer2.ui.fold.RemoteActionRow>
     </com.google.android.material.card.MaterialCardView>
 
     <ScrollView
@@ -254,7 +239,7 @@
         android:layout_height="0dp"
         android:layout_weight="1"
         android:fillViewport="true"
-        android:scrollbars="none">
+        android:scrollbars="vertical">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -294,7 +279,8 @@
                         android:id="@+id/btnRecenter"
                         style="@style/Widget.XPlayer.RemoteRow"
                         android:layout_width="match_parent"
-                        android:layout_height="44dp"
+                        android:layout_height="wrap_content"
+                        android:minHeight="48dp"
                         android:text="@string/pclink_recenter"
                         app:icon="@drawable/ic_recenter_24" />
 
@@ -320,12 +306,14 @@
                     <LinearLayout
                         android:id="@+id/btnAudioRoute"
                         android:layout_width="match_parent"
-                        android:layout_height="52dp"
+                        android:layout_height="wrap_content"
+                        android:minHeight="52dp"
                         android:orientation="horizontal"
                         android:gravity="center_vertical"
-                        android:paddingStart="18dp"
-                        android:paddingEnd="12dp"
+                        android:paddingStart="4dp"
+                        android:paddingEnd="4dp"
                         android:background="@drawable/rc_row_background"
+                        android:foreground="@drawable/tv_focus_ring"
                         android:clickable="true"
                         android:focusable="true">
 
@@ -342,9 +330,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:layout_marginStart="14dp"
-                            android:maxLines="1"
-                            android:ellipsize="end"
+                            android:layout_marginStart="4dp"
                             android:textColor="@color/rc_on_surface"
                             android:textSize="15sp"
                             android:text="@string/pclink_audio_to_glasses" />
@@ -401,12 +387,14 @@
                         <LinearLayout
                             android:id="@+id/btnInputControl"
                             android:layout_width="match_parent"
-                            android:layout_height="52dp"
+                            android:layout_height="wrap_content"
+                            android:minHeight="52dp"
                             android:orientation="horizontal"
                             android:gravity="center_vertical"
-                            android:paddingStart="18dp"
-                            android:paddingEnd="12dp"
+                            android:paddingStart="4dp"
+                            android:paddingEnd="4dp"
                             android:background="@drawable/rc_row_background"
+                            android:foreground="@drawable/tv_focus_ring"
                             android:clickable="true"
                             android:focusable="true">
 
@@ -423,9 +411,7 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:layout_marginStart="14dp"
-                                android:maxLines="1"
-                                android:ellipsize="end"
+                                android:layout_marginStart="4dp"
                                 android:textColor="@color/rc_on_surface"
                                 android:textSize="15sp"
                                 android:text="@string/pclink_input_control" />
@@ -449,13 +435,15 @@
                         <LinearLayout
                             android:id="@+id/btnInputAbsolute"
                             android:layout_width="match_parent"
-                            android:layout_height="52dp"
+                            android:layout_height="wrap_content"
+                            android:minHeight="52dp"
                             android:layout_marginTop="6dp"
                             android:orientation="horizontal"
                             android:gravity="center_vertical"
-                            android:paddingStart="18dp"
-                            android:paddingEnd="12dp"
+                            android:paddingStart="4dp"
+                            android:paddingEnd="4dp"
                             android:background="@drawable/rc_row_background"
+                            android:foreground="@drawable/tv_focus_ring"
                             android:clickable="true"
                             android:focusable="true"
                             android:visibility="gone">
@@ -471,9 +459,7 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:layout_marginStart="14dp"
-                                android:maxLines="1"
-                                android:ellipsize="end"
+                                android:layout_marginStart="4dp"
                                 android:textColor="@color/rc_on_surface"
                                 android:textSize="15sp"
                                 android:text="@string/pclink_input_absolute" />
@@ -498,7 +484,8 @@
                             android:id="@+id/btnInputKeyboard"
                             style="@style/Widget.XPlayer.RemoteRow"
                             android:layout_width="match_parent"
-                            android:layout_height="44dp"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
                             android:layout_marginTop="6dp"
                             android:text="@string/pclink_input_keyboard"
                             android:visibility="gone"
@@ -592,6 +579,7 @@
                             </LinearLayout>
 
                             <SeekBar
+                                android:minHeight="48dp"
                                 android:id="@+id/sbDepthStrength"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
@@ -630,6 +618,7 @@
                             </LinearLayout>
 
                             <SeekBar
+                                android:minHeight="48dp"
                                 android:id="@+id/sbDepthConvergence"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
@@ -643,7 +632,8 @@
                                 android:id="@+id/btnDepthReset"
                                 style="@style/Widget.XPlayer.RemoteRow"
                                 android:layout_width="match_parent"
-                                android:layout_height="44dp"
+                                android:layout_height="wrap_content"
+                                android:minHeight="48dp"
                                 android:layout_marginTop="6dp"
                                 android:enabled="false"
                                 android:text="@string/pclink_depth_reset"
@@ -663,6 +653,7 @@
                          outlasts one session. -->
                     <LinearLayout
                         android:id="@+id/rowDetails"
+                        android:foreground="@drawable/tv_focus_ring"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="horizontal"
@@ -698,35 +689,20 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <LinearLayout
-                android:layout_width="match_parent"
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnStop"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal">
-
-                <Space
-                    android:layout_width="0dp"
-                    android:layout_height="1dp"
-                    android:layout_weight="1" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnStop"
-                    style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-                    android:layout_width="0dp"
-                    android:layout_height="44dp"
-                    android:layout_weight="2"
-                    android:text="@string/pclink_disconnect"
-                    android:textAllCaps="false"
-                    android:textColor="@color/rc_danger"
-                    app:icon="@drawable/ic_stop"
-                    app:iconTint="@color/rc_danger"
-                    app:iconGravity="textStart"
-                    app:strokeColor="@color/rc_danger" />
-
-                <Space
-                    android:layout_width="0dp"
-                    android:layout_height="1dp"
-                    android:layout_weight="1" />
-            </LinearLayout>
+                android:minHeight="48dp"
+                android:layout_gravity="center_horizontal"
+                android:text="@string/pclink_disconnect"
+                android:textAllCaps="false"
+                android:textColor="@color/rc_danger"
+                app:icon="@drawable/ic_stop"
+                app:iconTint="@color/rc_danger"
+                app:iconGravity="textStart"
+                app:strokeColor="@color/rc_danger" />
         </LinearLayout>
     </ScrollView>
 </com.teleteh.xplayer2.ui.fold.FoldRemoteLayout>

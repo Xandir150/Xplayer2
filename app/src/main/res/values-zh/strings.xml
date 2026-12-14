@@ -33,6 +33,7 @@
     <string name="stereo_mode_sbs">立体声模式：SBS</string>
 
     <!-- Player controls overlay -->
+    <string name="player_more">更多播放选项</string>
     <string name="player_back">返回</string>
     <string name="player_ou_to_sbs">OU➤SBS</string>
     <string name="player_auto">自动</string>

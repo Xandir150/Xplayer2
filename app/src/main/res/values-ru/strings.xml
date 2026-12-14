@@ -33,6 +33,7 @@
     <string name="stereo_mode_sbs">Режим: SBS</string>
 
     <!-- Player controls overlay -->
+    <string name="player_more">Ещё настройки воспроизведения</string>
     <string name="player_back">Назад</string>
     <string name="player_ou_to_sbs">OU➤SBS</string>
     <string name="player_auto">Авто</string>

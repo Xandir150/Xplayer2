@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<merge xmlns:android="http://schemas.android.com/apk/res/android">
+<merge xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
 
     <LinearLayout
         android:id="@+id/controlsTopBar"
@@ -7,103 +8,127 @@
         android:layout_height="58dp"
         android:orientation="horizontal"
         android:gravity="center_vertical"
-        android:background="@drawable/scrim_top"
-        android:paddingStart="8dp"
-        android:paddingEnd="8dp">
+        android:background="@drawable/scrim_top">
 
-        <com.google.android.material.button.MaterialButton
+        <ImageButton
             android:id="@+id/btnBack"
-            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-            android:layout_width="wrap_content"
-            android:layout_height="36dp"
-            android:text="@string/player_back"
-            android:textAllCaps="false"
-            android:textColor="@android:color/white" />
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:src="@drawable/ic_player_back"
+            android:contentDescription="@string/player_back" />
 
-        <TextView
-            android:id="@+id/tvTitleCenter"
+        <!-- Reserve both icon targets before measuring the mode and ellipsizing the title. -->
+        <LinearLayout
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:layout_marginStart="8dp"
-            android:layout_marginEnd="8dp"
-            android:gravity="center"
-            android:textColor="@android:color/white"
-            android:textSize="16sp"
-            android:maxLines="1"
-            android:ellipsize="end" />
+            android:layout_height="match_parent"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnSbs"
-            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-            android:layout_width="wrap_content"
-            android:layout_height="36dp"
-            android:insetLeft="8dp"
-            android:insetRight="8dp"
-            android:text="@string/player_ou_to_sbs"
-            android:textAllCaps="false"
-            android:textColor="@android:color/white"
-            android:checkable="true" />
+            <TextView
+                android:id="@+id/tvTitleCenter"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:textColor="@android:color/white"
+                android:textSize="16sp"
+                android:maxLines="1"
+                android:ellipsize="end" />
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnResizeMode"
-            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-            android:layout_width="wrap_content"
-            android:layout_height="36dp"
-            android:insetLeft="8dp"
-            android:insetRight="8dp"
-            android:text="@string/player_auto"
-            android:textAllCaps="false"
-            android:textColor="@android:color/white" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnShift"
-            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-            android:layout_width="wrap_content"
-            android:layout_height="36dp"
-            android:insetLeft="8dp"
-            android:insetRight="8dp"
-            android:text="@string/player_shift"
-            android:textAllCaps="false"
-            android:textColor="@android:color/white"
-            android:checkable="true" />
-
-        <!-- Stream quality picker — shown only for sources that expose ≥2 qualities (VK/OK.ru).
-             Visibility is driven from PlayerActivity. -->
-        <ImageButton
-            android:id="@+id/btnQuality"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:layout_marginStart="8dp"
-            android:background="@android:color/transparent"
-            android:contentDescription="@string/quality"
-            android:scaleType="centerInside"
-            android:src="@drawable/ic_quality_24"
-            android:tint="@android:color/white"
-            android:visibility="gone" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnSbs"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:minWidth="48dp"
+                android:paddingHorizontal="6dp"
+                android:paddingVertical="0dp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="@string/player_ou_to_sbs"
+                android:textAllCaps="false"
+                android:textColor="@android:color/white"
+                android:checkable="true" />
+        </LinearLayout>
 
         <ImageButton
-            android:id="@+id/btnAudio"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:layout_marginStart="8dp"
-            android:background="@android:color/transparent"
-            android:contentDescription="@string/select_audio_track"
-            android:scaleType="centerInside"
-            android:src="@drawable/ear_sound_24px"
-            android:tint="@android:color/white" />
-
-        <ImageButton
-            android:id="@+id/btnSubtitle"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:layout_marginStart="4dp"
-            android:background="@android:color/transparent"
-            android:contentDescription="@string/select_subtitle"
-            android:scaleType="centerInside"
-            android:src="@drawable/ic_subtitle_24"
-            android:tint="@android:color/white" />
+            android:id="@+id/btnMore"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:src="@drawable/ic_player_more"
+            android:contentDescription="@string/player_more" />
     </LinearLayout>
+
+    <FrameLayout
+        android:id="@+id/playerActions"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_marginTop="58dp"
+        android:focusable="false"
+        android:visibility="gone">
+
+        <ScrollView
+            android:id="@+id/actionScroll"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|end"
+            android:background="#EC111111"
+            android:fadeScrollbars="false"
+            android:scrollbars="vertical">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:padding="6dp"
+                android:orientation="vertical">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnResizeMode"
+                    style="@style/Widget.XPlayer.PlayerAction"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:icon="@drawable/ic_aspect_ratio_24"
+                    android:text="@string/player_auto" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnShift"
+                    style="@style/Widget.XPlayer.PlayerAction"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:checkable="true"
+                    android:text="@string/player_shift" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnQuality"
+                    style="@style/Widget.XPlayer.PlayerAction"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:visibility="gone"
+                    app:icon="@drawable/ic_quality_24"
+                    android:text="@string/quality" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnAudio"
+                    style="@style/Widget.XPlayer.PlayerAction"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:icon="@drawable/ear_sound_24px"
+                    android:text="@string/menu_audio" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnSubtitle"
+                    style="@style/Widget.XPlayer.PlayerAction"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:icon="@drawable/ic_subtitle_24"
+                    android:text="@string/menu_subtitle" />
+
+            </LinearLayout>
+        </ScrollView>
+    </FrameLayout>
 
     <!-- Fullscreen tap-to-dismiss root for custom audio menu -->
     <FrameLayout

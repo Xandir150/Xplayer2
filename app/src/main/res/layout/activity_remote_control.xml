@@ -235,7 +235,7 @@
         android:layout_height="0dp"
         android:layout_weight="1"
         android:fillViewport="true"
-        android:scrollbars="none">
+        android:scrollbars="vertical">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -261,6 +261,7 @@
                 android:text="0:00" />
 
             <SeekBar
+                android:minHeight="48dp"
                 android:id="@+id/seekBar"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -323,59 +324,55 @@
 
                     <!-- Row: stereo-mode cycle | Shift (Shift appears only in OU→SBS; when it's gone the
                          mode button expands to fill the row). -->
-                    <LinearLayout
+                    <com.teleteh.xplayer2.ui.fold.RemoteActionRow
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal">
+                        android:layout_height="wrap_content">
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnSbs"
                             style="@style/Widget.XPlayer.RemoteRow"
-                            android:layout_width="0dp"
-                            android:layout_weight="1"
-                            android:layout_height="44dp"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
                             android:text="@string/remote_ou_to_sbs"
                             android:checkable="true" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnShift"
                             style="@style/Widget.XPlayer.RemoteRow"
-                            android:layout_width="0dp"
-                            android:layout_weight="1"
-                            android:layout_height="44dp"
-                            android:layout_marginStart="8dp"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
                             android:text="@string/remote_shift"
                             android:checkable="true"
                             android:visibility="gone" />
-                    </LinearLayout>
+                    </com.teleteh.xplayer2.ui.fold.RemoteActionRow>
 
                     <!-- Row: aspect ratio | quality (quality appears only for multi-quality sources). -->
-                    <LinearLayout
+                    <com.teleteh.xplayer2.ui.fold.RemoteActionRow
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:orientation="horizontal">
+                        android:layout_marginTop="6dp">
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnResizeMode"
                             style="@style/Widget.XPlayer.RemoteRow"
-                            android:layout_width="0dp"
-                            android:layout_weight="1"
-                            android:layout_height="44dp"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
                             android:text="@string/remote_auto"
                             app:icon="@drawable/ic_aspect_ratio_24" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnQuality"
                             style="@style/Widget.XPlayer.RemoteRow"
-                            android:layout_width="0dp"
-                            android:layout_weight="1"
-                            android:layout_height="44dp"
-                            android:layout_marginStart="8dp"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
                             android:text="@string/quality"
                             app:icon="@drawable/ic_quality_24"
                             android:visibility="gone" />
-                    </LinearLayout>
+                    </com.teleteh.xplayer2.ui.fold.RemoteActionRow>
 
                     <View
                         android:layout_width="match_parent"
@@ -391,73 +388,55 @@
                         android:text="@string/remote_section_audio"
                         android:textAppearance="@style/TextAppearance.XPlayer.Section" />
 
-                    <LinearLayout
+                    <com.teleteh.xplayer2.ui.fold.RemoteActionRow
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal">
+                        android:layout_height="wrap_content">
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnAudio"
                             style="@style/Widget.XPlayer.RemoteIconRow"
-                            android:layout_width="0dp"
-                            android:layout_weight="1"
-                            android:layout_height="44dp"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
                             android:contentDescription="@string/remote_audio_track"
                             app:icon="@drawable/ic_translate_24" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnSubtitle"
                             style="@style/Widget.XPlayer.RemoteIconRow"
-                            android:layout_width="0dp"
-                            android:layout_weight="1"
-                            android:layout_height="44dp"
-                            android:layout_marginStart="8dp"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
                             android:contentDescription="@string/menu_subtitle"
                             app:icon="@drawable/ic_subtitle_24" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnVolumeBoost"
                             style="@style/Widget.XPlayer.RemoteIconRow"
-                            android:layout_width="0dp"
-                            android:layout_weight="1"
-                            android:layout_height="44dp"
-                            android:layout_marginStart="8dp"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
                             android:text="+0"
                             app:icon="@drawable/ear_sound_24px" />
-                    </LinearLayout>
+                    </com.teleteh.xplayer2.ui.fold.RemoteActionRow>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- Stop — kept to half width and centred so it's hard to hit by accident. -->
-            <LinearLayout
-                android:layout_width="match_parent"
+            <!-- Stop stays centred, but may use the full width for large fonts. -->
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnStop"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal">
-
-                <Space
-                    android:layout_width="0dp"
-                    android:layout_height="1dp"
-                    android:layout_weight="1" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnStop"
-                    style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-                    android:layout_width="0dp"
-                    android:layout_height="44dp"
-                    android:layout_weight="2"
-                    android:text="@string/remote_stop_playback"
-                    android:textAllCaps="false"
-                    android:textColor="@color/rc_danger"
-                    app:icon="@drawable/ic_stop"
-                    app:iconTint="@color/rc_danger"
-                    app:iconGravity="textStart"
-                    app:strokeColor="@color/rc_danger" />
-
-                <Space
-                    android:layout_width="0dp"
-                    android:layout_height="1dp"
-                    android:layout_weight="1" />
-            </LinearLayout>
+                android:minHeight="48dp"
+                android:layout_gravity="center_horizontal"
+                android:text="@string/remote_stop_playback"
+                android:textAllCaps="false"
+                android:textColor="@color/rc_danger"
+                app:icon="@drawable/ic_stop"
+                app:iconTint="@color/rc_danger"
+                app:iconGravity="textStart"
+                app:strokeColor="@color/rc_danger" />
 
         </LinearLayout>
     </ScrollView>
