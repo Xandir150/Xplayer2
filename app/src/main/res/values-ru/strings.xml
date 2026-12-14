@@ -29,6 +29,7 @@
 
     <!-- Stereo modes -->
     <string name="stereo_mode_normal">Режим: нормальный</string>
+    <string name="sbs_toggle_description">Показывать интерфейс для обоих глаз</string>
     <string name="stereo_mode_sbs">Режим: SBS</string>
 
     <!-- Player controls overlay -->

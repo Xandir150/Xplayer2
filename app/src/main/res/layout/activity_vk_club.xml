@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<com.teleteh.xplayer2.ui.SbsMirrorLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/sbsRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+<LinearLayout
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
@@ -11,7 +16,9 @@
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
         android:background="?attr/colorPrimary"
-        app:titleTextColor="@android:color/white" />
+        app:titleTextColor="@android:color/white">
+        <include layout="@layout/sbs_toggle" />
+    </com.google.android.material.appbar.MaterialToolbar>
 
     <!-- Optional first row: external link (e.g. the author's Boosty). Shown only when the
          launching intent supplies a URL. -->
@@ -73,3 +80,4 @@
             android:textSize="15sp" />
     </FrameLayout>
 </LinearLayout>
+</com.teleteh.xplayer2.ui.SbsMirrorLayout>

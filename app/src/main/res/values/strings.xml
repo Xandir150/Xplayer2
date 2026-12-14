@@ -30,6 +30,8 @@
 
     <!-- Stereo modes -->
     <string name="stereo_mode_normal">Stereo mode: Normal</string>
+    <string name="sbs_toggle" translatable="false">SBS</string>
+    <string name="sbs_toggle_description">Show the interface in both eyes</string>
     <string name="stereo_mode_sbs">Stereo mode: SBS</string>
 
     <!-- Player controls overlay -->

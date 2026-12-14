@@ -29,6 +29,7 @@
 
     <!-- Stereo modes -->
     <string name="stereo_mode_normal">Modo estéreo: Normal</string>
+    <string name="sbs_toggle_description">Mostrar la interfaz en ambos ojos</string>
     <string name="stereo_mode_sbs">Modo estéreo: SBS</string>
 
     <!-- Player controls overlay -->

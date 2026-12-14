@@ -29,6 +29,7 @@
 
     <!-- Stereo modes -->
     <string name="stereo_mode_normal">立体声模式：普通</string>
+    <string name="sbs_toggle_description">双眼显示界面</string>
     <string name="stereo_mode_sbs">立体声模式：SBS</string>
 
     <!-- Player controls overlay -->

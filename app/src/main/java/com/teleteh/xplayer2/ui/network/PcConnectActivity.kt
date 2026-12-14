@@ -1,5 +1,6 @@
 package com.teleteh.xplayer2.ui.network
 
+import android.app.Dialog
 import android.content.Intent
 import android.net.Uri
 import android.content.pm.ActivityInfo
@@ -12,7 +13,6 @@ import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -36,6 +36,8 @@ import com.teleteh.xplayer2.data.network.PcLinkPhoneResponder
 import com.teleteh.xplayer2.data.network.PcLinkServer
 import com.teleteh.xplayer2.player.InternalLaunch
 import com.teleteh.xplayer2.player.PlayerActivity
+import com.teleteh.xplayer2.ui.Sbs3dDialog
+import com.teleteh.xplayer2.ui.SbsMirrorLayout
 import com.teleteh.xplayer2.ui.util.DisplayUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -95,8 +97,8 @@ class PcConnectActivity : AppCompatActivity() {
 
     /** The pairing/auth exchange in flight, if any, and the dialogs belonging to it. */
     private var pairingClient: PcLinkPairingClient? = null
-    private var pairingDialog: AlertDialog? = null
-    private var promptDialog: AlertDialog? = null
+    private var pairingDialog: Dialog? = null
+    private var promptDialog: Dialog? = null
 
     /**
      * Paired PCs by fingerprint and by last-known address, mapped to their **stored** names — see
@@ -566,11 +568,14 @@ class PcConnectActivity : AppCompatActivity() {
         client.start(lifecycleScope)
     }
 
+    private fun dialogBuilder() =
+        Sbs3dDialog.builder(this, findViewById<SbsMirrorLayout>(R.id.sbsRoot).isMirroring)
+
     private fun showSasDialog(sas: String, serverName: String) {
         pairingDialog?.dismiss()
         val view = LayoutInflater.from(this).inflate(R.layout.dialog_pc_pairing, null)
         view.findViewById<TextView>(R.id.tvPairingCode).text = PcLinkPairingCrypto.formatSas(sas)
-        pairingDialog = AlertDialog.Builder(this)
+        pairingDialog = dialogBuilder()
             .setTitle(getString(R.string.pclink_pair_title, serverName))
             .setView(view)
             .setPositiveButton(R.string.pclink_pair_accept) { _, _ -> pairingClient?.accept() }
@@ -740,7 +745,7 @@ class PcConnectActivity : AppCompatActivity() {
         onAccept: () -> Unit
     ) {
         promptDialog?.dismiss()
-        promptDialog = AlertDialog.Builder(this)
+        promptDialog = dialogBuilder()
             .setTitle(title)
             .apply { if (message != null) setMessage(message) }
             .setPositiveButton(positiveRes) { _, _ -> promptDialog = null; onAccept() }
@@ -751,7 +756,7 @@ class PcConnectActivity : AppCompatActivity() {
 
     private fun showMessage(messageRes: Int) {
         promptDialog?.dismiss()
-        promptDialog = AlertDialog.Builder(this)
+        promptDialog = dialogBuilder()
             .setMessage(messageRes)
             .setPositiveButton(android.R.string.ok, null)
             .setOnDismissListener { promptDialog = null }
@@ -783,7 +788,7 @@ class PcConnectActivity : AppCompatActivity() {
 
     private fun showMessageWithTitle(titleRes: Int, messageRes: Int) {
         promptDialog?.dismiss()
-        promptDialog = AlertDialog.Builder(this)
+        promptDialog = dialogBuilder()
             .setTitle(titleRes)
             .setMessage(messageRes)
             .setPositiveButton(android.R.string.ok, null)

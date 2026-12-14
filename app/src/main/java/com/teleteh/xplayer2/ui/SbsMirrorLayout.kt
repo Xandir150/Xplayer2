@@ -2,7 +2,6 @@ package com.teleteh.xplayer2.ui
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.Region
 import android.util.AttributeSet
@@ -10,12 +9,16 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewParent
+import android.widget.CheckBox
+import com.teleteh.xplayer2.R
+import com.teleteh.xplayer2.ui.util.DisplayUtils
+import com.teleteh.xplayer2.ui.util.TvFocus
 
 /**
  * Mirrors its content side-by-side across a wide (e.g., 32:9) screen for SBS UI.
  * - Draws the child twice: left and right halves.
  * - Remaps touch input from the right half into the left-half coordinates.
- * - Activates only when stereo_sbs preference is true and aspect ratio is ultra-wide.
+ * - Mirrors ultra-wide panels automatically. Browsers can also opt in via the toolbar.
  *
  * Assumes a single child (like FrameLayout).
  */
@@ -24,12 +27,24 @@ class SbsMirrorLayout @JvmOverloads constructor(
     attrs: AttributeSet? = null
 ) : ViewGroup(context, attrs) {
 
-    private var isUltraWide = false
-    private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+    internal var forceMirror = false
+        set(value) {
+            field = value
+            requestLayout()
+            overlay?.invalidate()
+        }
+    private var toggle: CheckBox? = null
+    private var primaryUltraWide = false
+    val isMirroring: Boolean get() = forceMirror || primaryUltraWide
     private var overlay: MirrorOverlayView? = null
 
     override fun onFinishInflate() {
         super.onFinishInflate()
+        toggle = findViewById<CheckBox>(R.id.sbsToggle)?.apply {
+            primaryUltraWide = DisplayUtils.isPrimaryUltraWide(context)
+            TvFocus.ring(this)
+            setOnCheckedChangeListener { _, checked -> forceMirror = checked }
+        }
         attachOverlay()
     }
 
@@ -37,14 +52,17 @@ class SbsMirrorLayout @JvmOverloads constructor(
     fun attachOverlay() {
         if (overlay == null) {
             overlay = MirrorOverlayView(context)
-            addView(overlay, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+            addView(overlay, generateDefaultLayoutParams())
         }
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val h = MeasureSpec.getSize(heightMeasureSpec)
-        isUltraWide = w > 0 && h > 0 && w.toFloat() / h.toFloat() >= 3.2f
+        toggle?.let {
+            primaryUltraWide = DisplayUtils.isPrimaryUltraWide(context)
+            it.visibility = if (primaryUltraWide) GONE else VISIBLE
+        }
         val child = contentChild()
         if (child != null) {
             if (shouldMirror(w, h)) {
@@ -90,7 +108,7 @@ class SbsMirrorLayout @JvmOverloads constructor(
     override fun onDescendantInvalidated(child: View, target: View) {
         super.onDescendantInvalidated(child, target)
         // When mirroring, any change on the left needs a redraw on the right half too
-        if (shouldMirror(width, height)) {
+        if (child !== overlay && shouldMirror(width, height)) {
             val half = width / 2
             invalidate(half, 0, width, height)
             overlay?.invalidate()
@@ -156,10 +174,10 @@ class SbsMirrorLayout @JvmOverloads constructor(
     }
 
     private fun shouldMirror(w: Int, h: Int): Boolean {
-        // Mirror UI only on ultra-wide screens, independent of SBS toggle
         if (w <= 0 || h <= 0) return false
-        isUltraWide = w.toFloat() / h.toFloat() >= 3.2f
-        return isUltraWide
+        // The IME shrinking a search screen must not turn an ordinary phone into a stereo panel.
+        if (toggle != null) return isMirroring
+        return forceMirror || w.toFloat() / h >= 3.2f
     }
 
     private fun contentChild(): View? {
@@ -172,7 +190,6 @@ class SbsMirrorLayout @JvmOverloads constructor(
     }
 
     private inner class MirrorOverlayView(context: Context) : View(context) {
-        private val p = Paint(Paint.FILTER_BITMAP_FLAG)
 
         init {
             // Minimal non-transparent background so window doesn't treat area as transparent
