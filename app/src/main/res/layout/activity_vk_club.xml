@@ -5,7 +5,8 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-<LinearLayout
+<com.teleteh.xplayer2.ui.fold.FoldBrowserLayout
+    android:id="@+id/foldBrowser"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
@@ -79,5 +80,5 @@
             android:textColor="?android:attr/textColorSecondary"
             android:textSize="15sp" />
     </FrameLayout>
-</LinearLayout>
+</com.teleteh.xplayer2.ui.fold.FoldBrowserLayout>
 </com.teleteh.xplayer2.ui.SbsMirrorLayout>

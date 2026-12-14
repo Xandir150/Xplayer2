@@ -23,6 +23,7 @@
                 android:layout_weight="1"
                 android:hint="@string/network_enter_url"
                 android:inputType="textUri"
+                android:singleLine="true"
                 android:imeOptions="actionDone"
                 android:focusable="true"
                 android:focusableInTouchMode="true" />

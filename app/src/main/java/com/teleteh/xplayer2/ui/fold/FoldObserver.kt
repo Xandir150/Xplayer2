@@ -21,15 +21,21 @@ internal fun observeFold(activity: ComponentActivity, changed: (FoldingFeature?)
     }
 }
 
-internal fun View.foldPanes(fold: FoldingFeature?): FoldGeometry.Panes? {
+internal fun View.foldPanes(
+    fold: FoldingFeature?,
+    w: Int = width,
+    h: Int = height,
+    includeEdge: Boolean = false,
+): FoldGeometry.Panes? {
     fold ?: return null
     val origin = IntArray(2)
     getLocationInWindow(origin)
     val bounds = fold.bounds
     return FoldGeometry.split(
-        FoldGeometry.Box(paddingLeft, paddingTop, width - paddingRight, height - paddingBottom),
+        FoldGeometry.Box(paddingLeft, paddingTop, w - paddingRight, h - paddingBottom),
         FoldGeometry.Box(bounds.left - origin[0], bounds.top - origin[1],
             bounds.right - origin[0], bounds.bottom - origin[1]),
         fold.orientation == FoldingFeature.Orientation.HORIZONTAL,
+        includeEdge,
     )
 }

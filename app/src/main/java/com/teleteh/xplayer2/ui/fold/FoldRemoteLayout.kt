@@ -21,16 +21,7 @@ class FoldRemoteLayout @JvmOverloads constructor(context: Context, attrs: Attrib
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
         // Use the new measured size during window resizing, before layout updates width/height.
-        val origin = IntArray(2)
-        getLocationInWindow(origin)
-        panes = fold?.let { feature ->
-            val b = feature.bounds
-            FoldGeometry.split(
-                FoldGeometry.Box(paddingLeft, paddingTop, measuredWidth - paddingRight, measuredHeight - paddingBottom),
-                FoldGeometry.Box(b.left - origin[0], b.top - origin[1], b.right - origin[0], b.bottom - origin[1]),
-                feature.orientation == FoldingFeature.Orientation.HORIZONTAL,
-            )
-        }
+        panes = foldPanes(fold, measuredWidth, measuredHeight)
         val split = panes ?: return
         if (childCount < 3) return
         val header = getChildAt(0)

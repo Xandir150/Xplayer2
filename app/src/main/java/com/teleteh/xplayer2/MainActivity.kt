@@ -167,6 +167,7 @@ class MainActivity : AppCompatActivity() {
 
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        binding.foldBrowser.observe(this)
         setupEdgeToEdge()
         hideSystemBars()
 
@@ -410,7 +411,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupEdgeToEdge() {
-        // Handle window insets for edge-to-edge display
+        // Keep the keyboard out of both panes. The navigation view consumes its own bar inset.
+        ViewCompat.setOnApplyWindowInsetsListener(binding.foldBrowser) { view, insets ->
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            view.updatePadding(left = bars.left, right = bars.right, bottom = (ime - bars.bottom).coerceAtLeast(0))
+            insets
+        }
         // AppBarLayout handles status bar insets automatically when fitsSystemWindows=true
         // For navigation bar, we apply padding to the ViewPager
         ViewCompat.setOnApplyWindowInsetsListener(binding.viewPager) { view, windowInsets ->
