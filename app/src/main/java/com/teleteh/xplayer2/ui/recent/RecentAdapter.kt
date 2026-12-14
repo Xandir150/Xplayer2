@@ -1,7 +1,6 @@
 package com.teleteh.xplayer2.ui.recent
 
 import android.net.Uri
-import android.provider.OpenableColumns
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.MotionEvent
@@ -66,7 +65,7 @@ class RecentAdapter(
 
     override fun onBindViewHolder(holder: VH, position: Int) {
         val item = getItem(position)
-        holder.title.text = resolveNiceTitle(holder.itemView.context, item)
+        holder.title.text = item.title
         holder.subtitle.text = buildString {
             if (item.completed) {
                 append(holder.subtitle.context.getString(R.string.recent_completed))
@@ -118,39 +117,6 @@ class RecentAdapter(
             holder.sbsState?.text = holder.sbsState?.context?.getString(sbsLabelRes)
         } else {
             holder.sbsState?.visibility = View.GONE
-        }
-    }
-
-    private fun resolveNiceTitle(context: android.content.Context, entry: RecentEntry): String {
-        // 1) Try stored title
-        if (entry.title.isNotBlank() && !entry.title.startsWith("msf:") && !entry.title.startsWith("content:")) {
-            return entry.title
-        }
-        val uri = Uri.parse(entry.uri)
-        // 2) Try DISPLAY_NAME from provider
-        try {
-            context.contentResolver.query(
-                uri,
-                arrayOf(OpenableColumns.DISPLAY_NAME),
-                null,
-                null,
-                null
-            )
-                ?.use { c ->
-                    val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    if (idx >= 0 && c.moveToFirst()) {
-                        val name = c.getString(idx)
-                        if (!name.isNullOrBlank()) return name
-                    }
-                }
-        } catch (_: Throwable) { /* ignore */
-        }
-        // 3) Fallback to decoded lastPathSegment
-        val last = uri.lastPathSegment ?: entry.uri
-        return try {
-            java.net.URLDecoder.decode(last, "UTF-8")
-        } catch (_: Throwable) {
-            last
         }
     }
 

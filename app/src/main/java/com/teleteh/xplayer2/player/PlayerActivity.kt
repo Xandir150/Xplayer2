@@ -7,7 +7,6 @@ import android.content.pm.ActivityInfo
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.media.audiofx.LoudnessEnhancer
-import android.database.Cursor
 import android.graphics.Color
 import android.media.MediaMetadataRetriever
 import android.net.Uri
@@ -19,7 +18,6 @@ import android.content.ServiceConnection
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
-import android.provider.OpenableColumns
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.Menu
@@ -80,6 +78,9 @@ import com.teleteh.xplayer2.R
 import com.teleteh.xplayer2.data.PlaybackProgress
 import com.teleteh.xplayer2.data.RecentEntry
 import com.teleteh.xplayer2.data.RecentStore
+import com.teleteh.xplayer2.data.TitleProbe
+import com.teleteh.xplayer2.data.displayName
+import com.teleteh.xplayer2.data.needsDisplayName
 import androidx.appcompat.app.AlertDialog
 import com.teleteh.xplayer2.data.depth.DepthEstimator
 import com.teleteh.xplayer2.data.depth.DepthFrameWorker
@@ -1298,6 +1299,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                     }
 
                     override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
+                        if (player !== exo) return
                         // Log all media metadata
                         android.util.Log.i("XPlayer2", "MediaMetadata changed:")
                         android.util.Log.i("XPlayer2", "  title=${mediaMetadata.title}")
@@ -1317,6 +1319,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                     }
 
                     override fun onMetadata(metadata: Metadata) {
+                        if (player !== exo) return
                         // Log all metadata entries
                         android.util.Log.i("XPlayer2", "onMetadata: ${metadata.length()} entries")
                         var foundTitle: String? = null
@@ -2596,7 +2599,6 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         val metaTitle = exo?.currentMediaItem?.mediaMetadata?.title?.toString()
         if (!metaTitle.isNullOrBlank()) return metaTitle
         if (uri != null) {
-            resolveDisplayName(uri)?.let { return it }
             return uri.lastPathSegment ?: uri.toString()
         }
         return metaTitle ?: ""
@@ -2610,25 +2612,35 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
 
     private fun tryProbeTitleFromRetriever() {
         val uri = sourceUri ?: return
-        // Run on background thread to avoid blocking UI
-        Thread {
-            val title = runCatching {
-                val r = MediaMetadataRetriever()
-                r.setDataSource(this, uri)
-                val t = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
-                r.release()
-                t
-            }.getOrNull()
-            if (!title.isNullOrBlank()) {
-                runOnUiThread {
-                    if (currentResolvedTitle.isNullOrBlank() || currentResolvedTitle != title) {
-                        currentResolvedTitle = title
-                        titleCenterView?.text = title
-                        saveProgress()
-                    }
-                }
+        val probe = TitleProbe(sourceGeneration, uri.toString())
+        val context = applicationContext
+        lifecycleScope.launch {
+            fun applyTitle(title: String?) {
+                if (title.isNullOrBlank() || title == currentResolvedTitle) return
+                if (isDestroyed || !probe.matches(sourceGeneration, sourceUri?.toString())) return
+                currentResolvedTitle = title
+                titleCenterView?.text = title
+                saveProgress()
             }
-        }.start()
+
+            if (needsDisplayName(currentResolvedTitle, uri.lastPathSegment)) {
+                val name = context.contentResolver.displayName(uri)
+                if (!probe.matches(sourceGeneration, sourceUri?.toString())) return@launch
+                if (needsDisplayName(currentResolvedTitle, uri.lastPathSegment)) applyTitle(name)
+            }
+            val title = withContext(Dispatchers.IO) {
+                runCatching {
+                    val retriever = MediaMetadataRetriever()
+                    try {
+                        retriever.setDataSource(context, uri)
+                        retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
+                    } finally {
+                        retriever.release()
+                    }
+                }.getOrNull()
+            }
+            applyTitle(title)
+        }
     }
 
     /** Use the window that received the tap or D-pad press, including the foreground remote. */
@@ -2788,18 +2800,6 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         updateSbsUi()
     }
 
-
-    private fun resolveDisplayName(uri: Uri): String? {
-        return try {
-            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                ?.use { cursor: Cursor ->
-                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    if (idx >= 0 && cursor.moveToFirst()) cursor.getString(idx) else null
-                }
-        } catch (_: Throwable) {
-            null
-        }
-    }
 
     // ========== Public methods for RemoteControlActivity ==========
 

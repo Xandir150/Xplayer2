@@ -2,11 +2,10 @@ package com.teleteh.xplayer2.data
 
 import android.content.Context
 import android.net.Uri
-import android.provider.OpenableColumns
 import org.json.JSONArray
 import org.json.JSONObject
 
-class RecentStore(private val context: Context) {
+class RecentStore(context: Context) {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun getAll(): List<RecentEntry> = synchronized(LOCK) {
@@ -17,21 +16,13 @@ class RecentStore(private val context: Context) {
             val raw = (0 until arr.length()).mapNotNull { idx ->
                 arr.optJSONObject(idx)?.toEntry()
             }
-            // Sanitize titles for better display
-            var mutated = false
-            val fixed = raw.map { e ->
-                val nice = ensureNiceTitle(e)
-                if (nice != e.title) {
-                    mutated = true
-                    e.copy(title = nice)
-                } else e
+            // No provider calls under LOCK. Use the decoded path until the UI resolves the name.
+            raw.map { entry ->
+                val title = entry.title
+                if (title.isBlank() || title.startsWith("msf:") || title.startsWith("content:")) {
+                    entry.copy(title = entry.uriObj().lastPathSegment ?: entry.uri)
+                } else entry
             }.sortedByDescending { it.lastPlayedAt }
-            if (mutated) {
-                val out = JSONArray()
-                fixed.forEach { out.put(it.toJson()) }
-                prefs.edit().putString(KEY_ITEMS, out.toString()).apply()
-            }
-            fixed
         } catch (_: Throwable) {
             emptyList()
         }
@@ -109,33 +100,6 @@ class RecentStore(private val context: Context) {
         if (stereoMode >= 0) put("stereoMode", stereoMode)
         if (stereoAuto) put("stereoAuto", true)
         if (volumeBoostMb > 0) put("volumeBoostMb", volumeBoostMb)
-    }
-
-    private fun ensureNiceTitle(entry: RecentEntry): String {
-        // If title already looks like a normal filename, keep it
-        val t = entry.title
-        if (t.isNotBlank() && !t.startsWith("msf:") && !t.startsWith("content:")) return t
-        val uri = runCatching { Uri.parse(entry.uri) }.getOrNull() ?: return t
-        // Try DISPLAY_NAME
-        try {
-            context.contentResolver.query(
-                uri,
-                arrayOf(OpenableColumns.DISPLAY_NAME),
-                null,
-                null,
-                null
-            )
-                ?.use { c ->
-                    val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    if (idx >= 0 && c.moveToFirst()) {
-                        val name = c.getString(idx)
-                        if (!name.isNullOrBlank()) return name
-                    }
-                }
-        } catch (_: Throwable) { /* ignore */
-        }
-        val last = uri.lastPathSegment ?: entry.uri
-        return runCatching { java.net.URLDecoder.decode(last, "UTF-8") }.getOrElse { last }
     }
 
     companion object {
