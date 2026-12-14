@@ -191,6 +191,8 @@
     <string name="pclink_open_remote">Open the remote</string>
 
     <!-- PC Link needs somewhere to put the desktop, and there is only one such place. -->
+    <string name="pclink_primary_prompt">Are the glasses the only screen on this device? PC Link will show your desktop on this screen.</string>
+    <string name="pclink_use_primary">Use this screen</string>
     <string name="pclink_needs_glasses_title">Connect your glasses</string>
     <string name="pclink_needs_glasses_body">PC Link puts your computer\'s screen on XR glasses. Plug them into this phone (or connect an external display) and try again.</string>
 

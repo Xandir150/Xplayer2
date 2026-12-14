@@ -170,6 +170,8 @@
     <string name="pclink_paired_unreachable">No se pudo conectar con ese equipo. Compruebe que XPlayer Link esté en ejecución en él.</string>
     <string name="pclink_open_remote">Abrir el control remoto</string>
 
+    <string name="pclink_primary_prompt">¿Son las gafas la única pantalla del dispositivo? PC Link mostrará el escritorio en esta pantalla.</string>
+    <string name="pclink_use_primary">Usar esta pantalla</string>
     <string name="pclink_needs_glasses_title">Conecte sus gafas</string>
     <string name="pclink_needs_glasses_body">PC Link muestra la pantalla de su PC en las gafas XR. Conéctelas a este teléfono (o conecte una pantalla externa) e inténtelo de nuevo.</string>
 

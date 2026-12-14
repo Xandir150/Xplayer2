@@ -87,6 +87,7 @@ import com.teleteh.xplayer2.data.depth.DepthFrameWorker
 import com.teleteh.xplayer2.data.depth.DepthModelManager
 import com.teleteh.xplayer2.data.depth.DepthThermalGovernor
 import com.teleteh.xplayer2.data.glasses.GlassesController
+import com.teleteh.xplayer2.data.glasses.GlassesPresence
 import com.teleteh.xplayer2.data.glasses.GlassesProtocol
 import com.teleteh.xplayer2.data.network.PairingFailure
 import com.teleteh.xplayer2.data.network.PcAudioFormat
@@ -233,8 +234,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     private fun navigateBackToPrimary() {
         // PC Link goes back where it came from — the PC picker — not to the media library.
         if (isPcLinkMode) {
-            exitPcLink()
             val pcIntent = Intent(this, PcConnectActivity::class.java)
+                .putExtra(PcConnectActivity.EXTRA_PCLINK_PRIMARY_SCREEN, pcLinkPrimaryScreen)
+            exitPcLink()
             pcIntent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             DisplayUtils.startOnPrimaryDisplay(this, pcIntent)
             dismissPresentation()
@@ -2237,6 +2239,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
 
     /** An external panel has been up at some point during this cast — see [ExternalPanelPolicy]. */
     private var pcLinkSawPanel = false
+    private var pcLinkPrimaryScreen = false
 
     // Coalesce the hot-plug burst: both add and remove reschedule the SAME check, so it never
     // gets starved by a trailing event and fires once the dust settles.
@@ -2278,13 +2281,17 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // No panel. During the entry grace that is not yet an answer — DisplayPort is still
         // negotiating — and the deadline itself will ask.
         if (pcLinkEntryGraceArmed) return
+        val output = if (isPcLinkMode && !pcLinkSawPanel) {
+            GlassesPresence.pcLinkOutput(this, primaryConfirmed = pcLinkPrimaryScreen)
+        } else GlassesPresence.Output.NONE
         if (ExternalPanelPolicy.shouldEndSession(
                 panelAlive = false,
                 hasPresentation = presentation != null,
                 isPcLink = isPcLinkMode,
                 glassesAreOwnScreen = ExternalPanelPolicy.glassesAreTheOnlyScreen(
-                    glassesAttached = GlassesController.anyAttached(this),
+                    glassesAttached = output == GlassesPresence.Output.HID,
                     panelEverAlive = pcLinkSawPanel,
+                    primaryScreenActive = pcLinkPrimaryScreen && output == GlassesPresence.Output.PRIMARY,
                 ),
             )
         ) {
@@ -3378,6 +3385,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // cast, and it decides both whether losing it is an ending and whether that ending needs
         // explaining. A presentation already on screen is a panel already seen.
         pcLinkSawPanel = presentation != null
+        pcLinkPrimaryScreen = intent.getBooleanExtra(PcConnectActivity.EXTRA_PCLINK_PRIMARY_SCREEN, false)
         // Not a media item: nothing to resume, nothing to put in Recents (saveProgress() bails on a
         // null sourceUri, which is exactly what we want).
         sourceUri = null
@@ -3559,6 +3567,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         uiHandler.removeCallbacks(pcLinkPanelGrace)
         pcLinkEntryGraceArmed = false
         pcLinkSawPanel = false
+        pcLinkPrimaryScreen = false
         // Leaving the mode is the user going somewhere else, so the PC is told rather than left to
         // work it out. Backgrounding (`disconnectPcLink()` on its own) is not: the session is
         // coming back, and re-muting it on the way out would only have to be undone.
@@ -4110,6 +4119,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         val intent = Intent(this, PcConnectActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
             putExtra(PcConnectActivity.EXTRA_PCLINK_REPAIR, true)
+            putExtra(PcConnectActivity.EXTRA_PCLINK_PRIMARY_SCREEN, pcLinkPrimaryScreen)
             putExtra(PcConnectActivity.EXTRA_PCLINK_HOST, pcLinkHost)
             putExtra(PcConnectActivity.EXTRA_PCLINK_CONTROL_PORT, pcLinkControlPort)
             putExtra(PcConnectActivity.EXTRA_PCLINK_VIDEO_PORT, pcLinkVideoPort)

@@ -177,6 +177,8 @@
     <string name="pclink_open_remote">Открыть пульт</string>
 
     <!-- Рабочий стол нужно куда-то показывать, и место для этого ровно одно. -->
+    <string name="pclink_primary_prompt">Очки — единственный экран устройства? PC Link покажет на нём рабочий стол компьютера.</string>
+    <string name="pclink_use_primary">Использовать экран</string>
     <string name="pclink_needs_glasses_title">Подключите очки</string>
     <string name="pclink_needs_glasses_body">PC Link показывает экран компьютера в XR-очках. Подключите их к телефону (или подключите внешний дисплей) и попробуйте снова.</string>
 

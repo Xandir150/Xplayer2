@@ -3,6 +3,8 @@ package com.teleteh.xplayer2.data.glasses
 import android.content.Context
 import android.hardware.display.DisplayManager
 import android.view.Display
+import com.teleteh.xplayer2.ui.util.DisplayUtils
+import com.teleteh.xplayer2.ui.util.TvFocus
 
 /**
  * "Is there a pair of glasses on this phone right now?" — asked before anything that only makes
@@ -39,7 +41,7 @@ object GlassesPresence {
     /**
      * Whether [panel] is a screen the user can actually see something on.
      *
-     * The default display is the phone itself and never counts. A display the system reports as
+     * Display 0 is evaluated separately for PC Link. A display the system reports as
      * OFF is a panel that has powered down — glasses resting on a table with the proximity sensor
      * tripped, most often — and is no better than an absent one. A private display belongs to
      * whoever created it (a screen recorder, a virtual-display test harness) and is not a screen in
@@ -58,6 +60,34 @@ object GlassesPresence {
     fun present(context: Context): Boolean =
         present(GlassesController.anyAttached(context), panels(context))
 
+    // Keep PC Link's manual choice local to the cast. It is not proof of attached hardware
+    // for other callers of present(), such as XREAL device discovery.
+    enum class Output { EXTERNAL, HID, PRIMARY, ASK_PRIMARY, NONE }
+
+    fun pcLinkOutput(
+        hidAttached: Boolean,
+        panels: List<Panel>,
+        television: Boolean,
+        primaryUltraWide: Boolean,
+        primaryConfirmed: Boolean = false
+    ): Output {
+        if (panels.any(::isUsablePanel)) return Output.EXTERNAL
+        if (hidAttached) return Output.HID
+        if (!television) return Output.NONE
+        val primary = panels.firstOrNull { it.displayId == Display.DEFAULT_DISPLAY } ?: return Output.NONE
+        if (primary.state != Display.STATE_ON || (primary.flags and Display.FLAG_PRIVATE) != 0) return Output.NONE
+        return if (primaryUltraWide || primaryConfirmed) Output.PRIMARY else Output.ASK_PRIMARY
+    }
+
+    fun pcLinkOutput(context: Context, primaryConfirmed: Boolean = false): Output =
+        pcLinkOutput(
+            hidAttached = GlassesController.anyAttached(context),
+            panels = panels(context),
+            television = TvFocus.isTelevision(context),
+            primaryUltraWide = DisplayUtils.isPrimaryUltraWide(context),
+            primaryConfirmed = primaryConfirmed
+        )
+
     /**
      * Every display this app can see, the phone's own included — [isUsablePanel] does the filtering,
      * so the raw list is what a caller gets and what a test can be handed.
@@ -70,6 +100,7 @@ object GlassesPresence {
         val dm = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
         (dm.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION).asList() + dm.displays.asList())
             .distinctBy { it.displayId }
+            .filter { it.isValid }
             .map { Panel(it.displayId, it.flags, it.state) }
     } catch (_: Throwable) {
         emptyList()

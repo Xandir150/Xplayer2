@@ -72,11 +72,17 @@ object ExternalPanelPolicy {
      * with an explanation. That is a visible, escapable annoyance for a configuration that cannot
      * work anyway; the fault it replaces was ending a session that was working.
      *
+     * A TV companion without HID may instead have started on a live, confirmed primary
+     * screen. Once an external panel has appeared neither exception applies.
+     *
      * @param glassesAttached a known pair answers on USB HID right now.
      * @param panelEverAlive an external panel has been up at some point during this session.
      */
-    fun glassesAreTheOnlyScreen(glassesAttached: Boolean, panelEverAlive: Boolean): Boolean =
-        glassesAttached && !panelEverAlive
+    fun glassesAreTheOnlyScreen(
+        glassesAttached: Boolean,
+        panelEverAlive: Boolean,
+        primaryScreenActive: Boolean = false
+    ): Boolean = (glassesAttached || primaryScreenActive) && !panelEverAlive
 
     /**
      * @param panelAlive an external display is attached and powered.

@@ -170,6 +170,8 @@
     <string name="pclink_paired_unreachable">无法连接到那台 PC。请确认它正在运行 XPlayer Link。</string>
     <string name="pclink_open_remote">打开遥控器</string>
 
+    <string name="pclink_primary_prompt">眼镜是此设备唯一的屏幕吗？PC Link 将在此屏幕上显示电脑桌面。</string>
+    <string name="pclink_use_primary">使用此屏幕</string>
     <string name="pclink_needs_glasses_title">连接您的眼镜</string>
     <string name="pclink_needs_glasses_body">PC Link 会把 PC 屏幕投放到 XR 眼镜上。请将眼镜连接到此手机（或连接外接显示器）后重试。</string>
 

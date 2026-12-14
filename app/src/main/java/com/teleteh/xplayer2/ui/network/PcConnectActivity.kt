@@ -706,7 +706,8 @@ class PcConnectActivity : AppCompatActivity() {
         // Last line: the ceremony has a human in it and takes seconds, and the glasses can come off
         // inside that window. The pairing that just completed is kept — it is worth having — but
         // the session is not started, because there would be nowhere to put the desktop.
-        if (!requireGlasses()) {
+        val output = pcLinkOutput()
+        if (!requireGlasses(output)) {
             connecting = false
             hideOverlay()
             refreshPairings()
@@ -716,6 +717,7 @@ class PcConnectActivity : AppCompatActivity() {
         val intent = Intent(this, PlayerActivity::class.java).apply {
             // PlayerActivity is exported; it honours the host only from an intent marked as ours.
             InternalLaunch.mark(this)
+            putExtra(EXTRA_PCLINK_PRIMARY_SCREEN, output == GlassesPresence.Output.PRIMARY)
             putExtra(EXTRA_PCLINK_HOST, server.host)
             putExtra(EXTRA_PCLINK_CONTROL_PORT, server.controlPort)
             putExtra(EXTRA_PCLINK_VIDEO_PORT, server.videoPort)
@@ -781,8 +783,12 @@ class PcConnectActivity : AppCompatActivity() {
      * re-pair, and once more immediately before the hand-off, since a ceremony has a human in it
      * and the glasses can come off while it runs.
      */
-    private fun requireGlasses(): Boolean {
-        if (GlassesPresence.present(this)) return true
+    private fun pcLinkOutput() = GlassesPresence.pcLinkOutput(
+        this, primaryConfirmed = intent.getBooleanExtra(EXTRA_PCLINK_PRIMARY_SCREEN, false)
+    )
+
+    private fun requireGlasses(output: GlassesPresence.Output = pcLinkOutput()): Boolean {
+        if (output != GlassesPresence.Output.NONE && output != GlassesPresence.Output.ASK_PRIMARY) return true
         showMessageWithTitle(R.string.pclink_needs_glasses_title, R.string.pclink_needs_glasses_body)
         return false
     }
@@ -864,6 +870,7 @@ class PcConnectActivity : AppCompatActivity() {
          * nothing on this side would catch it. Any new producer either completes an exchange first,
          * or leaves the name and fingerprint out.
          */
+        const val EXTRA_PCLINK_PRIMARY_SCREEN = "com.teleteh.xplayer2.extra.PCLINK_PRIMARY_SCREEN"
         const val EXTRA_PCLINK_HOST = "com.teleteh.xplayer2.extra.PCLINK_HOST"
         const val EXTRA_PCLINK_CONTROL_PORT = "com.teleteh.xplayer2.extra.PCLINK_CONTROL_PORT"
         const val EXTRA_PCLINK_VIDEO_PORT = "com.teleteh.xplayer2.extra.PCLINK_VIDEO_PORT"
