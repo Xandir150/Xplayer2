@@ -183,8 +183,9 @@ class MainActivity : AppCompatActivity() {
         // (large PNG decode + scale can stall main thread for hundreds of ms on slow devices,
         //  contributing to ANR via MessageQueue.nativePollOnce).
         loadToolbarLogoAsync(toolbar)
-        requestNotificationPermissionOnce()
-        requestLocalNetworkPermissionIfEnforced()
+        // One system dialog at a time: a second request made while the first is on screen is
+        // dropped by the platform. The local-network request follows the notification answer.
+        if (!requestNotificationPermissionOnce()) requestLocalNetworkPermissionIfEnforced()
 
         val viewPager: ViewPager2 = binding.viewPager
         val pagerAdapter = MainPagerAdapter(this)
@@ -437,13 +438,16 @@ class MainActivity : AppCompatActivity() {
         registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
 
     /**
-     * ACCESS_LOCAL_NETWORK exists from Android 17 and is enforced only for apps targeting SDK 37+;
-     * below that LAN access is implicit and the platform docs say not to request it. So this is a
-     * no-op until the target moves, and then asks (at most once per launch) on devices that enforce
-     * it. PC Link, DLNA/SSDP and SMB all need it; a denial just leaves them unable to reach the LAN.
+     * Android 17 (SDK 37) blocks this app from the local network until ACCESS_LOCAL_NETWORK is
+     * granted. The platform docs say this applies only to apps targeting SDK 37, but a Galaxy S23
+     * Ultra on Android 17 enforces it for this build with targetSdk 36: a connection to a LAN
+     * address times out, and it works as soon as the permission is granted (verified 2026-12-14).
+     * So the request depends on the device, not on the target. PC Link, DLNA/SSDP, SMB and plain
+     * LAN links all need it. Asked on every launch while it is missing, because without it most
+     * of the Network tab does nothing; the system stops showing the dialog after two refusals.
      */
     private fun requestLocalNetworkPermissionIfEnforced() {
-        if (Build.VERSION.SDK_INT < 37 || applicationInfo.targetSdkVersion < 37) return
+        if (Build.VERSION.SDK_INT < 37) return
         val perm = "android.permission.ACCESS_LOCAL_NETWORK"
         if (ContextCompat.checkSelfPermission(this, perm) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED) return
@@ -451,23 +455,27 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val notificationPermissionLauncher =
-        registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
+        registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {
+            requestLocalNetworkPermissionIfEnforced()
+        }
 
     /**
      * Android 13+ hides notifications until POST_NOTIFICATIONS is granted, and the playback
      * notification carries the only Stop control outside the app. Asked once: a refusal is final
      * (the system stops showing the dialog after two denials anyway) and must not nag.
      */
-    private fun requestNotificationPermissionOnce() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    /** Returns true when the system dialog was launched. */
+    private fun requestNotificationPermissionOnce(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
         val granted = ContextCompat.checkSelfPermission(
             this, android.Manifest.permission.POST_NOTIFICATIONS
         ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        if (granted) return
+        if (granted) return false
         val prefs = getSharedPreferences("app_prefs", MODE_PRIVATE)
-        if (prefs.getBoolean("notif_permission_asked", false)) return
+        if (prefs.getBoolean("notif_permission_asked", false)) return false
         prefs.edit().putBoolean("notif_permission_asked", true).apply()
         notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        return true
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {

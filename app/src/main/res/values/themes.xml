@@ -19,6 +19,9 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <!-- The bars around a letterboxed video are the window itself when the direct (non-GL)
+             pipeline is in use. Without this they were white in the light theme. -->
+        <item name="android:windowBackground">@android:color/black</item>
     </style>
 
     <style name="Widget.XPlayer.PlayerAction" parent="Widget.MaterialComponents.Button.TextButton">
