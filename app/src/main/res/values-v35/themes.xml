@@ -22,5 +22,8 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <!-- Android 15 requires ALWAYS mode, shortEdges is interpreted as ALWAYS anyway -->
         <item name="android:windowLayoutInDisplayCutoutMode">always</item>
+        <!-- Same as values/themes.xml: black bars around a letterboxed video, not the theme's
+             light window background. -->
+        <item name="android:windowBackground">@android:color/black</item>
     </style>
 </resources>

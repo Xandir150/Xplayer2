@@ -28,6 +28,7 @@ import com.teleteh.xplayer2.data.glasses.GlassesPresence
 import com.teleteh.xplayer2.data.network.PcLinkPairing
 import com.teleteh.xplayer2.data.network.PcLinkPairingStore
 import com.teleteh.xplayer2.player.PcLinkSession
+import com.teleteh.xplayer2.ui.Sbs3dDialog
 import com.teleteh.xplayer2.ui.network.PcConnectActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -106,7 +107,6 @@ class PcMirrorFragment : Fragment() {
         attachSwipeToForget()
 
         view.findViewById<View>(R.id.btnFindPc).setOnClickListener {
-            if (!requireGlasses()) return@setOnClickListener
             openConnect(Intent(requireContext(), PcConnectActivity::class.java))
         }
         view.findViewById<MaterialButton>(R.id.btnOpenRemote).setOnClickListener {
@@ -194,7 +194,6 @@ class PcMirrorFragment : Fragment() {
      * address it was given no longer answers.
      */
     private fun connectTo(pairing: PcLinkPairing) {
-        if (!requireGlasses()) return
         val host = pairing.lastHost
         val intent = Intent(requireContext(), PcConnectActivity::class.java)
         if (host != null) intent.putExtra(PcConnectActivity.EXTRA_PCLINK_AUTOCONNECT_HOST, host)
@@ -209,23 +208,25 @@ class PcMirrorFragment : Fragment() {
      * the rows working.
      */
     private fun openConnect(intent: Intent) {
-        if (!connectLaunch.claim()) return
-        startActivity(intent)
-    }
-
-    /**
-     * PC Link needs the glasses, and says so here rather than letting the user get all the way
-     * through a pairing ceremony first. The same rule guards [PcConnectActivity] itself — this is
-     * only the earlier, kinder half of it.
-     */
-    private fun requireGlasses(): Boolean {
-        if (GlassesPresence.present(requireContext())) return true
-        com.teleteh.xplayer2.ui.Sbs3dDialog.builder(requireContext())
-            .setTitle(R.string.pclink_needs_glasses_title)
-            .setMessage(R.string.pclink_needs_glasses_body)
-            .setPositiveButton(android.R.string.ok, null)
-            .show()
-        return false
+        fun launch(primary: Boolean) {
+            if (!connectLaunch.claim()) return
+            startActivity(intent.putExtra(PcConnectActivity.EXTRA_PCLINK_PRIMARY_SCREEN, primary))
+        }
+        val context = requireContext()
+        when (GlassesPresence.pcLinkOutput(context)) {
+            GlassesPresence.Output.EXTERNAL, GlassesPresence.Output.HID -> launch(false)
+            GlassesPresence.Output.PRIMARY -> launch(true)
+            GlassesPresence.Output.ASK_PRIMARY -> Sbs3dDialog.builder(context)
+                .setMessage(R.string.pclink_primary_prompt)
+                .setNegativeButton(R.string.common_cancel, null)
+                .setPositiveButton(R.string.pclink_use_primary) { _, _ -> launch(true) }
+                .show()
+            GlassesPresence.Output.NONE -> Sbs3dDialog.builder(context)
+                .setTitle(R.string.pclink_needs_glasses_title)
+                .setMessage(R.string.pclink_needs_glasses_body)
+                .setPositiveButton(android.R.string.ok, null)
+                .show()
+        }
     }
 
     /**
@@ -288,7 +289,7 @@ class PcMirrorFragment : Fragment() {
             getString(R.string.pclink_paired_no_address),
             ::relativeSeen
         )
-        com.teleteh.xplayer2.ui.Sbs3dDialog.builder(requireContext())
+        Sbs3dDialog.builder(requireContext())
             .setTitle(getString(R.string.pclink_forget_title, pairing.name))
             .setMessage("$subtitle\n\n${getString(R.string.pclink_forget_body)}")
             .setPositiveButton(R.string.pclink_forget) { _, _ -> forget(pairing, withUndo = false) }

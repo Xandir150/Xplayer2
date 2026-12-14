@@ -14,6 +14,7 @@ package com.teleteh.xplayer2.player
  * is 0.67.
  */
 object SourceLayoutRule {
+    const val UNKNOWN = -1
     const val MONO = 0
     const val SBS = 1
     const val OU = 2
@@ -32,7 +33,7 @@ object SourceLayoutRule {
      * rotation the container asked for, 0 when it asked for none.
      */
     fun guess(width: Int, height: Int, rotationDegrees: Int = 0): Int {
-        if (width <= 0 || height <= 0) return MONO
+        if (width <= 0 || height <= 0) return UNKNOWN
         if (rotationDegrees % 180 != 0) return MONO
         val aspect = width.toFloat() / height
         return when {

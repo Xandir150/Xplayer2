@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recent_completed">Просмотрено</string>
+    <string name="playback_error_title">Воспроизведение остановлено</string>
+    <string name="playback_network_failure">Не удалось прочитать поток. Проверьте сеть и доступ к серверу, затем повторите попытку.</string>
+    <string name="playback_link_failure">Возможно, срок действия ссылки истёк или доступ запрещён.</string>
+    <string name="playback_format_failure">Не удалось декодировать видео. Возможно, файл повреждён или формат не поддерживается.</string>
+    <string name="playback_generic_failure">Не удалось воспроизвести видео.</string>
+    <string name="playback_choose_file">Выбрать файл</string>
+    <string name="playback_retry">Повторить</string>
+</resources>

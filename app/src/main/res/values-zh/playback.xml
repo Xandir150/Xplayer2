@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recent_completed">已看完</string>
+    <string name="playback_error_title">播放已停止</string>
+    <string name="playback_network_failure">无法读取视频流。请检查网络和服务器后重试。</string>
+    <string name="playback_link_failure">链接可能已过期或访问被拒绝。</string>
+    <string name="playback_format_failure">无法解码视频。文件可能已损坏或格式不受支持。</string>
+    <string name="playback_generic_failure">无法播放此视频。</string>
+    <string name="playback_choose_file">选择文件</string>
+    <string name="playback_retry">重试</string>
+</resources>

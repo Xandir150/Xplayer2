@@ -12,7 +12,7 @@
     <!-- Player menu -->
     <string name="menu_audio">Аудиодорожка</string>
     <string name="menu_subtitle">Субтитры</string>
-    <string name="menu_stereo">Стерео: переключить</string>
+    <string name="menu_stereo">Режим стерео</string>
     <string name="menu_stereo_short">SBS</string>
     <string name="menu_back">Назад</string>
     <string name="select_audio_track">Выбрать аудиодорожку</string>
@@ -29,9 +29,11 @@
 
     <!-- Stereo modes -->
     <string name="stereo_mode_normal">Режим: нормальный</string>
+    <string name="sbs_toggle_description">Показывать интерфейс для обоих глаз</string>
     <string name="stereo_mode_sbs">Режим: SBS</string>
 
     <!-- Player controls overlay -->
+    <string name="player_more">Ещё настройки воспроизведения</string>
     <string name="player_back">Назад</string>
     <string name="player_ou_to_sbs">OU➤SBS</string>
     <string name="player_auto">Авто</string>
@@ -75,6 +77,8 @@
     <string name="glasses_fallback_name">Очки</string>
 
     <!-- Lazy 3D -->
+    <string name="depth_model_confirm_data">Скачать модель 2D→3D (около 65 МБ)? Оператор может взимать плату за трафик.</string>
+    <string name="depth_model_download">Скачать</string>
     <string name="lazy3d_downloading">Загрузка модели 2D→3D (~65 МБ)…</string>
     <string name="lazy3d_downloaded">Модель 2D→3D готова</string>
     <string name="lazy3d_download_failed">Не удалось загрузить модель 2D→3D</string>
@@ -176,6 +180,8 @@
     <string name="pclink_open_remote">Открыть пульт</string>
 
     <!-- Рабочий стол нужно куда-то показывать, и место для этого ровно одно. -->
+    <string name="pclink_primary_prompt">Очки — единственный экран устройства? PC Link покажет на нём рабочий стол компьютера.</string>
+    <string name="pclink_use_primary">Использовать экран</string>
     <string name="pclink_needs_glasses_title">Подключите очки</string>
     <string name="pclink_needs_glasses_body">PC Link показывает экран компьютера в XR-очках. Подключите их к телефону (или подключите внешний дисплей) и попробуйте снова.</string>
 
@@ -282,6 +288,7 @@
     <string name="playing_on_external_display">Воспроизведение на внешнем дисплее</string>
 
     <!-- Files fragment -->
+    <string name="file_picker_unavailable">Системный выбор файлов недоступен. Откройте видео из файлового менеджера или перейдите на вкладку «Сеть».</string>
     <string name="file_picker_open">Открыть видео</string>
 
     <!-- Recent fragment -->

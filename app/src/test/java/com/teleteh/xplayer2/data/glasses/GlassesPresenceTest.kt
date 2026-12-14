@@ -1,6 +1,8 @@
 package com.teleteh.xplayer2.data.glasses
 
 import android.view.Display
+import com.teleteh.xplayer2.data.glasses.GlassesPresence.Output
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -99,5 +101,28 @@ class GlassesPresenceTest {
                 panels = listOf(panel(displayId = Display.DEFAULT_DISPLAY))
             )
         )
+    }
+
+    @Test
+    fun `a TV with no HID can use a live primary screen automatically only in SBS`() {
+        val primary = listOf(panel(displayId = Display.DEFAULT_DISPLAY))
+        assertEquals(Output.PRIMARY, GlassesPresence.pcLinkOutput(false, primary, true, true))
+        assertEquals(Output.ASK_PRIMARY, GlassesPresence.pcLinkOutput(false, primary, true, false))
+        assertEquals(Output.PRIMARY, GlassesPresence.pcLinkOutput(false, primary, true, false, true))
+        assertEquals(Output.HID, GlassesPresence.pcLinkOutput(true, primary, true, false))
+        assertEquals(Output.EXTERNAL, GlassesPresence.pcLinkOutput(true, primary + panel(), true, true))
+    }
+
+    @Test
+    fun `primary selection cannot authorize phones or inactive displays`() {
+        val primary = panel(displayId = Display.DEFAULT_DISPLAY)
+        assertEquals(Output.NONE, GlassesPresence.pcLinkOutput(false, listOf(primary), false, true, true))
+        for (screens in listOf(
+            emptyList(),
+            listOf(primary.copy(state = Display.STATE_OFF)),
+            listOf(primary.copy(flags = Display.FLAG_PRIVATE))
+        )) {
+            assertEquals(Output.NONE, GlassesPresence.pcLinkOutput(false, screens, true, true, true))
+        }
     }
 }

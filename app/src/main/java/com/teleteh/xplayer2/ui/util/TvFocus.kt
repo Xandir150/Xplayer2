@@ -5,6 +5,8 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.ImageButton
 import androidx.core.content.ContextCompat
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import com.teleteh.xplayer2.R
 
 /**
@@ -19,6 +21,25 @@ object TvFocus {
         val ui = context.getSystemService(android.content.Context.UI_MODE_SERVICE) as? android.app.UiModeManager
         return ui?.currentModeType == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION ||
             !context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN)
+    }
+
+    /** Return null for normal spatial navigation, including between rows of the same list. */
+    internal fun upTarget(page: View, focused: View, activeTab: View): View? {
+        if (focused.id in intArrayOf(R.id.etUrl, R.id.btnOpenUrl, R.id.btnOpenFile, R.id.btnOpenRemote) &&
+            page.findViewById<View>(focused.id) === focused
+        ) return activeTab
+
+        val pcs = page.findViewById<RecyclerView>(R.id.rvPairedPcs)
+        if (pcs != null && page.findViewById<View>(R.id.btnFindPc) === focused) {
+            if ((pcs.adapter?.itemCount ?: 0) == 0) return activeTab
+            val layout = pcs.layoutManager as? LinearLayoutManager ?: return null
+            return layout.findViewByPosition(layout.findLastVisibleItemPosition())
+        }
+
+        // Network has the URL field above its rows. Let Android reach it before the strip.
+        val list = pcs ?: page.findViewById<RecyclerView>(R.id.rvRecent) ?: return null
+        val row = list.findContainingItemView(focused) ?: return null
+        return activeTab.takeIf { list.getChildAdapterPosition(row) == 0 }
     }
 
     /** Draw a bright focus ring (foreground) over a control so D-pad selection is obvious. */

@@ -6,15 +6,11 @@
     android:layout_height="match_parent"
     tools:context=".MainActivity">
 
-    <LinearLayout
+    <com.teleteh.xplayer2.ui.fold.FoldBrowserLayout
+        android:id="@+id/foldBrowser"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical">
-
-    <androidx.coordinatorlayout.widget.CoordinatorLayout
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1">
 
         <com.google.android.material.appbar.AppBarLayout
             android:layout_width="match_parent"
@@ -39,10 +35,8 @@
         <androidx.viewpager2.widget.ViewPager2
             android:id="@+id/viewPager"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            app:layout_behavior="@string/appbar_scrolling_view_behavior" />
-
-    </androidx.coordinatorlayout.widget.CoordinatorLayout>
+            android:layout_height="0dp"
+            android:layout_weight="1" />
 
     <!-- Phones: the pages are reached from here and the tab strip above is hidden. TVs do the
          opposite. MainActivity decides at start. -->
@@ -54,6 +48,6 @@
         app:labelVisibilityMode="labeled"
         app:menu="@menu/bottom_nav_menu" />
 
-    </LinearLayout>
+    </com.teleteh.xplayer2.ui.fold.FoldBrowserLayout>
 
 </com.teleteh.xplayer2.ui.SbsMirrorLayout>

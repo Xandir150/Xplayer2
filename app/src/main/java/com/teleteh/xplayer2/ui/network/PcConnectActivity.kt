@@ -1,5 +1,6 @@
 package com.teleteh.xplayer2.ui.network
 
+import android.app.Dialog
 import android.content.Intent
 import android.net.Uri
 import android.content.pm.ActivityInfo
@@ -12,7 +13,6 @@ import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -36,6 +36,8 @@ import com.teleteh.xplayer2.data.network.PcLinkPhoneResponder
 import com.teleteh.xplayer2.data.network.PcLinkServer
 import com.teleteh.xplayer2.player.InternalLaunch
 import com.teleteh.xplayer2.player.PlayerActivity
+import com.teleteh.xplayer2.ui.Sbs3dDialog
+import com.teleteh.xplayer2.ui.SbsMirrorLayout
 import com.teleteh.xplayer2.ui.util.DisplayUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -95,8 +97,8 @@ class PcConnectActivity : AppCompatActivity() {
 
     /** The pairing/auth exchange in flight, if any, and the dialogs belonging to it. */
     private var pairingClient: PcLinkPairingClient? = null
-    private var pairingDialog: AlertDialog? = null
-    private var promptDialog: AlertDialog? = null
+    private var pairingDialog: Dialog? = null
+    private var promptDialog: Dialog? = null
 
     /**
      * Paired PCs by fingerprint and by last-known address, mapped to their **stored** names — see
@@ -116,6 +118,7 @@ class PcConnectActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_pc_connect)
 
+        findViewById<com.teleteh.xplayer2.ui.fold.FoldBrowserLayout>(R.id.foldBrowser).observe(this)
         val toolbar = findViewById<MaterialToolbar>(R.id.toolbar)
         setSupportActionBar(toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
@@ -566,11 +569,14 @@ class PcConnectActivity : AppCompatActivity() {
         client.start(lifecycleScope)
     }
 
+    private fun dialogBuilder() =
+        Sbs3dDialog.builder(this, findViewById<SbsMirrorLayout>(R.id.sbsRoot).isMirroring)
+
     private fun showSasDialog(sas: String, serverName: String) {
         pairingDialog?.dismiss()
         val view = LayoutInflater.from(this).inflate(R.layout.dialog_pc_pairing, null)
         view.findViewById<TextView>(R.id.tvPairingCode).text = PcLinkPairingCrypto.formatSas(sas)
-        pairingDialog = AlertDialog.Builder(this)
+        pairingDialog = dialogBuilder()
             .setTitle(getString(R.string.pclink_pair_title, serverName))
             .setView(view)
             .setPositiveButton(R.string.pclink_pair_accept) { _, _ -> pairingClient?.accept() }
@@ -700,7 +706,8 @@ class PcConnectActivity : AppCompatActivity() {
         // Last line: the ceremony has a human in it and takes seconds, and the glasses can come off
         // inside that window. The pairing that just completed is kept — it is worth having — but
         // the session is not started, because there would be nowhere to put the desktop.
-        if (!requireGlasses()) {
+        val output = pcLinkOutput()
+        if (!requireGlasses(output)) {
             connecting = false
             hideOverlay()
             refreshPairings()
@@ -710,6 +717,7 @@ class PcConnectActivity : AppCompatActivity() {
         val intent = Intent(this, PlayerActivity::class.java).apply {
             // PlayerActivity is exported; it honours the host only from an intent marked as ours.
             InternalLaunch.mark(this)
+            putExtra(EXTRA_PCLINK_PRIMARY_SCREEN, output == GlassesPresence.Output.PRIMARY)
             putExtra(EXTRA_PCLINK_HOST, server.host)
             putExtra(EXTRA_PCLINK_CONTROL_PORT, server.controlPort)
             putExtra(EXTRA_PCLINK_VIDEO_PORT, server.videoPort)
@@ -740,7 +748,7 @@ class PcConnectActivity : AppCompatActivity() {
         onAccept: () -> Unit
     ) {
         promptDialog?.dismiss()
-        promptDialog = AlertDialog.Builder(this)
+        promptDialog = dialogBuilder()
             .setTitle(title)
             .apply { if (message != null) setMessage(message) }
             .setPositiveButton(positiveRes) { _, _ -> promptDialog = null; onAccept() }
@@ -751,7 +759,7 @@ class PcConnectActivity : AppCompatActivity() {
 
     private fun showMessage(messageRes: Int) {
         promptDialog?.dismiss()
-        promptDialog = AlertDialog.Builder(this)
+        promptDialog = dialogBuilder()
             .setMessage(messageRes)
             .setPositiveButton(android.R.string.ok, null)
             .setOnDismissListener { promptDialog = null }
@@ -775,15 +783,19 @@ class PcConnectActivity : AppCompatActivity() {
      * re-pair, and once more immediately before the hand-off, since a ceremony has a human in it
      * and the glasses can come off while it runs.
      */
-    private fun requireGlasses(): Boolean {
-        if (GlassesPresence.present(this)) return true
+    private fun pcLinkOutput() = GlassesPresence.pcLinkOutput(
+        this, primaryConfirmed = intent.getBooleanExtra(EXTRA_PCLINK_PRIMARY_SCREEN, false)
+    )
+
+    private fun requireGlasses(output: GlassesPresence.Output = pcLinkOutput()): Boolean {
+        if (output != GlassesPresence.Output.NONE && output != GlassesPresence.Output.ASK_PRIMARY) return true
         showMessageWithTitle(R.string.pclink_needs_glasses_title, R.string.pclink_needs_glasses_body)
         return false
     }
 
     private fun showMessageWithTitle(titleRes: Int, messageRes: Int) {
         promptDialog?.dismiss()
-        promptDialog = AlertDialog.Builder(this)
+        promptDialog = dialogBuilder()
             .setTitle(titleRes)
             .setMessage(messageRes)
             .setPositiveButton(android.R.string.ok, null)
@@ -858,6 +870,7 @@ class PcConnectActivity : AppCompatActivity() {
          * nothing on this side would catch it. Any new producer either completes an exchange first,
          * or leaves the name and fingerprint out.
          */
+        const val EXTRA_PCLINK_PRIMARY_SCREEN = "com.teleteh.xplayer2.extra.PCLINK_PRIMARY_SCREEN"
         const val EXTRA_PCLINK_HOST = "com.teleteh.xplayer2.extra.PCLINK_HOST"
         const val EXTRA_PCLINK_CONTROL_PORT = "com.teleteh.xplayer2.extra.PCLINK_CONTROL_PORT"
         const val EXTRA_PCLINK_VIDEO_PORT = "com.teleteh.xplayer2.extra.PCLINK_VIDEO_PORT"

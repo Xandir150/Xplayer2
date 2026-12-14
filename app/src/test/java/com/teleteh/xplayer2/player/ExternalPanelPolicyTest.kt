@@ -26,6 +26,7 @@ class ExternalPanelPolicyTest {
         isPcLink: Boolean,
         glassesAttached: Boolean = false,
         panelEverAlive: Boolean = hasPresentation,
+        primaryScreenActive: Boolean = false,
     ) = ExternalPanelPolicy.shouldEndSession(
         panelAlive = panelAlive,
         hasPresentation = hasPresentation,
@@ -33,6 +34,7 @@ class ExternalPanelPolicyTest {
         glassesAreOwnScreen = ExternalPanelPolicy.glassesAreTheOnlyScreen(
             glassesAttached = glassesAttached,
             panelEverAlive = panelEverAlive,
+            primaryScreenActive = primaryScreenActive,
         ),
     )
 
@@ -135,5 +137,17 @@ class ExternalPanelPolicyTest {
                 glassesAttached = true, panelEverAlive = false,
             )
         )
+    }
+
+    @Test
+    fun `confirmed primary survives the entry deadline but never masks external display loss`() {
+        assertFalse(ended(
+            panelAlive = false, hasPresentation = false, isPcLink = true,
+            primaryScreenActive = true, panelEverAlive = false
+        ))
+        assertTrue(ended(
+            panelAlive = false, hasPresentation = false, isPcLink = true,
+            primaryScreenActive = true, panelEverAlive = true
+        ))
     }
 }

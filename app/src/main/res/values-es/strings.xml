@@ -12,7 +12,7 @@
     <!-- Player menu -->
     <string name="menu_audio">Pista de audio</string>
     <string name="menu_subtitle">Subtítulos</string>
-    <string name="menu_stereo">Estéreo: alternar</string>
+    <string name="menu_stereo">Modo estéreo</string>
     <string name="menu_stereo_short">SBS</string>
     <string name="menu_back">Atrás</string>
     <string name="select_audio_track">Seleccionar pista de audio</string>
@@ -29,9 +29,11 @@
 
     <!-- Stereo modes -->
     <string name="stereo_mode_normal">Modo estéreo: Normal</string>
+    <string name="sbs_toggle_description">Mostrar la interfaz en ambos ojos</string>
     <string name="stereo_mode_sbs">Modo estéreo: SBS</string>
 
     <!-- Player controls overlay -->
+    <string name="player_more">Más opciones de reproducción</string>
     <string name="player_back">Atrás</string>
     <string name="player_ou_to_sbs">OU➤SBS</string>
     <string name="player_auto">Auto</string>
@@ -49,7 +51,7 @@
     <string name="remote_shift">Ajuste</string>
     <string name="swap_eyes_off">Intercambiar las imágenes del ojo izquierdo y el derecho (desactivado)</string>
     <string name="swap_eyes_on">Imágenes del ojo izquierdo y el derecho intercambiadas (activado)</string>
-    <string name="remote_lazy3d">2D→3D (seguimiento de cabeza)</string>
+    <string name="remote_lazy3d">2D→3D</string>
     <string name="remote_lazy3d_starting">2D→3D — iniciando…</string>
     <string name="remote_audio_track">Pista de audio</string>
     <string name="remote_stop_playback">Detener</string>
@@ -77,6 +79,8 @@
     <string name="glasses_fallback_name">Gafas</string>
 
     <!-- Lazy 3D -->
+    <string name="depth_model_confirm_data">¿Descargar el modelo 2D→3D (unos 65 MB)? Pueden aplicarse cargos por datos.</string>
+    <string name="depth_model_download">Descargar</string>
     <string name="lazy3d_downloading">Descargando modelo 2D→3D (~65 MB)…</string>
     <string name="lazy3d_downloaded">Modelo 2D→3D listo</string>
     <string name="lazy3d_download_failed">Error al descargar el modelo 2D→3D</string>
@@ -169,6 +173,8 @@
     <string name="pclink_paired_unreachable">No se pudo conectar con ese equipo. Compruebe que XPlayer Link esté en ejecución en él.</string>
     <string name="pclink_open_remote">Abrir el control remoto</string>
 
+    <string name="pclink_primary_prompt">¿Son las gafas la única pantalla del dispositivo? PC Link mostrará el escritorio en esta pantalla.</string>
+    <string name="pclink_use_primary">Usar esta pantalla</string>
     <string name="pclink_needs_glasses_title">Conecte sus gafas</string>
     <string name="pclink_needs_glasses_body">PC Link muestra la pantalla de su PC en las gafas XR. Conéctelas a este teléfono (o conecte una pantalla externa) e inténtelo de nuevo.</string>
 
@@ -256,6 +262,7 @@
     <string name="playing_on_external_display">Reproduciendo en pantalla externa</string>
 
     <!-- Files fragment -->
+    <string name="file_picker_unavailable">El selector de archivos del sistema no está disponible. Abre un vídeo desde un gestor de archivos o ve a Red.</string>
     <string name="file_picker_open">Abrir video</string>
 
     <!-- Recent fragment -->

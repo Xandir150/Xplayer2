@@ -195,6 +195,7 @@ class OuToSbsGlView @JvmOverloads constructor(
      */
     fun setLazy3dStereoEnabled(enabled: Boolean) {
         renderer.lazy3dStereoEnabled.set(enabled)
+        if (!enabled) queueEvent { renderer.resetDepthSession() }
         requestRender()
     }
 
@@ -300,6 +301,7 @@ class OuToSbsGlView @JvmOverloads constructor(
 
         // Single-channel depth texture (re-uploaded each new inference, default 256x256).
         private var depthTextureId: Int = 0
+        private var depthReady = false
         private var depthTexWidth: Int = 0
         private var depthTexHeight: Int = 0
         @Volatile private var pendingDepthBytes: ByteArray? = null
@@ -346,6 +348,7 @@ class OuToSbsGlView @JvmOverloads constructor(
             // invalid. Programs/textures below are rebuilt explicitly; zero the LAZILY-created depth
             // ids so they get reallocated on next use instead of a stale id surviving a pause/resume
             // (which would make the size-unchanged fast-paths render to dead handles).
+            depthReady = false
             depthTextureId = 0; depthTexWidth = 0; depthTexHeight = 0
             procDepthTex = 0; procDepthFbo = 0; procW = 0; procH = 0
 
@@ -450,6 +453,13 @@ class OuToSbsGlView @JvmOverloads constructor(
             pendingDepthBytes = bytes
             pendingDepthWidth = w
             pendingDepthHeight = h
+        }
+
+        /** GL thread. Keep the texture allocation, but never draw the previous film's map. */
+        fun resetDepthSession() {
+            pendingDepthBytes = null
+            depthReady = false
+            depthReadbackGate.reset()
         }
 
         /** Uploads any pending depth map to [depthTextureId]; returns true iff a new map was uploaded. */
@@ -709,7 +719,10 @@ class OuToSbsGlView @JvmOverloads constructor(
                 // offset can slightly mis-snap edges — an accepted real-time trade-off (conservative
                 // disparity + the forgiving luma-range weight keep it minor).
                 maybeReadbackFrame(newDecoderFrame)
-                if (consumePendingDepth()) refineDepth()
+                if (consumePendingDepth()) {
+                    refineDepth()
+                    depthReady = true
+                }
             }
 
             // Always (re)assert the full on-screen viewport before the visible draw. The depth
@@ -727,7 +740,7 @@ class OuToSbsGlView @JvmOverloads constructor(
             // Lazy 3D depth path takes priority over OU/SBS/duplicate — when on AND a depth
             // map has actually arrived, draw synthesised stereo. Until the first depth map
             // is available we fall through to the normal path so the picture is never blank.
-            if (lazy3d && depthTextureId != 0) {
+            if (lazy3d && depthReady && depthTextureId != 0) {
                 drawStereoFromDepth()
             } else if (sbsEnabled.get()) {
                 if (sourceIsSbs.get()) {
@@ -918,16 +931,6 @@ class OuToSbsGlView @JvmOverloads constructor(
 
         // For SBS sources, per-eye image is half_width × full_height so its native aspect is source aspect / 2.
         private fun perEyeAspectFromSbs(sourceAspect: Float): Float = sourceAspect / 2f
-
-        private fun getTargetAspectRatio(mode: Int, fallbackAspect: Float): Float = when (mode) {
-            1 -> 16f / 9f
-            2 -> 4f / 3f
-            3 -> 21f / 9f
-            4 -> 32f / 9f
-            5 -> 1f / 1f
-            6 -> 2.39f
-            else -> fallbackAspect
-        }
 
         fun updateResizeMode(mode: Int) {
             resizeMode = mode

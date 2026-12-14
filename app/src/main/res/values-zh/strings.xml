@@ -12,7 +12,7 @@
     <!-- Player menu -->
     <string name="menu_audio">音轨</string>
     <string name="menu_subtitle">字幕</string>
-    <string name="menu_stereo">立体声：切换</string>
+    <string name="menu_stereo">立体画面模式</string>
     <string name="menu_stereo_short">SBS</string>
     <string name="menu_back">返回</string>
     <string name="select_audio_track">选择音轨</string>
@@ -29,9 +29,11 @@
 
     <!-- Stereo modes -->
     <string name="stereo_mode_normal">立体声模式：普通</string>
+    <string name="sbs_toggle_description">双眼显示界面</string>
     <string name="stereo_mode_sbs">立体声模式：SBS</string>
 
     <!-- Player controls overlay -->
+    <string name="player_more">更多播放选项</string>
     <string name="player_back">返回</string>
     <string name="player_ou_to_sbs">OU➤SBS</string>
     <string name="player_auto">自动</string>
@@ -49,7 +51,7 @@
     <string name="remote_shift">偏移</string>
     <string name="swap_eyes_off">交换左右眼画面（关）</string>
     <string name="swap_eyes_on">左右眼画面已交换（开）</string>
-    <string name="remote_lazy3d">2D→3D（头部跟踪）</string>
+    <string name="remote_lazy3d">2D→3D</string>
     <string name="remote_lazy3d_starting">2D→3D — 启动中…</string>
     <string name="remote_audio_track">音轨</string>
     <string name="remote_stop_playback">停止播放</string>
@@ -77,6 +79,8 @@
     <string name="glasses_fallback_name">眼镜</string>
 
     <!-- Lazy 3D -->
+    <string name="depth_model_confirm_data">下载 2D→3D 模型（约 65 MB）？可能会产生流量费用。</string>
+    <string name="depth_model_download">下载</string>
     <string name="lazy3d_downloading">正在下载2D→3D深度模型（约65 MB）…</string>
     <string name="lazy3d_downloaded">2D→3D深度模型已就绪</string>
     <string name="lazy3d_download_failed">下载2D→3D深度模型失败</string>
@@ -169,6 +173,8 @@
     <string name="pclink_paired_unreachable">无法连接到那台 PC。请确认它正在运行 XPlayer Link。</string>
     <string name="pclink_open_remote">打开遥控器</string>
 
+    <string name="pclink_primary_prompt">眼镜是此设备唯一的屏幕吗？PC Link 将在此屏幕上显示电脑桌面。</string>
+    <string name="pclink_use_primary">使用此屏幕</string>
     <string name="pclink_needs_glasses_title">连接您的眼镜</string>
     <string name="pclink_needs_glasses_body">PC Link 会把 PC 屏幕投放到 XR 眼镜上。请将眼镜连接到此手机（或连接外接显示器）后重试。</string>
 
@@ -255,6 +261,7 @@
     <string name="playing_on_external_display">正在外部显示器上播放</string>
 
     <!-- Files fragment -->
+    <string name="file_picker_unavailable">系统文件选择器不可用。请从文件管理器打开视频，或前往“网络”选项卡。</string>
     <string name="file_picker_open">打开视频</string>
 
     <!-- Recent fragment -->

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recent_completed">Visto</string>
+    <string name="playback_error_title">Reproducción detenida</string>
+    <string name="playback_network_failure">No se pudo leer el vídeo. Comprueba la red y el servidor e inténtalo de nuevo.</string>
+    <string name="playback_link_failure">Es posible que el enlace haya caducado o que se haya denegado el acceso.</string>
+    <string name="playback_format_failure">No se pudo decodificar el vídeo. Puede estar dañado o usar un formato incompatible.</string>
+    <string name="playback_generic_failure">No se pudo reproducir este vídeo.</string>
+    <string name="playback_choose_file">Elegir archivo</string>
+    <string name="playback_retry">Reintentar</string>
+</resources>

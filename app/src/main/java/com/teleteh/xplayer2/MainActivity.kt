@@ -167,6 +167,7 @@ class MainActivity : AppCompatActivity() {
 
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        binding.foldBrowser.observe(this)
         setupEdgeToEdge()
         hideSystemBars()
 
@@ -182,8 +183,9 @@ class MainActivity : AppCompatActivity() {
         // (large PNG decode + scale can stall main thread for hundreds of ms on slow devices,
         //  contributing to ANR via MessageQueue.nativePollOnce).
         loadToolbarLogoAsync(toolbar)
-        requestNotificationPermissionOnce()
-        requestLocalNetworkPermissionIfEnforced()
+        // One system dialog at a time: a second request made while the first is on screen is
+        // dropped by the platform. The local-network request follows the notification answer.
+        if (!requestNotificationPermissionOnce()) requestLocalNetworkPermissionIfEnforced()
 
         val viewPager: ViewPager2 = binding.viewPager
         val pagerAdapter = MainPagerAdapter(this)
@@ -206,9 +208,16 @@ class MainActivity : AppCompatActivity() {
                 override fun onPageSelected(position: Int) = syncBottomNav(position)
             })
         } else {
+            binding.tabLayout.isFocusable = true
+            binding.tabLayout.isFocusableInTouchMode = true
+            binding.tabLayout.setOnFocusChangeListener { strip, hasFocus ->
+                if (hasFocus) strip.post { if (strip.isFocused) activeTab()?.requestFocus() }
+            }
             TabLayoutMediator(binding.tabLayout, viewPager) { tab, position ->
                 tab.text = tabTitle(position)
                 tab.contentDescription = null
+                // The mediator recreates the strip when the Glasses page appears or disappears.
+                setupTvTab(tab.view) { tab.select() }
             }.attach()
         }
 
@@ -217,7 +226,9 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 xrealOne.state.map { it.available }.distinctUntilChanged().collect { available ->
+                    val restoreTabFocus = binding.tabLayout.hasFocus() && pagerAdapter.hasGlassesPage != available
                     pagerAdapter.hasGlassesPage = available
+                    if (restoreTabFocus) activeTab()?.requestFocus()
                     binding.bottomNav.menu.findItem(R.id.nav_glasses).isVisible = available
                     // The page is gone: the pager falls back to the last one, so the bar must too.
                     syncBottomNav(binding.viewPager.currentItem)
@@ -225,7 +236,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        setupTvFocusNavigation()
         prefetchDepthModelIfNeeded()
         registerDoubleBackToExit()
         selectTabFromIntent(intent)
@@ -274,69 +284,42 @@ class MainActivity : AppCompatActivity() {
         binding.viewPager.setCurrentItem(tab, false)
     }
 
-    /**
-     * Quietly pre-download the Lazy-3D depth model in the background so the feature is ready
-     * to use instantly later. Strictly opt-in to Wi-Fi/unmetered to avoid spending the
-     * user's cellular data on a ~65 MB file they may never need. No UI, no progress — if it
-     * fails or the network is metered we simply try again next launch, and the on-demand
-     * download in PlayerActivity remains the fallback.
-     */
+    /** Keep the first 2D session free of automatic downloads on a metered or unknown network. */
     private fun prefetchDepthModelIfNeeded() {
-        val mgr = DepthModelManager(applicationContext)
-        if (mgr.isAvailable()) return
-        // Download the depth model in the background on launch (any network) so 2D→3D is ready when
-        // the user wants it — the button is always shown, so the model should be on its way already.
-        // ensureAvailable() fails gracefully if there's no connection.
         lifecycleScope.launch(Dispatchers.IO) {
-            try {
-                if (!mgr.isAvailable()) {
-                    android.util.Log.i("MainActivity", "Prefetching Lazy 3D depth model in background…")
-                    val ok = mgr.ensureAvailable(null)
-                    android.util.Log.i("MainActivity", "Lazy 3D depth model prefetch ${if (ok) "done" else "failed"}")
-                }
-            } catch (_: Throwable) { }
+            val mgr = DepthModelManager(applicationContext)
+            if (!mgr.isAvailable() && mgr.canDownloadAutomatically()) mgr.ensureAvailable()
         }
     }
 
     // --- Android TV / D-pad keyboard navigation ---
-    private fun setupTvFocusNavigation() {
-        binding.tabLayout.isFocusable = true
-        binding.tabLayout.isFocusableInTouchMode = true
-        binding.tabLayout.setOnFocusChangeListener { _, hasFocus ->
-            if (hasFocus) binding.tabLayout.post { focusActiveTab() }
+    private fun setupTvTab(tabView: View, select: () -> Unit) {
+        tabView.isFocusable = true
+        tabView.isFocusableInTouchMode = true
+        tabView.isLongClickable = false
+        tabView.tooltipText = null
+        tabView.setOnTouchListener { v, ev ->
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN) v.requestFocus()
+            false
         }
-        for (i in 0 until binding.tabLayout.tabCount) {
-            val tabView = binding.tabLayout.getTabAt(i)?.view ?: continue
-            tabView.isFocusable = true
-            tabView.isFocusableInTouchMode = true
-            tabView.isLongClickable = false
-            tabView.tooltipText = null
-            tabView.setOnTouchListener { v, ev ->
-                if (ev.actionMasked == MotionEvent.ACTION_DOWN) v.requestFocus()
-                false
-            }
-            tabView.setOnClickListener { v ->
-                v.requestFocus()
-                binding.tabLayout.getTabAt(i)?.select()
-            }
-            tabView.setOnKeyListener { _, keyCode, ev ->
-                if (ev.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-                    val fragmentView = currentFragmentView()
-                    if (fragmentView != null && focusFirstVisibleControl(fragmentView)) {
-                        return@setOnKeyListener true
-                    }
-                }
-                false
-            }
+        tabView.setOnClickListener { v ->
+            v.requestFocus()
+            select()
+        }
+        tabView.setOnKeyListener { _, keyCode, ev ->
+            ev.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_DOWN &&
+                currentFragmentView()?.let { focusFirstVisibleControl(it) } == true
         }
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-            val fragmentView = currentFragmentView()
-            if (fragmentView != null && shouldReturnToTabsOnUp(fragmentView)) {
-                focusActiveTab()
-                return true
+        if (!useBottomNav && event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+            val page = currentFragmentView()
+            val focused = currentFocus
+            val tab = activeTab()
+            if (page != null && focused != null && tab != null) {
+                val target = TvFocus.upTarget(page, focused, tab)
+                if (target != null && target !== focused && target.requestFocus(View.FOCUS_UP)) return true
             }
         }
         return super.dispatchKeyEvent(event)
@@ -345,48 +328,10 @@ class MainActivity : AppCompatActivity() {
     private fun currentFragmentView(): View? =
         supportFragmentManager.findFragmentByTag("f${binding.viewPager.currentItem}")?.view
 
-    private fun focusActiveTab() {
-        if (useBottomNav) return
-        val index = binding.viewPager.currentItem.coerceAtLeast(0)
-        binding.tabLayout.getTabAt(index)?.view?.takeIf { it !== currentFocus }?.requestFocus()
-    }
-
-    private fun shouldReturnToTabsOnUp(fragmentView: View): Boolean {
-        val focused = currentFocus ?: return false
-        // First-row controls on each fragment should return to tabs on UP
-        val firstRow = listOf(
-            R.id.etUrl, R.id.btnOpenUrl, R.id.btnOpenFile, R.id.btnHughey,
-            // PC-Mirror's first control in each of its two states.
-            R.id.btnFindPc, R.id.rowDetails
-        )
-        if (firstRow.any { fragmentView.findViewById<View?>(it) === focused }) return true
-        val recycler: RecyclerView? = fragmentView.findViewById<RecyclerView?>(R.id.rvRecent)
-            ?: fragmentView.findViewById<RecyclerView?>(R.id.rvNetwork)
-        if (recycler != null && isDescendantOf(focused, recycler)) {
-            val itemView = findRecyclerItemView(focused, recycler) ?: return true
-            return recycler.getChildAdapterPosition(itemView) == 0
-        }
-        return false
-    }
-
-    private fun isDescendantOf(child: View?, ancestor: View): Boolean {
-        var cur: View? = child
-        while (cur != null) {
-            if (cur === ancestor) return true
-            val p = cur.parent
-            cur = if (p is View) p else null
-        }
-        return false
-    }
-
-    private fun findRecyclerItemView(focused: View, recycler: RecyclerView): View? {
-        var cur: View? = focused
-        while (cur != null) {
-            if (cur.parent === recycler) return cur
-            val p = cur.parent
-            cur = if (p is View) p else null
-        }
-        return null
+    private fun activeTab(): View? {
+        // The mediator can rebuild before the pager reports that its last page disappeared.
+        val index = minOf(binding.viewPager.currentItem, binding.tabLayout.tabCount - 1)
+        return binding.tabLayout.getTabAt(index)?.view
     }
 
     private fun isActuallyFocusable(view: View): Boolean =
@@ -394,6 +339,7 @@ class MainActivity : AppCompatActivity() {
             view.width > 0 && view.height > 0 && view.alpha > 0f
 
     private fun findFirstFocusable(view: View): View? {
+        if (view is RecyclerView && view.childCount == 0) return null
         if (isActuallyFocusable(view)) return view
         if (view is ViewGroup) {
             for (i in 0 until view.childCount) {
@@ -405,21 +351,22 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun focusFirstVisibleControl(fragmentView: View): Boolean {
-        listOf(R.id.etUrl, R.id.btnOpenUrl, R.id.btnOpenFile, R.id.btnHughey).forEach { id ->
-            fragmentView.findViewById<View?>(id)?.takeIf { isActuallyFocusable(it) }?.let {
-                it.requestFocus(); return true
-            }
+        listOf(R.id.etUrl, R.id.btnOpenUrl, R.id.btnOpenFile, R.id.btnHughey, R.id.btnOpenRemote).forEach { id ->
+            val control = fragmentView.findViewById<View>(id)
+            if (control != null && isActuallyFocusable(control) && control.requestFocus()) return true
         }
-        val recycler: RecyclerView? = fragmentView.findViewById<RecyclerView?>(R.id.rvRecent)
-            ?: fragmentView.findViewById<RecyclerView?>(R.id.rvNetwork)
-        if (recycler != null && isActuallyFocusable(recycler) && recycler.childCount > 0) {
-            val first = recycler.getChildAt(0)
-            if (first != null && isActuallyFocusable(first)) {
-                first.requestFocus(); return true
+        val recycler = fragmentView.findViewById<RecyclerView>(R.id.rvRecent)
+            ?: fragmentView.findViewById<RecyclerView>(R.id.rvNetwork)
+            ?: fragmentView.findViewById<RecyclerView>(R.id.rvPairedPcs)
+        if (recycler != null && recycler.isShown) {
+            for (i in 0 until recycler.childCount) {
+                val child = recycler.getChildAt(i)
+                if (isActuallyFocusable(child) && child.requestFocus()) return true
             }
-            recycler.requestFocus(); return true
+            val add = fragmentView.findViewById<View>(R.id.btnFindPc)
+            if (add != null && isActuallyFocusable(add)) return add.requestFocus()
         }
-        return findFirstFocusable(fragmentView)?.also { it.requestFocus() } != null
+        return findFirstFocusable(fragmentView)?.requestFocus() == true
     }
 
     private fun loadToolbarLogoAsync(toolbar: MaterialToolbar) {
@@ -449,7 +396,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupEdgeToEdge() {
-        // Handle window insets for edge-to-edge display
+        // Keep the keyboard out of both panes. The navigation view consumes its own bar inset.
+        ViewCompat.setOnApplyWindowInsetsListener(binding.foldBrowser) { view, insets ->
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            view.updatePadding(left = bars.left, right = bars.right, bottom = (ime - bars.bottom).coerceAtLeast(0))
+            insets
+        }
         // AppBarLayout handles status bar insets automatically when fitsSystemWindows=true
         // For navigation bar, we apply padding to the ViewPager
         ViewCompat.setOnApplyWindowInsetsListener(binding.viewPager) { view, windowInsets ->
@@ -485,13 +438,16 @@ class MainActivity : AppCompatActivity() {
         registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
 
     /**
-     * ACCESS_LOCAL_NETWORK exists from Android 17 and is enforced only for apps targeting SDK 37+;
-     * below that LAN access is implicit and the platform docs say not to request it. So this is a
-     * no-op until the target moves, and then asks (at most once per launch) on devices that enforce
-     * it. PC Link, DLNA/SSDP and SMB all need it; a denial just leaves them unable to reach the LAN.
+     * Android 17 (SDK 37) blocks this app from the local network until ACCESS_LOCAL_NETWORK is
+     * granted. The platform docs say this applies only to apps targeting SDK 37, but a Galaxy S23
+     * Ultra on Android 17 enforces it for this build with targetSdk 36: a connection to a LAN
+     * address times out, and it works as soon as the permission is granted (verified 2026-12-14).
+     * So the request depends on the device, not on the target. PC Link, DLNA/SSDP, SMB and plain
+     * LAN links all need it. Asked on every launch while it is missing, because without it most
+     * of the Network tab does nothing; the system stops showing the dialog after two refusals.
      */
     private fun requestLocalNetworkPermissionIfEnforced() {
-        if (Build.VERSION.SDK_INT < 37 || applicationInfo.targetSdkVersion < 37) return
+        if (Build.VERSION.SDK_INT < 37) return
         val perm = "android.permission.ACCESS_LOCAL_NETWORK"
         if (ContextCompat.checkSelfPermission(this, perm) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED) return
@@ -499,23 +455,27 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val notificationPermissionLauncher =
-        registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
+        registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {
+            requestLocalNetworkPermissionIfEnforced()
+        }
 
     /**
      * Android 13+ hides notifications until POST_NOTIFICATIONS is granted, and the playback
      * notification carries the only Stop control outside the app. Asked once: a refusal is final
      * (the system stops showing the dialog after two denials anyway) and must not nag.
      */
-    private fun requestNotificationPermissionOnce() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    /** Returns true when the system dialog was launched. */
+    private fun requestNotificationPermissionOnce(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
         val granted = ContextCompat.checkSelfPermission(
             this, android.Manifest.permission.POST_NOTIFICATIONS
         ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        if (granted) return
+        if (granted) return false
         val prefs = getSharedPreferences("app_prefs", MODE_PRIVATE)
-        if (prefs.getBoolean("notif_permission_asked", false)) return
+        if (prefs.getBoolean("notif_permission_asked", false)) return false
         prefs.edit().putBoolean("notif_permission_asked", true).apply()
         notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        return true
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
@@ -635,7 +595,8 @@ class MainActivity : AppCompatActivity() {
         val pres = menuPresentation ?: return
         val tab = binding.viewPager.currentItem
         val title = tabTitle(tab)
-        if (tab == 0) {
+        val emptyRecent = currentFragmentView()?.findViewById<View>(R.id.emptyRecent)?.isShown == true
+        if (tab == MainPages.RECENT && !emptyRecent) {
             // Recent: rich data rows (icon + title + position + stereo chip), cached per tab.
             if (tab != glassesTab) {
                 glassesTab = tab
@@ -655,7 +616,9 @@ class MainActivity : AppCompatActivity() {
                         e.stereoMode == 1 || e.framePacking == 4 -> getString(R.string.remote_ou_to_sbs)
                         else -> null
                     }
-                    val sub = getString(R.string.recent_position_prefix) + fmtMs(e.lastPositionMs) +
+                    val status = if (e.completed) getString(R.string.recent_completed)
+                        else getString(R.string.recent_position_prefix) + fmtMs(e.lastPositionMs)
+                    val sub = status +
                         if (e.durationMs > 0) " / " + fmtMs(e.durationMs) else ""
                     MenuMirrorPresentation.Row(e.title, sub, icon, chip)
                 }
@@ -668,7 +631,8 @@ class MainActivity : AppCompatActivity() {
             // Files, Network, PC-Mirror and Glasses: reflect the tab's focusable items (Open File / URL / Hughey +
             // DLNA/SMB list; connect / details / sound / disconnect) by walking the live view tree,
             // so it covers buttons + dynamically-discovered rows without knowing either layout.
-            glassesTab = tab
+            // When undo restores a row, rebuild the movie list instead of reusing the buttons.
+            glassesTab = if (emptyRecent) -1 else tab
             val items = currentFragmentView()?.let { collectFocusableItems(it) } ?: emptyList()
             glassesRows = items.map { MenuMirrorPresentation.Row(labelOf(it)) }
             var idx = items.indexOfFirst { it.isFocused }
@@ -709,6 +673,11 @@ class MainActivity : AppCompatActivity() {
     private fun ensureGlassesRowFocused() {
         if (menuPresentation == null) return
         val rv = currentFragmentView()?.let {
+            val open = it.findViewById<View>(R.id.btnRecentOpen)
+            if (open?.isShown == true) {
+                open.requestFocus()
+                return
+            }
             it.findViewById<RecyclerView?>(R.id.rvRecent) ?: it.findViewById<RecyclerView?>(R.id.rvNetwork)
         } ?: return
         rv.post {

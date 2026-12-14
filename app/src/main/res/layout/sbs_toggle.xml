@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CheckBox xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/sbsToggle"
+    android:layout_width="wrap_content"
+    android:layout_height="match_parent"
+    android:layout_gravity="end|center_vertical"
+    android:paddingEnd="12dp"
+    android:buttonTint="@android:color/white"
+    android:textColor="@android:color/white"
+    android:text="@string/sbs_toggle"
+    android:contentDescription="@string/sbs_toggle_description"
+    android:focusable="true" />

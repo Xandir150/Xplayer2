@@ -131,6 +131,10 @@ class ExternalPlayerPresentation(
         glView?.setSwapEyes(enabled)
     }
 
+    fun showPlaybackError(message: CharSequence?) {
+        playerView?.setCustomErrorMessage(message)
+    }
+
     fun setPlayer(player: Player?) {
         playerView?.player = player
     }

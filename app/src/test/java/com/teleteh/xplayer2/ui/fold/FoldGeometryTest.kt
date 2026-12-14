@@ -6,6 +6,29 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class FoldGeometryTest {
+    @Test fun `transport gaps adapt to the measured pane with 16dp card gutters`() {
+        val buttons = 48 + 60 + 48
+        for ((pane, expected) in listOf(200 to 6, 220 to 16, 228 to 20, 300 to 22)) {
+            val gap = FoldGeometry.transportGap(pane - 32, buttons, 22)
+            assertEquals(expected, gap)
+        }
+    }
+
+    @Test fun `book separates actions from the list without using the hinge`() {
+        val panes = FoldGeometry.split(Box(0, 12, 720, 590), Box(300, 0, 320, 600), false)!!
+        assertEquals(panes.first to panes.second, FoldGeometry.browser(panes, false, 180))
+    }
+
+    @Test fun `keyboard leaves a short strip below a horizontal hinge`() {
+        val panes = FoldGeometry.split(Box(0, 0, 500, 450), Box(0, 380, 500, 402), true)!!
+        assertEquals(panes.first to null, FoldGeometry.browser(panes, true, 240))
+    }
+
+    @Test fun `keyboard that covers part of the hinge still excludes its visible edge`() {
+        val panes = FoldGeometry.split(Box(0, 0, 500, 390), Box(0, 380, 500, 402), true, true)!!
+        assertEquals(Box(0, 0, 500, 380) to null, FoldGeometry.browser(panes, true, 240))
+    }
+
     @Test fun `tabletop excludes hinge and respects system padding`() {
         val panes = FoldGeometry.split(Box(0, 24, 800, 960), Box(0, 480, 800, 500), true)!!
         assertEquals(Box(0, 24, 800, 480), panes.first)

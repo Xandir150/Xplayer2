@@ -36,10 +36,20 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- Android 17+: local network access (PC Link, DLNA/SSDP, SMB). Enforced only for apps that
-         target SDK 37 or higher; below that the system grants it implicitly. Requested at runtime
-         by MainActivity once targetSdk reaches 37 (the docs forbid asking earlier). -->
+    <!-- Android 17+: local network access (PC Link, DLNA/SSDP, SMB, LAN links). Enforced on real
+         Android 17 devices even at targetSdk 36 (seen on a Galaxy S23 Ultra), so MainActivity
+         requests it at runtime on SDK 37 and above. -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+
+    <!-- Lets FilesFragment see which activity would take the video picker intent: Android TV
+         images without DocumentsUI route it to a stub that only shows a toast. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.OPEN_DOCUMENT" />
+            <category android:name="android.intent.category.OPENABLE" />
+            <data android:mimeType="video/*" />
+        </intent>
+    </queries>
 
     <application
         android:name=".XPlayerApp"
@@ -57,6 +67,8 @@
         tools:replace="android:theme">
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:windowSoftInputMode="adjustResize"
             android:screenOrientation="nosensor"
             android:exported="true"
             android:banner="@drawable/tv_banner"
@@ -374,16 +386,22 @@
 
         <activity
             android:name=".ui.VkClubActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:windowSoftInputMode="adjustResize"
             android:screenOrientation="nosensor"
             android:exported="false"
             android:theme="@style/Theme.XPlayer2" />
         <activity
             android:name=".ui.YaDiskActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:windowSoftInputMode="adjustResize"
             android:screenOrientation="nosensor"
             android:exported="false"
             android:theme="@style/Theme.XPlayer2" />
         <activity
             android:name=".ui.MailCloudActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:windowSoftInputMode="adjustResize"
             android:screenOrientation="nosensor"
             android:exported="false"
             android:theme="@style/Theme.XPlayer2" />

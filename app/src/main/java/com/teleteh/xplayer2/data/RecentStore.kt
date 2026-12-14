@@ -2,11 +2,10 @@ package com.teleteh.xplayer2.data
 
 import android.content.Context
 import android.net.Uri
-import android.provider.OpenableColumns
 import org.json.JSONArray
 import org.json.JSONObject
 
-class RecentStore(private val context: Context) {
+class RecentStore(context: Context) {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun getAll(): List<RecentEntry> = synchronized(LOCK) {
@@ -17,24 +16,30 @@ class RecentStore(private val context: Context) {
             val raw = (0 until arr.length()).mapNotNull { idx ->
                 arr.optJSONObject(idx)?.toEntry()
             }
-            // Sanitize titles for better display
-            var mutated = false
-            val fixed = raw.map { e ->
-                val nice = ensureNiceTitle(e)
-                if (nice != e.title) {
-                    mutated = true
-                    e.copy(title = nice)
-                } else e
+            // No provider calls under LOCK. Use the decoded path until the UI resolves the name.
+            raw.map { entry ->
+                val title = entry.title
+                if (title.isBlank() || title.startsWith("msf:") || title.startsWith("content:")) {
+                    entry.copy(title = entry.uriObj().lastPathSegment ?: entry.uri)
+                } else entry
             }.sortedByDescending { it.lastPlayedAt }
-            if (mutated) {
-                val out = JSONArray()
-                fixed.forEach { out.put(it.toJson()) }
-                prefs.edit().putString(KEY_ITEMS, out.toString()).apply()
-            }
-            fixed
         } catch (_: Throwable) {
             emptyList()
         }
+    }
+
+    /**
+     * Stores display names the UI resolved off the main thread, so every other reader of the list
+     * (the glasses menu rows) gets the real name instead of an opaque document ID.
+     */
+    fun saveTitles(titlesByUri: Map<String, String>) = synchronized(LOCK) {
+        if (titlesByUri.isEmpty()) return@synchronized
+        val current = getAll()
+        val updated = current.map { e -> titlesByUri[e.uri]?.let { e.copy(title = it) } ?: e }
+        if (updated == current) return@synchronized
+        val arr = JSONArray()
+        updated.forEach { arr.put(it.toJson()) }
+        prefs.edit().putString(KEY_ITEMS, arr.toString()).apply()
     }
 
     fun upsert(newEntry: RecentEntry, maxItems: Int = 50) = synchronized(LOCK) {
@@ -72,17 +77,23 @@ class RecentStore(private val context: Context) {
             try { SourceType.valueOf(it) } catch (_: Throwable) { null }
         } ?: RecentEntry.detectSourceType(Uri.parse(uriStr))
         
+        val duration = optLong("durationMs", 0L)
+        val progress = PlaybackProgress.from(
+            optLong("lastPositionMs", 0L), duration, optBoolean("completed", false)
+        )
         RecentEntry(
             uri = uriStr,
             title = optString("title", ""),
-            lastPositionMs = optLong("lastPositionMs", 0L),
-            durationMs = optLong("durationMs", 0L),
+            lastPositionMs = progress.resumeMs,
+            completed = progress.completed,
+            durationMs = duration,
             lastPlayedAt = optLong("lastPlayedAt", 0L),
             framePacking = if (has("framePacking") && !isNull("framePacking")) optInt("framePacking") else null,
             sbsShiftEnabled = if (has("sbsShiftEnabled") && !isNull("sbsShiftEnabled")) optBoolean("sbsShiftEnabled") else null,
             sourceType = sourceType,
             resizeMode = optInt("resizeMode", 0),
             stereoMode = optInt("stereoMode", -1),
+            stereoAuto = optBoolean("stereoAuto", false),
             volumeBoostMb = optInt("volumeBoostMb", 0)
         )
     } catch (_: Throwable) {
@@ -93,6 +104,7 @@ class RecentStore(private val context: Context) {
         put("uri", uri)
         put("title", title)
         put("lastPositionMs", lastPositionMs)
+        put("completed", completed)
         put("durationMs", durationMs)
         put("lastPlayedAt", lastPlayedAt)
         if (framePacking != null) put("framePacking", framePacking)
@@ -100,34 +112,8 @@ class RecentStore(private val context: Context) {
         if (sourceType != null) put("sourceType", sourceType.name)
         if (resizeMode != 0) put("resizeMode", resizeMode)
         if (stereoMode >= 0) put("stereoMode", stereoMode)
+        if (stereoAuto) put("stereoAuto", true)
         if (volumeBoostMb > 0) put("volumeBoostMb", volumeBoostMb)
-    }
-
-    private fun ensureNiceTitle(entry: RecentEntry): String {
-        // If title already looks like a normal filename, keep it
-        val t = entry.title
-        if (t.isNotBlank() && !t.startsWith("msf:") && !t.startsWith("content:")) return t
-        val uri = runCatching { Uri.parse(entry.uri) }.getOrNull() ?: return t
-        // Try DISPLAY_NAME
-        try {
-            context.contentResolver.query(
-                uri,
-                arrayOf(OpenableColumns.DISPLAY_NAME),
-                null,
-                null,
-                null
-            )
-                ?.use { c ->
-                    val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    if (idx >= 0 && c.moveToFirst()) {
-                        val name = c.getString(idx)
-                        if (!name.isNullOrBlank()) return name
-                    }
-                }
-        } catch (_: Throwable) { /* ignore */
-        }
-        val last = uri.lastPathSegment ?: entry.uri
-        return runCatching { java.net.URLDecoder.decode(last, "UTF-8") }.getOrElse { last }
     }
 
     companion object {

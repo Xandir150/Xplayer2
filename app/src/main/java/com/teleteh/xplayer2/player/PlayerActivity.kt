@@ -1,12 +1,12 @@
     package com.teleteh.xplayer2.player
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.media.audiofx.LoudnessEnhancer
-import android.database.Cursor
 import android.graphics.Color
 import android.media.MediaMetadataRetriever
 import android.net.Uri
@@ -18,7 +18,6 @@ import android.content.ServiceConnection
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
-import android.provider.OpenableColumns
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.Menu
@@ -47,6 +46,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Metadata
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.TrackSelectionOverride
@@ -59,6 +59,7 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -67,7 +68,6 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.media3.decoder.ffmpeg.FfmpegLibrary
 import androidx.media3.extractor.metadata.id3.TextInformationFrame
-import androidx.media3.ui.PlayerView
 import androidx.media3.ui.PlayerView.ControllerVisibilityListener
 import androidx.media3.ui.TrackSelectionDialogBuilder
 import androidx.media3.ui.DefaultTrackNameProvider
@@ -77,14 +77,19 @@ import android.util.TypedValue
 import com.google.android.material.button.MaterialButton
 import com.teleteh.xplayer2.MainActivity
 import com.teleteh.xplayer2.R
+import com.teleteh.xplayer2.data.PlaybackProgress
 import com.teleteh.xplayer2.data.RecentEntry
 import com.teleteh.xplayer2.data.RecentStore
+import com.teleteh.xplayer2.data.TitleProbe
+import com.teleteh.xplayer2.data.displayName
+import com.teleteh.xplayer2.data.needsDisplayName
 import androidx.appcompat.app.AlertDialog
 import com.teleteh.xplayer2.data.depth.DepthEstimator
 import com.teleteh.xplayer2.data.depth.DepthFrameWorker
 import com.teleteh.xplayer2.data.depth.DepthModelManager
 import com.teleteh.xplayer2.data.depth.DepthThermalGovernor
 import com.teleteh.xplayer2.data.glasses.GlassesController
+import com.teleteh.xplayer2.data.glasses.GlassesPresence
 import com.teleteh.xplayer2.data.glasses.GlassesProtocol
 import com.teleteh.xplayer2.data.network.PairingFailure
 import com.teleteh.xplayer2.data.network.PcAudioFormat
@@ -95,16 +100,20 @@ import com.teleteh.xplayer2.data.network.PcLinkPairingStore
 import com.teleteh.xplayer2.data.network.PcLinkState
 import com.teleteh.xplayer2.data.network.PcLinkStreamConfig
 import com.teleteh.xplayer2.data.network.PcVideoFrame
+import com.teleteh.xplayer2.ui.Sbs3dDialog
+import com.teleteh.xplayer2.ui.MainPages
 import com.teleteh.xplayer2.ui.network.PcConnectActivity
 import com.teleteh.xplayer2.ui.pclink.PcLinkRemoteActivity
 import com.teleteh.xplayer2.ui.pclink.PcLinkRemotePolicy
 import com.teleteh.xplayer2.ui.util.DisplayUtils
 import com.teleteh.xplayer2.BuildConfig
 import com.teleteh.xplayer2.util.VideoStreamExtractor
+import com.teleteh.xplayer2.util.redactUrl
 import com.teleteh.xplayer2.util.SharedMediaUrl
 import com.teleteh.xplayer2.util.WebSourceClassifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -207,6 +216,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     private fun stopLocalPlayback() {
         // The position is worth keeping even when the film is being taken away rather than closed.
         saveProgress()
+        stopLazy3d()
         // Same order and the same reason as onNewIntent's teardown: the LoudnessEnhancer goes
         // first, because the system has been seen leaving the effect alive after its audio session
         // dies and locking the glasses' USB output for every other app.
@@ -227,8 +237,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     private fun navigateBackToPrimary() {
         // PC Link goes back where it came from — the PC picker — not to the media library.
         if (isPcLinkMode) {
-            exitPcLink()
             val pcIntent = Intent(this, PcConnectActivity::class.java)
+                .putExtra(PcConnectActivity.EXTRA_PCLINK_PRIMARY_SCREEN, pcLinkPrimaryScreen)
+            exitPcLink()
             pcIntent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             DisplayUtils.startOnPrimaryDisplay(this, pcIntent)
             dismissPresentation()
@@ -244,11 +255,14 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         finish()
     }
 
-    private lateinit var playerView: PlayerView
+    private lateinit var playerView: VideoPlayerView
     private var glView: OuToSbsGlView? = null
     private var glSurface: Surface? = null
     private var presentationSurface: Surface? = null
     private var player: ExoPlayer? = null
+    private val failureDialog = PlaybackFailureDialog(this)
+    internal var playbackFailure: PendingPlaybackFailure? = null
+        private set
     private var trackSelector: DefaultTrackSelector? = null
     private var presentation: ExternalPlayerPresentation? = null
     private var displayListener: DisplayManager.DisplayListener? = null
@@ -275,7 +289,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
 
     // "Lazy 3D" — depth-based 2D->3D: TFLite depth estimation + GL backward-warp, gated by a
     // single toggle. Works on any device once the depth model is installed (see DepthEstimator).
-    private var lazy3dEnabled: Boolean = false
+    private var depthSession: DepthSession? = null
+    private val lazy3dEnabled: Boolean get() = depthSession != null
     private val poseUiHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var depthEstimator: DepthEstimator? = null
     private var depthWorker: DepthFrameWorker? = null
@@ -294,15 +309,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     // Timestamp of the depth map most recently pushed to the GL view by the depth tick. Reset on
     // view switches so the (possibly thermally-frozen) latest map is re-sent to the new view.
     private var depthTickLastTs = 0L
-    private var depthDownloadJob: kotlinx.coroutines.Job? = null
     // Startup runs off the main thread (GPU model load is slow), so this flags the in-flight
     // phase and drives the remote's "starting…" indicator.
     @Volatile private var depthStarting: Boolean = false
-    // Lazy-3D startup generation, bumped by every stopLazy3d() (main thread only). An async
-    // startup captures it at launch and discards itself if a stop/restart happened while the
-    // model was loading — without this, a fast off→on toggle ended with TWO estimator/worker
-    // pairs alive and one GPU delegate leaked per occurrence.
-    private var lazy3dGen = 0
     // When Lazy 3D was last switched on (System.nanoTime). Used to time-bound the "Starting"
     // state so the remote's button can't stay disabled forever if startup stalls.
     @Volatile private var lazy3dEnabledAtNanos: Long = 0L
@@ -337,18 +346,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     private var renderSourceIsSbs: Boolean = false
     private var renderDuplicateMono: Boolean = false
 
-    // 3-state stereo mode for the current clip. Auto-detection sets it from the source layout;
-    // the SBS button cycles it manually (needed for Full-SBS/Full-OU clips that are 1920x1080
-    // and thus indistinguishable from 2D by resolution). Manual choices persist per Recent item.
-    private enum class StereoMode { Off, Ou, Sbs;
-        fun toInt() = ordinal
-        companion object { fun fromInt(v: Int) = entries.getOrElse(v) { Off } }
-    }
-    private var stereoMode: StereoMode = StereoMode.Off
-    // Becomes true once the user has chosen an SBS state explicitly — either by tapping the
-    // SBS toolbar button, or because a saved Recent entry already had sbsEnabled set. While
-    // false, auto-detection is allowed to flip the SBS toggle on OU sources.
-    private var sbsExplicitlyConfigured: Boolean = false
+    // Null means auto for the user's choice, and pending for the current detection result.
+    private var manualStereoMode: StereoMode? = null
+    private var resolvedStereoMode: StereoMode? = null
+    private val stereoMode: StereoMode get() = resolvedStereoMode ?: StereoMode.Off
 
     // Active video output pipeline. GL is needed when we have to transform the picture
     // (OU→SBS, SBS source split, mono→SBS duplicate, external Presentation). For plain
@@ -486,7 +487,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     // The default selection is index 0 (the highest), which is what already plays.
     private var streamVariants: List<VideoStreamExtractor.StreamVariant> = emptyList()
     private var selectedVariantIndex: Int = 0
-    private var btnQualityRef: ImageButton? = null
+    private var btnQualityRef: MaterialButton? = null
 
     // --- PC Link (M1): the PC streams its desktop here, so there is no media item and no
     // ExoPlayer at all — a socket feeds MediaCodec, which renders into the same GL surface the
@@ -584,6 +585,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             val overlay = playerView.findViewById<android.widget.FrameLayout>(androidx.media3.ui.R.id.exo_overlay)
             when {
                 audioMenuRoot?.visibility == View.VISIBLE -> hideTrackMenu()
+                closePlayerActions() -> Unit
                 overlay?.visibility == View.VISIBLE || playerView.isControllerFullyVisible ->
                     playerView.hideController()
                 else -> navigateBackToPrimary()
@@ -610,13 +612,24 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 overlay.elevation = base + 2f
             }
         overlay.bringToFront()
-        val btnBack = overlay.findViewById<MaterialButton>(R.id.btnBack)
+        val btnBack = overlay.findViewById<ImageButton>(R.id.btnBack)
+        val more = overlay.findViewById<ImageButton>(R.id.btnMore)
+        val actions = overlay.findViewById<View>(R.id.playerActions)
+        actions.setOnClickListener { closePlayerActions() }
+        more.setOnClickListener {
+            if (!closePlayerActions()) {
+                actions.visibility = View.VISIBLE
+                foldPlayerLayout?.setMenuOpen(true)
+                actions.findViewById<ScrollView>(R.id.actionScroll).scrollTo(0, 0)
+                actions.findViewById<View>(R.id.btnResizeMode).requestFocus()
+            }
+        }
         val btnSbs = overlay.findViewById<MaterialButton>(R.id.btnSbs)
         val btnShift = overlay.findViewById<MaterialButton>(R.id.btnShift)
         val btnResizeMode = overlay.findViewById<MaterialButton>(R.id.btnResizeMode)
-        val btnAudio = overlay.findViewById<ImageButton>(R.id.btnAudio)
-        val btnSubtitle = overlay.findViewById<ImageButton>(R.id.btnSubtitle)
-        val btnQuality = overlay.findViewById<ImageButton>(R.id.btnQuality)
+        val btnAudio = overlay.findViewById<MaterialButton>(R.id.btnAudio)
+        val btnSubtitle = overlay.findViewById<MaterialButton>(R.id.btnSubtitle)
+        val btnQuality = overlay.findViewById<MaterialButton>(R.id.btnQuality)
         btnSbsRef = btnSbs
         btnShiftRef = btnShift
         btnResizeModeRef = btnResizeMode
@@ -638,8 +651,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         btnSbs.isChecked = getStereoSbs()
         applySbsButtonVisual(btnSbs)
         btnSbs.setOnClickListener {
-            sbsExplicitlyConfigured = true
-            toggleStereoMode()
+            showStereoMenu(this)
             applySbsButtonVisual(btnSbs)
         }
         // Resize mode button cycles through aspect ratios
@@ -733,11 +745,14 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // ExoPlayer + LoudnessEnhancer alive while a new one starts has been observed to lock
         // the USB audio device on XREAL Air goggles (no audio in any app until uninstall).
         saveProgress()
+        // Detach depth from both render targets before either can receive the next movie.
+        stopLazy3d()
         sourceGeneration++
         extractionJob?.cancel()
         extractionJob = null
         isExtractingStream = false
         setIntent(intent)
+        setPlaybackFailure(null)
         releaseLoudnessEnhancer()
         try { player?.clearVideoSurface() } catch (_: Throwable) { }
         try { player?.release() } catch (_: Throwable) { }
@@ -755,7 +770,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         selectedVariantIndex = 0
         currentResolvedTitle = null
         detectedSourceStereoMode = null
-        sbsExplicitlyConfigured = false
+        manualStereoMode = null
+        resolvedStereoMode = null
         currentPipeline = VideoPipeline.GL
         lastVideoWidth = 0
         lastVideoHeight = 0
@@ -825,7 +841,11 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         }
         recentKeyUri = intent?.getStringExtra(EXTRA_RECENT_URI)
             ?.let { runCatching { Uri.parse(it) }.getOrNull() }
-        android.util.Log.i("XPlayer2", "Source URI: $uri, host=${uri.host}, isSupported=${VideoStreamExtractor.isSupported(uri, isYouTubeEnabled())}")
+        android.util.Log.i("XPlayer2", "Source: ${redactUrl(uri)}, isSupported=${VideoStreamExtractor.isSupported(uri, isYouTubeEnabled())}")
+        openPlaybackUri(uri, intent)
+    }
+
+    private fun openPlaybackUri(uri: Uri, intent: Intent?, refreshLink: Boolean = false) {
         val injectedLabels = intent?.getStringArrayExtra(EXTRA_STREAM_LABELS)
         val injectedUrls = intent?.getStringArrayExtra(EXTRA_STREAM_URLS)
         if (injectedUrls != null && injectedLabels != null &&
@@ -841,18 +861,20 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             updateCenterTitle()
             updateQualityButtonVisibility()
             RemoteControlActivity.currentInstance?.syncControls()
-        } else if (VideoStreamExtractor.isSupported(uri, isYouTubeEnabled())) {
+        } else if (refreshLink || VideoStreamExtractor.isSupported(uri, isYouTubeEnabled())) {
             titleCenterView?.text = getString(R.string.loading_stream)
-            android.util.Log.i("XPlayer2", "Starting stream extraction for: $uri")
+            android.util.Log.i("XPlayer2", "Starting stream extraction for: ${redactUrl(uri)}")
             isExtractingStream = true
             val generation = sourceGeneration
             extractionJob = lifecycleScope.launch {
                 try {
-                    val extracted = VideoStreamExtractor.extract(uri, isYouTubeEnabled())
-                    if (generation != sourceGeneration || isDestroyed) return@launch
+                    val extracted = if (refreshLink) {
+                        resolvePlaybackLink(uri, isYouTubeEnabled(), streamVariants.isNotEmpty())
+                    } else VideoStreamExtractor.extract(uri, isYouTubeEnabled())
+                    if (generation != sourceGeneration || isDestroyed || isFinishing) return@launch
                     isExtractingStream = false
                     if (extracted != null) {
-                        android.util.Log.i("XPlayer2", "Stream extracted successfully: ${extracted.url}")
+                        android.util.Log.i("XPlayer2", "Stream extracted successfully")
                         resolvedStreamUri = Uri.parse(extracted.url)
                         resolvedAudioUri = extracted.audioUrl?.let { Uri.parse(it) }
                         extractedHeaders = extracted.headers
@@ -864,24 +886,23 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                             currentResolvedTitle = extracted.title
                         }
                         initializePlayer()
+                        if (refreshLink) updatePlaybackService()
                         updateCenterTitle()
                         updateQualityButtonVisibility()
                         // The remote may already be up (glasses connected) — refresh its controls
                         // so the quality button appears once variants are known.
                         RemoteControlActivity.currentInstance?.syncControls()
                     } else {
-                        android.util.Log.w("XPlayer2", "Stream extraction failed for: $uri")
-                        Toast.makeText(this@PlayerActivity, R.string.stream_extraction_failed, Toast.LENGTH_LONG).show()
-                        titleCenterView?.text = getString(R.string.stream_extraction_failed)
+                        android.util.Log.w("XPlayer2", "Stream extraction failed for: ${redactUrl(uri)}")
+                        setPlaybackFailure(PendingPlaybackFailure(PlaybackFailure.EXTRACTION, resumePositionMs, false))
                     }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    if (generation != sourceGeneration || isDestroyed) return@launch
+                    if (generation != sourceGeneration || isDestroyed || isFinishing) return@launch
                     isExtractingStream = false
-                    android.util.Log.e("XPlayer2", "Exception during stream extraction", e)
-                    Toast.makeText(this@PlayerActivity, R.string.stream_extraction_failed, Toast.LENGTH_LONG).show()
-                    titleCenterView?.text = getString(R.string.stream_extraction_failed)
+                    android.util.Log.e("XPlayer2", "Stream extraction failed for ${redactUrl(uri)} (${e.javaClass.simpleName})")
+                    setPlaybackFailure(PendingPlaybackFailure(PlaybackFailure.EXTRACTION, resumePositionMs, false))
                 }
             }
         } else {
@@ -889,6 +910,62 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             initializePlayer()
             updateCenterTitle()
             tryProbeTitleFromRetriever()
+        }
+    }
+
+    private fun setPlaybackFailure(failure: PendingPlaybackFailure?) {
+        playbackFailure = failure
+        presentation?.showPlaybackError(failure?.let { getString(it.cause.message) })
+        failureDialog.update(this)
+        if (currentInstance === this) RemoteControlActivity.currentInstance?.syncPlaybackFailure()
+    }
+
+    internal fun respondToFailure(failure: PendingPlaybackFailure, retry: Boolean) {
+        if (playbackFailure !== failure || isFinishing || isDestroyed) return
+        setPlaybackFailure(null)
+        if (!retry || failure.reselect) {
+            if (retry) {
+                val files = Intent(this, MainActivity::class.java).apply {
+                    putExtra(MainActivity.EXTRA_TAB, MainPages.FILES)
+                    addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                }
+                DisplayUtils.startOnPrimaryDisplay(this, files)
+            }
+            if (currentInstance === this) RemoteControlActivity.currentInstance?.finish()
+            finishAndClose()
+            return
+        }
+
+        val original = sourceUri ?: return
+        val share = recentKeyUri?.takeIf {
+            val kind = WebSourceClassifier.classify(it.toString())
+            kind is WebSourceClassifier.Kind.YaDisk || kind is WebSourceClassifier.Kind.MailCloud
+        } ?: original.takeIf { VideoStreamExtractor.isSupported(it, isYouTubeEnabled()) }
+        resumePositionMs = failure.positionMs
+        resumePlayWhenReady = true
+        if (share != null) {
+            // The failed player's factory may contain expired headers or a separate signed audio
+            // track. Rebuild through the normal extraction path, retaining the durable history key.
+            releaseLoudnessEnhancer()
+            playerView.player = null
+            presentation?.setPlayer(null)
+            glView?.setOnSurfaceReadyListener { glSurface = it }
+            player?.clearVideoSurface()
+            player?.release()
+            player = null
+            trackSelector = null
+            resolvedStreamUri = null
+            openPlaybackUri(share, intent = null, refreshLink = true)
+        } else {
+            // SMB and direct URLs keep their media item. onStop may already have released it.
+            val exo = player
+            if (exo == null) {
+                initializePlayer()
+            } else {
+                failure.positionMs?.let { exo.seekTo(it) }
+                exo.prepare()
+                exo.play()
+            }
         }
     }
 
@@ -904,6 +981,15 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) hideSystemBars()
+    }
+
+    private fun closePlayerActions(): Boolean {
+        val actions = playerView.findViewById<View>(R.id.playerActions)
+        if (actions.visibility != View.VISIBLE) return false
+        actions.visibility = View.GONE
+        foldPlayerLayout?.setMenuOpen(false)
+        playerView.findViewById<View>(R.id.btnMore).requestFocus()
+        return true
     }
 
     private fun isPlaybackUiHidden(): Boolean {
@@ -956,6 +1042,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             KeyEvent.KEYCODE_BACK -> {
                 if (isAudioMenuVisible) {
                     hideTrackMenu(); true
+                } else if (closePlayerActions()) {
+                    true
                 } else if (isOverlayVisible || isControllerVisible) {
                     playerView.hideController(); true
                 } else super.onKeyDown(keyCode, event)
@@ -996,7 +1084,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
 
     private fun initializePlayer() {
         val uri = resolvedStreamUri ?: sourceUri ?: return
-        android.util.Log.i("XPlayer2", "initializePlayer called with uri=$uri, player=${player != null}")
+        android.util.Log.i("XPlayer2", "initializePlayer called with service=${redactUrl(uri)}, player=${player != null}")
         if (player != null) {
             android.util.Log.w("XPlayer2", "Player already initialized, skipping")
             return
@@ -1187,14 +1275,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 // Restore a manual per-clip stereo choice if one was saved; otherwise auto-detect
                 // from the source layout on the first frame (see applyRenderMode). Start neutral
                 // so we never flash a wrong OU/SBS cut before detection.
-                val savedStereo = recent?.stereoMode ?: -1
-                if (savedStereo in 0..2) {
-                    stereoMode = StereoMode.fromInt(savedStereo)
-                    sbsExplicitlyConfigured = true
-                } else {
-                    stereoMode = StereoMode.Off
-                    sbsExplicitlyConfigured = false
-                }
+                manualStereoMode = recent?.let { StereoMode.restoreManual(it.stereoMode, it.stereoAuto) }
+                resolvedStereoMode = manualStereoMode
                 // Restore this clip's audio boost. For a clip we haven't seen before, online streams
                 // (VK/OK/YouTube/Yandex/DLNA/direct) default to a gentle loudness boost — they're
                 // commonly quiet, wide-dynamic-range cinema mixes (~ -20 LUFS), worse on the quieter
@@ -1217,6 +1299,20 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 updatePlaybackService()
                 // Listen for metadata/title updates to reflect in UI and Recent
                 exo.addListener(object : Player.Listener {
+                    override fun onPlayerError(error: PlaybackException) {
+                        if (player !== exo || isFinishing || isDestroyed) return
+                        val http = generateSequence<Throwable>(error) { it.cause }
+                            .filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()
+                        val cause = PlaybackFailure.classify(error.errorCode, isLocalUri, http?.responseCode)
+                        saveProgress()
+                        setPlaybackFailure(PendingPlaybackFailure(cause, exo.currentPosition.coerceAtLeast(0L), isLocalUri))
+                    }
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        if (player === exo && playbackState == Player.STATE_READY && playbackFailure != null) {
+                            setPlaybackFailure(null)
+                        }
+                        if (player === exo && playbackState == Player.STATE_ENDED) saveProgress()
+                    }
                     override fun onAudioSessionIdChanged(audioSessionId: Int) {
                         rebindLoudnessEnhancer(audioSessionId)
                     }
@@ -1307,6 +1403,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                     }
 
                     override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
+                        if (player !== exo) return
                         // Log all media metadata
                         android.util.Log.i("XPlayer2", "MediaMetadata changed:")
                         android.util.Log.i("XPlayer2", "  title=${mediaMetadata.title}")
@@ -1326,6 +1423,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                     }
 
                     override fun onMetadata(metadata: Metadata) {
+                        if (player !== exo) return
                         // Log all metadata entries
                         android.util.Log.i("XPlayer2", "onMetadata: ${metadata.length()} entries")
                         var foundTitle: String? = null
@@ -1358,7 +1456,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     override fun onStart() {
         super.onStart()
         // Don't initialize player if stream extraction is in progress
-        if (player == null && sourceUri != null && !isExtractingStream) initializePlayer()
+        if (player == null && sourceUri != null && !isExtractingStream && playbackFailure == null) {
+            initializePlayer()
+        }
         // Coming back to the foreground with the link torn down (see onStop): re-open it — unless
         // a `unknown_client` refusal is waiting to take the user back to the connect screen, which
         // it couldn't do while this activity was stopped.
@@ -1390,6 +1490,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     }
 
     override fun onPause() {
+        failureDialog.pause()
         super.onPause()
         saveProgress()
         // A visible multi-window player and external playback can keep rendering while unfocused.
@@ -1408,8 +1509,12 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // If external Presentation is active or activity is on external display, keep the player alive to continue playback on the secondary display
         if (!(presentation != null || isOnExternalDisplay())) {
             player?.let {
-                resumePlayWhenReady = it.playWhenReady
-                resumePositionMs = it.currentPosition
+                // A finished film rewinds to the start for the next viewing, but must not start
+                // playing on its own when the phone is unlocked: ExoPlayer keeps playWhenReady
+                // true after STATE_ENDED.
+                val progress = it.progressForResume()
+                resumePlayWhenReady = it.playWhenReady && !progress.completed
+                resumePositionMs = progress.resumeMs
                 restoredTrackParameters = it.trackSelectionParameters.toBundle()
             }
             pausedForLifecycle = true
@@ -1472,7 +1577,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             }
 
             R.id.menu_stereo -> {
-                toggleStereoMode()
+                showStereoMenu(this)
                 true
             }
 
@@ -1487,6 +1592,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
 
     override fun onResume() {
         super.onResume()
+        failureDialog.resume(this)
         hideSystemBars()
         // The swap-eyes switch is on the main screen and may have been flipped while this player
         // sat behind it; a renderer flag, so this costs one uniform on the next frame.
@@ -1513,6 +1619,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
 
     override fun onDestroy() {
         super.onDestroy()
+        stopLazy3d()
         sourceGeneration++
         extractionJob?.cancel()
         liveInstances.remove(this)
@@ -1526,7 +1633,6 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         presentation?.let { runCatching { it.dismiss() } }
         presentation = null
         presentationSurface = null
-        if (lazy3dEnabled) stopLazy3d()
         unregisterDisplayListener()
         getSystemService(android.media.AudioManager::class.java)
             ?.unregisterAudioDeviceCallback(audioDeviceCallback)
@@ -1546,9 +1652,12 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        // Same rule as onStop: a restore after the film ended waits at the start, paused.
+        val live = player
         outState.putBoolean("playback.playWhenReady",
-            if (pausedForLifecycle) resumePlayWhenReady else player?.playWhenReady ?: resumePlayWhenReady)
-        outState.putLong("playback.position", player?.currentPosition ?: resumePositionMs ?: 0L)
+            if (pausedForLifecycle || live == null) resumePlayWhenReady
+            else live.playWhenReady && !live.progressForResume().completed)
+        outState.putLong("playback.position", player?.progressForResume()?.resumeMs ?: resumePositionMs ?: 0L)
         outState.putBundle("playback.tracks", player?.trackSelectionParameters?.toBundle() ?: restoredTrackParameters)
         super.onSaveInstanceState(outState)
     }
@@ -2120,6 +2229,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             glView?.visibility = View.GONE
 
             pres.setPlayer(player)
+            pres.showPlaybackError(playbackFailure?.let { getString(it.cause.message) })
             // World-fixed desktop: head orientation is polled straight off the glasses IMU each
             // rendered frame (volatile reads; null until telemetry flows, which renders the
             // canvas head-fixed dead ahead — a graceful stand-in, not an error).
@@ -2243,6 +2353,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
 
     /** An external panel has been up at some point during this cast — see [ExternalPanelPolicy]. */
     private var pcLinkSawPanel = false
+    private var pcLinkPrimaryScreen = false
 
     // Coalesce the hot-plug burst: both add and remove reschedule the SAME check, so it never
     // gets starved by a trailing event and fires once the dust settles.
@@ -2284,13 +2395,17 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // No panel. During the entry grace that is not yet an answer — DisplayPort is still
         // negotiating — and the deadline itself will ask.
         if (pcLinkEntryGraceArmed) return
+        val output = if (isPcLinkMode && !pcLinkSawPanel) {
+            GlassesPresence.pcLinkOutput(this, primaryConfirmed = pcLinkPrimaryScreen)
+        } else GlassesPresence.Output.NONE
         if (ExternalPanelPolicy.shouldEndSession(
                 panelAlive = false,
                 hasPresentation = presentation != null,
                 isPcLink = isPcLinkMode,
                 glassesAreOwnScreen = ExternalPanelPolicy.glassesAreTheOnlyScreen(
-                    glassesAttached = GlassesController.anyAttached(this),
+                    glassesAttached = output == GlassesPresence.Output.HID,
                     panelEverAlive = pcLinkSawPanel,
+                    primaryScreenActive = pcLinkPrimaryScreen && output == GlassesPresence.Output.PRIMARY,
                 ),
             )
         ) {
@@ -2326,13 +2441,17 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         finishAndClose()
     }
 
+    private fun Player.progressForResume() = PlaybackProgress.from(
+        currentPosition, duration, playbackState == Player.STATE_ENDED
+    )
+
     private fun saveProgress() {
         val uri = sourceUri ?: return
         // Recents are keyed by the durable identity when one was provided (e.g. Yandex Disk's
         // yadi.sk/i/… link), since the actual play URI (a signed href) is ephemeral.
         val keyUri = recentKeyUri ?: uri
         val exo = player ?: return
-        val position = exo.currentPosition.coerceAtLeast(0L)
+        val progress = exo.progressForResume()
         val duration = exo.duration.takeIf { it > 0 } ?: 0L
         // Prefer Media3 metadata title if available; fallback to display name/lastPath
         val title = bestTitleForCurrent()
@@ -2345,54 +2464,33 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         val entry = RecentEntry(
             uri = keyUri.toString(),
             title = title,
-            lastPositionMs = position,
+            lastPositionMs = progress.resumeMs,
+            completed = progress.completed,
             durationMs = duration,
             lastPlayedAt = System.currentTimeMillis(),
             framePacking = framePacking,
             sbsShiftEnabled = sbsShiftEnabled,
             sourceType = RecentEntry.detectSourceType(keyUri),
             resizeMode = resizeMode,
-            // Persist the effective stereo mode (auto-detected or manual) as the single source of
-            // truth — restored on reopen and used for the history badge. 0 = 2D, 1 = OU→SBS, 2 = SBS.
-            stereoMode = stereoMode.toInt(),
+            // Automatic results are badges only. Re-evaluate them with the next display and track.
+            stereoMode = resolvedStereoMode?.code ?: -1,
+            stereoAuto = manualStereoMode == null,
             volumeBoostMb = volumeBoostMb
         )
         RecentStore(this).upsert(entry)
     }
 
-    /**
-     * Three layouts the source frame might be in.
-     */
-    private enum class SourceLayout { Mono, Sbs, Ou }
-
-    /**
-     * Single source of truth for "what is the layout of this video?". Metadata first
-     * (MKV StereoMode / MP4 st3d/sv3d in Format.stereoMode), aspect heuristic as fallback.
-     * Online streams almost never carry stereo metadata, so for them we rely entirely on the
-     * aspect fallback (which is safer than filename parsing — filenames are arbitrary).
-     *
-     * Aspect thresholds:
-     *   - aspect ≥ 2.6 → SBS source (2.67 = Full-SBS of two 4:3 halves, 3.55 = 32:9 Full-SBS of
-     *     two 16:9 halves). The old 1.95 threshold misclassified EVERY ordinary cinemascope 2D
-     *     film (2:1, 21:9 = 2.33, 2.35:1, 2.40:1 — i.e. most downloaded movies) as SBS: the
-     *     picture auto-split in half on open, and the mode cycle skipped its 2D→3D step (which
-     *     is gated on Mono), so those files could never reach Lazy 3D at all. Real mono cinema
-     *     tops out around 2.40 (rare 2.55/2.76 anamorphics are accepted collateral); real SBS by
-     *     aspect starts at 2.67.
-     *   - aspect ≤ 1.05 → OU source (1:1 stacked, 8:9 Half-OU).
-     *   - otherwise   → mono (ambiguous Full-* formats fall here and need a manual SBS toggle).
-     */
-    private fun detectSourceLayout(): SourceLayout {
-        when (detectedSourceStereoMode) {
-            C.STEREO_MODE_LEFT_RIGHT -> return SourceLayout.Sbs
-            C.STEREO_MODE_TOP_BOTTOM -> return SourceLayout.Ou
-            C.STEREO_MODE_MONO -> return SourceLayout.Mono
+    private fun resolveStereoMode(ultrawide: Boolean): StereoMode? {
+        val metadata = when (detectedSourceStereoMode) {
+            C.STEREO_MODE_LEFT_RIGHT -> StereoMode.Sbs
+            C.STEREO_MODE_TOP_BOTTOM -> StereoMode.Ou
+            C.STEREO_MODE_MONO -> StereoMode.Off
+            else -> null
         }
-        return when (SourceLayoutRule.guess(lastVideoWidth, lastVideoHeight, lastVideoRotation)) {
-            SourceLayoutRule.SBS -> SourceLayout.Sbs
-            SourceLayoutRule.OU -> SourceLayout.Ou
-            else -> SourceLayout.Mono
-        }
+        return StereoMode.resolve(
+            manualStereoMode, metadata,
+            SourceLayoutRule.guess(lastVideoWidth, lastVideoHeight, lastVideoRotation), ultrawide
+        )
     }
 
     /** The glView that currently owns the decoded frames: the Presentation's when glasses are
@@ -2444,7 +2542,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
      *
      * Auto-detection picks the mode from the source layout. Half-SBS (wide) and Half/Full-OU
      * (tall) are detectable by aspect; Full-SBS in a 16:9 frame is NOT (it looks like 2D), so
-     * the user cycles the SBS button to it. A manual choice ([sbsExplicitlyConfigured]) sticks
+     * the user can select it explicitly. A manual choice ([manualStereoMode]) sticks
      * for the clip and is persisted.
      */
     private fun applyRenderMode() {
@@ -2454,41 +2552,24 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             applyPcLinkRenderConfig()
             return
         }
-        if (!sbsExplicitlyConfigured) {
-            // Auto: derive the stereo mode from the detected source layout.
-            val layout = detectSourceLayout()
-            stereoMode = when (layout) {
-                SourceLayout.Sbs -> StereoMode.Sbs
-                SourceLayout.Ou -> StereoMode.Ou
-                // On the ultrawide goggle panel (3D/SBS display mode) an undetectable clip with no
-                // saved format is most likely SBS content — default to SBS. On the phone / 2D
-                // panel, keep plain 2D.
-                SourceLayout.Mono -> if (activeDisplayIsUltrawide()) StereoMode.Sbs else StereoMode.Off
-            }
-            // Lock in the goggle-panel SBS default as an explicit choice: otherwise it's re-derived
-            // every applyRenderMode, and when the panel goes away (stop/disconnect) it flips back to
-            // 2D and onStop's saveProgress overwrites the SBS we saved — so history would reopen 2D.
-            if (layout == SourceLayout.Mono && stereoMode == StereoMode.Sbs) {
-                sbsExplicitlyConfigured = true
-            }
-        }
+        val ultrawide = activeDisplayIsUltrawide()
+        resolvedStereoMode = resolveStereoMode(ultrawide)
         when (stereoMode) {
             StereoMode.Sbs -> { renderSourceIsSbs = true; renderDuplicateMono = false }
             StereoMode.Ou -> { renderSourceIsSbs = false; renderDuplicateMono = false }
             StereoMode.Off -> {
                 renderSourceIsSbs = false
                 // On the wide glasses panel, centre 2D per eye by duplicating into both halves.
-                renderDuplicateMono = activeDisplayIsUltrawide()
+                renderDuplicateMono = ultrawide
             }
         }
         val aspect = if (lastVideoHeight > 0) lastVideoWidth.toFloat() / lastVideoHeight else 0f
         android.util.Log.i(
             "XPlayer2",
-            "applyRenderMode: ${lastVideoWidth}x${lastVideoHeight} aspect=${"%.2f".format(aspect)} stereoMode=$stereoMode sourceIsSbs=$renderSourceIsSbs dup=$renderDuplicateMono manual=$sbsExplicitlyConfigured"
+            "applyRenderMode: ${lastVideoWidth}x${lastVideoHeight} aspect=${"%.2f".format(aspect)} stereoMode=$stereoMode sourceIsSbs=$renderSourceIsSbs dup=$renderDuplicateMono manual=$manualStereoMode"
         )
         applyRenderConfig()
         btnSbsRef?.let { applySbsButtonVisual(it) }
-        // Swap the Shift / Lazy-3D slot to match the new stereo mode.
         updateStereoControlButtons()
         // The phone-side remote sets its labels once on resume — if the mode was auto-derived
         // here afterwards (e.g. Full-SBS detected on the first frame), refresh it so its SBS
@@ -2520,7 +2601,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         val now = android.os.SystemClock.uptimeMillis()
         if (now - glassesNot3dWarnedAtMs < 30_000L) return
         glassesNot3dWarnedAtMs = now
-        // Same foreground rule as the depth-model picker: with the picture on the glasses, the
+        // With the picture on the glasses, the
         // remote is what's in front on the phone — a dialog on the backgrounded player never shows.
         val host: android.app.Activity = RemoteControlActivity.currentInstance ?: this
         if (host.isFinishing || host.isDestroyed) return
@@ -2627,6 +2708,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
 
     private fun applyResizeMode() {
         btnResizeModeRef?.text = resizeModeLabel(resizeMode)
+        playerView.pictureMode = resizeMode
         activeGlView()?.updateResizeMode(resizeMode)
     }
 
@@ -2638,7 +2720,6 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         val metaTitle = exo?.currentMediaItem?.mediaMetadata?.title?.toString()
         if (!metaTitle.isNullOrBlank()) return metaTitle
         if (uri != null) {
-            resolveDisplayName(uri)?.let { return it }
             return uri.lastPathSegment ?: uri.toString()
         }
         return metaTitle ?: ""
@@ -2652,135 +2733,106 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
 
     private fun tryProbeTitleFromRetriever() {
         val uri = sourceUri ?: return
-        // Run on background thread to avoid blocking UI
-        Thread {
-            val title = runCatching {
-                val r = MediaMetadataRetriever()
-                r.setDataSource(this, uri)
-                val t = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
-                r.release()
-                t
-            }.getOrNull()
-            if (!title.isNullOrBlank()) {
-                runOnUiThread {
-                    if (currentResolvedTitle.isNullOrBlank() || currentResolvedTitle != title) {
-                        currentResolvedTitle = title
-                        titleCenterView?.text = title
-                        saveProgress()
+        val probe = TitleProbe(sourceGeneration, uri.toString())
+        val context = applicationContext
+        lifecycleScope.launch {
+            fun applyTitle(title: String?) {
+                if (title.isNullOrBlank() || title == currentResolvedTitle) return
+                if (isDestroyed || !probe.matches(sourceGeneration, sourceUri?.toString())) return
+                currentResolvedTitle = title
+                titleCenterView?.text = title
+                saveProgress()
+            }
+
+            if (needsDisplayName(currentResolvedTitle, uri.lastPathSegment)) {
+                val name = context.contentResolver.displayName(uri)
+                if (!probe.matches(sourceGeneration, sourceUri?.toString())) return@launch
+                if (needsDisplayName(currentResolvedTitle, uri.lastPathSegment)) applyTitle(name)
+            }
+            val title = withContext(Dispatchers.IO) {
+                runCatching {
+                    val retriever = MediaMetadataRetriever()
+                    try {
+                        retriever.setDataSource(context, uri)
+                        retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
+                    } finally {
+                        retriever.release()
                     }
+                }.getOrNull()
+            }
+            applyTitle(title)
+        }
+    }
+
+    /** Use the window that received the tap or D-pad press, including the foreground remote. */
+    internal fun showStereoMenu(host: Activity) {
+        if (isPcLinkMode || host.isFinishing || host.isDestroyed) return
+        val generation = sourceGeneration
+        val selected = StereoChoice.current(manualStereoMode, lazy3dEnabled)
+        val choices = StereoChoice.entries
+        val labels = choices.map { choice ->
+            val label = when (choice) {
+                StereoChoice.Auto -> R.string.player_auto
+                StereoChoice.Flat -> R.string.glasses_mode_2d_plain
+                StereoChoice.Sbs -> R.string.menu_stereo_short
+                StereoChoice.Ou -> R.string.remote_ou_to_sbs
+                StereoChoice.Convert -> R.string.remote_lazy3d
+            }
+            (if (choice == selected) "✓ " else "") + host.getString(label)
+        }
+        Sbs3dDialog.builder(host)
+            .setTitle(R.string.menu_stereo)
+            .setItems(labels.toTypedArray()) { _, index ->
+                if (generation != sourceGeneration || isFinishing || isDestroyed) return@setItems
+                val choice = choices[index]
+                if (choice.depth) {
+                    if (!lazy3dEnabled) offerDepthModelPicker(host, generation)
+                } else {
+                    applyStereoChoice(choice)
                 }
             }
-        }.start()
+            .show()
     }
 
-    // --- Stereo mode state ---
-    // Cycle the SBS button: 2D → OU→SBS → SBS → 2D. Manual press wins over auto-detection
-    // for the rest of this clip and is persisted, so Full-SBS/Full-OU clips (which look like
-    // 2D by resolution) keep the user's choice on reopen.
-    private fun cycleStereoMode() {
-        // One button, four states: 2D → Lazy 3D → OU→SBS → SBS → 2D. Lazy 3D is folded into this
-        // cycle (it used to be a separate button) and is skipped on devices that can't run it.
-        // TEMPORARY beta A/B: entering Lazy 3D asks which depth model to use; the dialog callback
-        // finishes the enable + UI refresh, so we return early here.
-        // Offer the 2D→3D step ONLY for a genuine 2D (mono) source — not for SBS/OU films, which are
-        // already stereo: there you just want the 2D↔SBS toggle, and a Lazy 3D prompt would hijack it
-        // (the tester's "after SBS→2D I can't get back to SBS"). Source layout comes from the stream
-        // metadata / aspect ratio — reliable, and independent of glasses detection.
-        if (stereoMode == StereoMode.Off && !lazy3dEnabled && isLazy3dSupported() &&
-            detectSourceLayout() == SourceLayout.Mono) {
-            offerDepthModelPicker()
+    private fun offerDepthModelPicker(host: Activity, generation: Long) {
+        val models = DepthModelManager.DepthModel.entries.filter { it.selectable }
+        fun select(model: DepthModelManager.DepthModel) {
+            if (generation != sourceGeneration || isFinishing || isDestroyed) return
+            fun start(allowMetered: Boolean) {
+                if (generation != sourceGeneration || isFinishing || isDestroyed) return
+                DepthModelManager.setActiveModel(this, model)
+                applyStereoChoice(StereoChoice.Convert, allowMetered)
+            }
+            val manager = DepthModelManager(applicationContext, model)
+            if (manager.isAvailable() || manager.canDownloadAutomatically()) {
+                start(allowMetered = false)
+            } else {
+                Sbs3dDialog.builder(host)
+                    .setMessage(R.string.depth_model_confirm_data)
+                    .setNegativeButton(R.string.common_cancel, null)
+                    .setPositiveButton(R.string.depth_model_download) { _, _ -> start(allowMetered = true) }
+                    .show()
+            }
+        }
+        if (models.size == 1) {
+            select(models.single())
             return
         }
-        when {
-            stereoMode == StereoMode.Off && lazy3dEnabled -> {
-                setLazy3dEnabled(false); stereoMode = StereoMode.Ou        // Lazy 3D → OU→SBS
-            }
-            stereoMode == StereoMode.Off -> stereoMode = StereoMode.Ou     // 2D → OU→SBS (no Lazy 3D)
-            stereoMode == StereoMode.Ou -> stereoMode = StereoMode.Sbs     // OU→SBS → SBS
-            else -> stereoMode = StereoMode.Off                            // SBS → 2D
-        }
-        finishStereoModeChange()
+        val active = DepthModelManager.activeModel(this)
+        val labels = models.map { (if (it == active) "✓ " else "") + host.getString(it.uiLabelRes) }
+        Sbs3dDialog.builder(host)
+            .setTitle(R.string.depth_model_picker_title)
+            .setItems(labels.toTypedArray()) { _, index -> select(models[index]) }
+            .show()
     }
 
-    private fun finishStereoModeChange() {
-        sbsExplicitlyConfigured = true
-        Toast.makeText(this, getStereoModeLabel(), Toast.LENGTH_SHORT).show()
+    private fun applyStereoChoice(choice: StereoChoice, allowMetered: Boolean = false) {
+        manualStereoMode = choice.manual
+        setLazy3dEnabled(choice.depth, allowMetered)
         applyRenderMode()
-        if (lazy3dEnabled) reapplyLazy3dToActiveView()
-        updateStereoControlButtons()
-        btnSbsRef?.let { applySbsButtonVisual(it) }
-        RemoteControlActivity.currentInstance?.syncControls()
+        Toast.makeText(this, getStereoModeLabel(), Toast.LENGTH_SHORT).show()
         saveProgress()
     }
-
-    /**
-     * Show the depth-model picker on whichever screen is actually in front. When the picture is
-     * on the glasses, [showRemoteControlFront] has pushed [RemoteControlActivity] in front of
-     * this activity on the phone — a Dialog built with THIS (backgrounded) activity as context
-     * doesn't show/isn't interactable, which used to make the stereo-mode cycle button appear
-     * stuck on 2D (it bailed into the dialog call every press and never reached the mode switch
-     * below). So delegate to the activity that's actually foreground; fall back to showing it
-     * here directly when there's no external presentation (phone-only playback).
-     */
-    private fun offerDepthModelPicker() {
-        // With a single selectable model there's nothing to A/B — enable it directly, no dialog.
-        // (The picker below stays wired for the day a second model becomes selectable again.)
-        val selectable = DepthModelManager.DepthModel.values().filter { it.selectable }
-        if (selectable.size == 1) {
-            applyChosenDepthModel(selectable.single())
-            return
-        }
-        val remote = RemoteControlActivity.currentInstance
-        if (presentation != null && remote != null) {
-            remote.showDepthModelDialog()
-        } else {
-            promptDepthModelThenEnableLazy3d()
-        }
-    }
-
-    /**
-     * TEMPORARY beta: ask which depth model to use before turning Lazy 3D on, so testers can A/B
-     * MiDaS vs Depth-Anything-V2. The choice is persisted and applied on the next Lazy 3D start
-     * (this one). Dialog is navigable by touch (phone) or the remote d-pad (glasses). Remove this
-     * prompt once we know which model wins.
-     */
-    private fun promptDepthModelThenEnableLazy3d() {
-        // Remote-styled custom dialog (dark rc_card + RemoteRow buttons) — see dialog_depth_model.xml.
-        // Navigable by touch (phone) or the remote d-pad (glasses-only boxes). Cancel (back/outside)
-        // leaves Lazy 3D off. TEMPORARY beta A/B picker.
-        val view = layoutInflater.inflate(R.layout.dialog_depth_model, null)
-        val container = view.findViewById<android.widget.LinearLayout>(R.id.modelContainer)
-        val dialog = android.app.Dialog(this)
-        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
-        dialog.setContentView(view)
-        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
-        dialog.window?.setLayout(
-            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-            android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
-        )
-        val active = DepthModelManager.activeModel(this)
-        for (m in DepthModelManager.DepthModel.values().filter { it.selectable }) {
-            val btn = layoutInflater.inflate(R.layout.item_depth_model_button, container, false)
-                    as com.google.android.material.button.MaterialButton
-            btn.text = getString(m.uiLabelRes)
-            btn.isChecked = (m == active)   // filled accent marks the current model (remote style)
-            btn.setOnClickListener {
-                dialog.dismiss()
-                applyChosenDepthModel(m)
-            }
-            container.addView(btn)
-        }
-        dialog.show()
-    }
-
-    /** Shared by [promptDepthModelThenEnableLazy3d] and RemoteControlActivity's mirrored dialog. */
-    fun applyChosenDepthModel(model: DepthModelManager.DepthModel) {
-        DepthModelManager.setActiveModel(this, model)
-        setLazy3dEnabled(true)
-        finishStereoModeChange()
-    }
-
-    private fun toggleStereoMode() = cycleStereoMode()
 
     // "Is any stereo split active" — true for both OU→SBS and SBS modes, false for 2D.
     // Used by the pipeline / shift / save paths that only care whether we're splitting at all.
@@ -2843,9 +2895,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     private fun applySbsButtonVisual(btn: MaterialButton) {
         // Reflect the 4-state mode (2D / Lazy 3D / OU→SBS / SBS): label + filled (active) vs 2D outline.
         btn.text = getStereoModeLabel()
-        // While Lazy 3D is downloading the model / warming up, lock the button so testers wait
-        // (and watch the % on the caption) instead of re-tapping — a re-tap would cancel + cycle.
-        btn.isEnabled = !isLazy3dBusy()
+        // Keep the menu available so a real stereo source can bypass a pending download.
         val active = lazy3dEnabled || stereoMode != StereoMode.Off
         btn.isChecked = active
         applyToggleButtonVisual(btn, active)
@@ -2872,16 +2922,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         }
     }
 
-    /**
-     * Drive the Shift / Lazy-3D slot in the player's own top bar by stereo mode:
-     *   - OU→SBS : Shift (vertical pad toward 16:9) — meaningful only here.
-     *   - 2D     : Lazy 3D (2D→3D depth synthesis) toggle — only applies to a flat clip.
-     *   - SBS    : neither (the source is already stereo).
-     * The phone remote has its own equivalent logic and is intentionally left untouched.
-     */
     private fun updateStereoControlButtons() {
-        // Shift (vertical pad toward 16:9) is only meaningful in OU→SBS. Lazy 3D is no longer a
-        // separate button — it's a state of the stereo-mode cycle (see cycleStereoMode / btnSbs).
+        // Vertical padding is meaningful only for OU→SBS.
         btnShiftRef?.visibility = if (isOuSbsMode()) View.VISIBLE else View.GONE
     }
 
@@ -2892,18 +2934,6 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         updateSbsUi()
     }
 
-
-    private fun resolveDisplayName(uri: Uri): String? {
-        return try {
-            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                ?.use { cursor: Cursor ->
-                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    if (idx >= 0 && cursor.moveToFirst()) cursor.getString(idx) else null
-                }
-        } catch (_: Throwable) {
-            null
-        }
-    }
 
     // ========== Public methods for RemoteControlActivity ==========
 
@@ -2949,9 +2979,6 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     /** True only in OU→SBS mode — the vertical Shift control is meaningful only there. */
     fun isOuSbsMode(): Boolean = stereoMode == StereoMode.Ou
 
-    /** Remote-control entry point: cycle 2D → OU→SBS → SBS. */
-    fun toggleStereoSbs() = cycleStereoMode()
-
     /** Current stereo-mode label for the remote ("2D" / "2D→3D" / "OU→SBS" / "SBS"). */
     fun getStereoModeLabel(): String = when {
         // "2D→3D" (not the internal "Lazy 3D" codename) — this is what the mode button shows.
@@ -2961,13 +2988,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         else -> "2D"
     }
 
-    /** True while Lazy 3D is downloading its model or warming up — taps should be ignored. */
-    fun isLazy3dBusy(): Boolean = lazy3dEnabled && (depthDownloadJob != null || depthStarting)
-
     /** Button caption during the busy phase ("2D→3D… 37%" download / "2D→3D…" warm-up), else null. */
     private fun lazy3dBusyLabel(): String? = when {
         lazy3dDownloadPct in 0..99 -> "2D→3D… ${lazy3dDownloadPct}%"
-        isLazy3dBusy() -> "2D→3D…"
+        depthSession?.download != null || depthStarting -> "2D→3D…"
         else -> null
     }
 
@@ -2996,45 +3020,14 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         if (depthEstimator?.isReady() == true) return Lazy3dStatus.Active
         // Still downloading the model or warming up → keep reporting Starting (the ~99 MB DA-V2
         // download can outlast the grace window; don't flip to Active while there's no estimator).
-        if (depthDownloadJob != null || depthStarting) return Lazy3dStatus.Starting
+        if (depthSession?.download != null || depthStarting) return Lazy3dStatus.Starting
         // Don't keep the remote's toggle locked forever if startup stalls — after a short grace
         // window report Active so the button becomes tappable again (debug line shows the truth).
         val elapsedMs = (System.nanoTime() - lazy3dEnabledAtNanos) / 1_000_000L
         return if (elapsedMs > lazy3dStartupGraceMs) Lazy3dStatus.Active else Lazy3dStatus.Starting
     }
 
-    /**
-     * Whether the Lazy-3D toggle makes sense for the current clip — i.e. the source is plain 2D.
-     * Real SBS sources and OU sources we're already converting to SBS are themselves stereo and
-     * don't need synthesised depth on top.
-     */
-    // Lazy 3D synthesises depth from a flat image, so only offer it while the clip is actually
-    // shown in plain 2D — not when it's already being split as OU→SBS or SBS.
-    fun isLazy3dApplicable(): Boolean = stereoMode == StereoMode.Off
-
-    /**
-     * ALWAYS true: the 2D→3D step is offered on every plain-2D film regardless of glasses, display,
-     * network, or whether the model is downloaded yet (the cycle still requires a MONO source, so
-     * SBS/OU films keep the plain 2D↔SBS toggle). If the model isn't present, enabling it kicks off
-     * the download — the button shows progress and surfaces a network error (with the host) if it
-     * can't fetch — but the option is always there (matches iOS).
-     *
-     * Every display/glasses gate we tried proved unreliable and kept HIDING the option from real
-     * users (a glasses panel is 16:9 in 2D, mirror setups make no Presentation, new models like
-     * RayNeo 4Pro aren't in any VID/PID list), so we stopped gating entirely.
-     */
-    fun isLazy3dSupported(): Boolean = true
-
-    /**
-     * Lazy 3D synthesizes an SBS pair, so it's offered where one can be shown: supported XR glasses
-     * attached over USB, an external Presentation, or an ultrawide (~32:9) active display.
-     *
-     * The glasses-attached check is the RELIABLE signal. Geometry alone misses real setups: a glasses
-     * panel reports 16:9 in 2D and only becomes 32:9 once switched to 3D, so gating on "currently
-     * ultrawide" hid the option exactly when the user wanted to turn it on from 2D (chicken-and-egg)
-     * — that's why many users couldn't find it. A bare phone with no glasses has none of the three,
-     * so an SBS split — useless there — still isn't offered.
-     */
+    /** Used on display loss. An explicit conversion request never requires a device allowlist. */
     private fun hasLazy3dDisplay(): Boolean =
         GlassesController.anyAttached(this) ||   // static USB scan — works even without the main screen
             presentation != null ||
@@ -3045,60 +3038,67 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
      * on first use (~65 MB; only the first run on this device pays this cost), then starts
      * depth-based stereo synthesis. Stopping releases it so the feature costs nothing when off.
      */
-    fun setLazy3dEnabled(enabled: Boolean) {
+    private fun setLazy3dEnabled(enabled: Boolean, allowMetered: Boolean = false) {
         if (enabled == lazy3dEnabled) return
-        lazy3dEnabled = enabled
         if (enabled) {
+            val session = DepthSession(sourceGeneration)
+            depthSession = session
             lazy3dEnabledAtNanos = System.nanoTime()
             val mgr = DepthModelManager(applicationContext)
             if (mgr.isAvailable()) {
                 // Depth model already cached — start the synthesis half now too.
-                startLazy3dDepth()
+                startLazy3dDepth(session)
             } else {
                 // Fetch the depth model in the background and light up depth synthesis once it lands.
-                // Show the % on the button + lock it so testers wait through the (up to ~99 MB) fetch.
+                // Show progress while keeping the direct mode menu available.
                 Toast.makeText(this, R.string.lazy3d_downloading, Toast.LENGTH_SHORT).show()
                 lazy3dDownloadPct = 0
                 btnSbsRef?.let { applySbsButtonVisual(it) }
                 RemoteControlActivity.currentInstance?.syncControls()
-                depthDownloadJob?.cancel()
-                depthDownloadJob = lifecycleScope.launch {
+                // Store the job before launch: a concurrent prefetch may have just filled the cache.
+                session.download = lifecycleScope.launch(start = CoroutineStart.LAZY) {
                     var lastShown = -1
-                    val ok = mgr.ensureAvailable { bytes, total ->
+                    val ok = mgr.ensureAvailable(allowMetered = allowMetered) { bytes, total ->
                         if (total > 0) {
                             val pct = (bytes * 100 / total).toInt().coerceIn(0, 99)
                             if (pct != lastShown && pct % 5 == 0) {
                                 lastShown = pct
-                                lazy3dDownloadPct = pct   // @Volatile; callback runs on the IO thread
-                                runOnUiThread { btnSbsRef?.let { applySbsButtonVisual(it) } }
+                                runOnUiThread {
+                                    if (!session.isCurrent(depthSession, sourceGeneration) ||
+                                        session.download == null) return@runOnUiThread
+                                    lazy3dDownloadPct = pct
+                                    btnSbsRef?.let { applySbsButtonVisual(it) }
+                                    RemoteControlActivity.currentInstance?.syncControls()
+                                }
                             }
                         }
                     }
+                    if (!session.isCurrent(depthSession, sourceGeneration)) return@launch
                     lazy3dDownloadPct = -1
-                    depthDownloadJob = null
-                    btnSbsRef?.let { applySbsButtonVisual(it) }
-                    if (!lazy3dEnabled) return@launch // user toggled off while downloading
+                    session.download = null
                     if (ok) {
                         Toast.makeText(this@PlayerActivity, R.string.lazy3d_downloaded, Toast.LENGTH_SHORT).show()
-                        startLazy3dDepth()
+                        startLazy3dDepth(session)
                     } else {
                         // Download failed — drop the toggle so the button/status don't claim an
                         // "active" Lazy 3D that will never come, and so the user can simply retry.
                         Toast.makeText(this@PlayerActivity, getString(R.string.lazy3d_download_failed_host, mgr.downloadHost()), Toast.LENGTH_LONG).show()
-                        lazy3dEnabled = false
+                        stopLazy3d()
                         applyVideoPipeline()
                         btnSbsRef?.let { applySbsButtonVisual(it) }
                         RemoteControlActivity.currentInstance?.syncControls()
                     }
                 }
+                session.download?.start()
             }
-            // Fire-and-forget update check: if the cached model is older than what's on GitHub,
+            if (!session.isCurrent(depthSession, sourceGeneration)) return
+            // Background update check: if the cached model is older than what's on GitHub,
             // fetch the new one in the background. Next session uses the fresh copy. Gated to
             // (a) once per process — no point re-HEADing GitHub on every toggle — and (b) only
             // when a cached copy actually exists: with no copy, ensureAvailable above is already
             // downloading, and this used to kick off a SECOND download of the same file.
-            if (mgr.isCached() && DepthModelManager.claimUpdateCheck()) {
-                lifecycleScope.launch(Dispatchers.IO) {
+            if (mgr.isCached() && mgr.canDownloadAutomatically() && DepthModelManager.claimUpdateCheck()) {
+                session.update = lifecycleScope.launch(Dispatchers.IO) {
                     try {
                         if (mgr.isUpdateAvailable()) {
                             android.util.Log.i("XPlayer2", "Lazy 3D: depth model update available, refreshing in background")
@@ -3111,13 +3111,11 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             // If nothing is starting and nothing is in flight (no depth model / download), there's
             // nothing to enable — drop the toggle back off. Startup is async, so check the in-flight
             // flags rather than the not-yet-assigned estimator.
-            if (!depthStarting && depthEstimator == null && depthDownloadJob == null) {
+            if (!depthStarting && depthEstimator == null && session.download == null) {
                 android.util.Log.w("XPlayer2", "Lazy 3D: nothing to enable, disabling toggle")
-                lazy3dEnabled = false
+                stopLazy3d()
             }
         } else {
-            depthDownloadJob?.cancel()
-            depthDownloadJob = null
             stopLazy3d()
         }
     }
@@ -3126,14 +3124,14 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
      * Depth-based stereo synthesis — works with any goggles, but needs the TFLite
      * depth model installed). Called once the model is present. No-op if already running.
      */
-    private fun startLazy3dDepth() {
+    private fun startLazy3dDepth(session: DepthSession) {
         if (depthEstimator != null || depthStarting) return
         depthStarting = true
         lazy3dDownloadPct = -1   // download done (if any) — now warming up
-        btnSbsRef?.let { applySbsButtonVisual(it) }   // show "Lazy 3D…" + keep locked during warm-up
+        btnSbsRef?.let { applySbsButtonVisual(it) }
         RemoteControlActivity.currentInstance?.syncControls()
-        val gen = lazy3dGen
         lifecycleScope.launch {
+          if (!session.isCurrent(depthSession, sourceGeneration)) return@launch
           var startingWorker: DepthFrameWorker? = null
           try {
             // Loading the TFLite model + GPU init takes a couple of seconds — do it off the
@@ -3145,7 +3143,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             startingWorker = worker
             depthStartingWorker = worker
             val ready = worker.start()
-            if (gen != lazy3dGen) {
+            if (!session.isCurrent(depthSession, sourceGeneration)) {
                 // stopLazy3d() ran while we were loading (toggle-off, or an off→on restart whose
                 // new startup now owns depthStarting/depthEstimator) — this startup is stale.
                 // Release our estimator and leave the shared state strictly alone.
@@ -3154,23 +3152,21 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             }
             depthStarting = false
             depthStartingWorker = null
-            if (!lazy3dEnabled || !ready) {
+            if (!ready) {
                 worker.requestStop()
-                if (lazy3dEnabled && !ready) {
-                    android.util.Log.w("XPlayer2", "Lazy 3D: depth model not loaded on this device")
-                    // No backend could load the model (NNAPI→GPU→CPU; plain CPU only rejects a
-                    // corrupt flatbuffer or OOM). A corrupt cached file would brick Lazy 3D on
-                    // every future attempt — it passes the size check, and when its size matches
-                    // the remote the update check never replaces it. Delete it so the next enable
-                    // re-downloads a fresh copy (no-op when the model came from bundled assets).
-                    DepthModelManager(applicationContext).invalidateCache()
-                    // Drop the toggle so the button/status reflect reality and retry stays one tap.
-                    lazy3dEnabled = false
-                    applyVideoPipeline()
-                    btnSbsRef?.let { applySbsButtonVisual(it) }
-                    RemoteControlActivity.currentInstance?.syncControls()
-                    Toast.makeText(this@PlayerActivity, R.string.lazy3d_unsupported, Toast.LENGTH_LONG).show()
-                }
+                android.util.Log.w("XPlayer2", "Lazy 3D: depth model not loaded on this device")
+                // No backend could load the model (NNAPI→GPU→CPU; plain CPU only rejects a
+                // corrupt flatbuffer or OOM). A corrupt cached file would brick Lazy 3D on
+                // every future attempt — it passes the size check, and when its size matches
+                // the remote the update check never replaces it. Delete it so the next enable
+                // re-downloads a fresh copy (no-op when the model came from bundled assets).
+                DepthModelManager(applicationContext).invalidateCache()
+                // Drop the toggle so the button/status reflect reality and retry stays one tap.
+                stopLazy3d()
+                applyVideoPipeline()
+                btnSbsRef?.let { applySbsButtonVisual(it) }
+                RemoteControlActivity.currentInstance?.syncControls()
+                Toast.makeText(this@PlayerActivity, R.string.lazy3d_unsupported, Toast.LENGTH_LONG).show()
                 return@launch
             }
             depthEstimator = estimator
@@ -3182,8 +3178,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 worker.submit(pixels, w, h, ts)
             }
             depthThermal = DepthThermalGovernor(applicationContext).also { it.start() }
-            startDepthTick(worker, estimator)
-            // Warm-up done → unlock the button and show the active label.
+            startDepthTick(session, worker, estimator)
+            // Warm-up complete. Show the active label.
             btnSbsRef?.let { applySbsButtonVisual(it) }
             RemoteControlActivity.currentInstance?.syncControls()
             android.util.Log.i("XPlayer2", "Lazy 3D: depth synthesis started on ${estimator.backend} (avg inference will appear in logs)")
@@ -3197,11 +3193,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             // Any failure spinning up depth (OOM on low-RAM devices, an unexpected delegate error)
             // must not crash the app — disable Lazy 3D and restore the normal picture/toggle state.
             android.util.Log.e("XPlayer2", "Lazy 3D: startup failed, disabling", e)
-            if (gen == lazy3dGen) {
+            if (session.isCurrent(depthSession, sourceGeneration)) {
                 // Only the startup that still owns the state may reset it — a stale one (stop or
                 // restart happened mid-load) must not clobber the newer startup's flags.
                 depthStarting = false
-                lazy3dEnabled = false
                 stopLazy3d()
                 applyVideoPipeline()
                 btnSbsRef?.let { applySbsButtonVisual(it) }
@@ -3214,12 +3209,13 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     }
 
     /** Pump fresh depth results into the active GL view every ~33 ms. */
-    private fun startDepthTick(worker: DepthFrameWorker, estimator: DepthEstimator) {
+    private fun startDepthTick(session: DepthSession, worker: DepthFrameWorker, estimator: DepthEstimator) {
         pendingDepthTick?.let { poseUiHandler.removeCallbacks(it) }
         depthTickLastTs = 0L
         val depthTick = object : Runnable {
             private var ticks = 0
             override fun run() {
+                if (!session.isCurrent(depthSession, sourceGeneration)) return
                 // Thermal governor → readback pacing. Applied every tick (one volatile store) so
                 // it also lands on whichever glView became active after a display switch. Pacing
                 // is the single throttle knob: fewer readbacks → fewer inferences (the worker is
@@ -3280,13 +3276,14 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     }
 
     private fun stopLazy3d() {
+        val session = depthSession ?: return
+        // Invalidate ownership before cancellation can resume a continuation.
+        depthSession = null
+        session.cancelTransfers()
+        lazy3dDownloadPct = -1
         depthStarting = false
         depthStartingWorker?.requestStop()
         depthStartingWorker = null
-        // Invalidate any in-flight async startup: it compares its captured generation and discards
-        // itself (closing its own estimator) instead of racing a later restart into two live
-        // estimator/worker pairs (which leaked a GPU delegate per toggle).
-        lazy3dGen++
         // --- Immediate, main-thread visual teardown so the picture restores at once. ---
         // We're on the main thread, and the tick runs on the same thread, so removeCallbacks
         // guarantees no tick is mid-flight or will fire again.
@@ -3298,7 +3295,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         depthEstimator = null
         // Clear lazy3d state on every possible render target (incl. the active one) so the depth
         // split doesn't linger after a display switch or toggle-off.
-        for (v in listOfNotNull(glView, presentation?.renderView, activeGlView())) {
+        for (v in listOfNotNull(glView, presentation?.renderView)) {
             v.setOnFrameReadbackListener(null)
             v.setLazy3dStereoEnabled(false)
         }
@@ -3499,10 +3496,6 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // player when the intent landed here, but a fresh instance reaches this by another road.
         GlassesStage.claim(this)
         stopLocalPlayback()
-        // Lazy 3D is the phone's own 2D→3D conversion of a local film. With the film gone it would
-        // keep depth-warping the desktop frames (the GL view gives it priority over every other
-        // draw path). The PC's own depth (§2.20, pcLinkDepth) is a separate path and is untouched.
-        if (lazy3dEnabled) setLazy3dEnabled(false)
         pcLinkHost = host
         // A new session even when it is the same PC at the same address: whatever a reader has
         // collected describes the one that just ended, and splicing the two would draw a minute
@@ -3519,6 +3512,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // cast, and it decides both whether losing it is an ending and whether that ending needs
         // explaining. A presentation already on screen is a panel already seen.
         pcLinkSawPanel = presentation != null
+        pcLinkPrimaryScreen = intent.getBooleanExtra(PcConnectActivity.EXTRA_PCLINK_PRIMARY_SCREEN, false)
         // Not a media item: nothing to resume, nothing to put in Recents (saveProgress() bails on a
         // null sourceUri, which is exactly what we want).
         sourceUri = null
@@ -3700,6 +3694,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         uiHandler.removeCallbacks(pcLinkPanelGrace)
         pcLinkEntryGraceArmed = false
         pcLinkSawPanel = false
+        pcLinkPrimaryScreen = false
         // Leaving the mode is the user going somewhere else, so the PC is told rather than left to
         // work it out. Backgrounding (`disconnectPcLink()` on its own) is not: the session is
         // coming back, and re-muting it on the way out would only have to be undone.
@@ -4251,6 +4246,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         val intent = Intent(this, PcConnectActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
             putExtra(PcConnectActivity.EXTRA_PCLINK_REPAIR, true)
+            putExtra(PcConnectActivity.EXTRA_PCLINK_PRIMARY_SCREEN, pcLinkPrimaryScreen)
             putExtra(PcConnectActivity.EXTRA_PCLINK_HOST, pcLinkHost)
             putExtra(PcConnectActivity.EXTRA_PCLINK_CONTROL_PORT, pcLinkControlPort)
             putExtra(PcConnectActivity.EXTRA_PCLINK_VIDEO_PORT, pcLinkVideoPort)

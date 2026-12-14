@@ -26,13 +26,14 @@ data class RecentEntry(
     val sourceType: SourceType? = null,
     // 0=Auto, 1=16:9, 2=4:3, 3=21:9, 4=32:9, 5=1:1, 6=2.39:1
     val resizeMode: Int = 0,
-    // Effective stereo mode last used for this clip (single source of truth for restore and the
-    // history badge): -1 = never played / unknown, 0 = 2D, 1 = OU→SBS, 2 = SBS. A saved 0..2 is
-    // honoured on reopen, overriding auto-detect (important for Full-SBS/OU clips that look 2D).
+    // Last effective mode for the history badge: -1 = unknown, 0 = 2D, 1 = OU→SBS, 2 = SBS.
     val stereoMode: Int = -1,
     // Per-clip audio gain boost in millibels (0 = off, max 2400 = +24 dB). Per-clip because a
     // gain that rescues a quiet upload clips/distorts a normally-mastered one.
     val volumeBoostMb: Int = 0,
+    // Older entries did not record provenance. Preserve their saved overrides on reopen.
+    val stereoAuto: Boolean = false,
+    val completed: Boolean = false,
 ) {
     fun uriObj(): Uri = Uri.parse(uri)
     

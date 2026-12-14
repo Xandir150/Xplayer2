@@ -13,7 +13,7 @@
     <!-- Player menu -->
     <string name="menu_audio">Audio track</string>
     <string name="menu_subtitle">Subtitles</string>
-    <string name="menu_stereo">Stereo: toggle</string>
+    <string name="menu_stereo">Stereo mode</string>
     <string name="menu_stereo_short">SBS</string>
     <string name="menu_back">Back</string>
     <string name="select_audio_track">Select audio track</string>
@@ -30,9 +30,12 @@
 
     <!-- Stereo modes -->
     <string name="stereo_mode_normal">Stereo mode: Normal</string>
+    <string name="sbs_toggle" translatable="false">SBS</string>
+    <string name="sbs_toggle_description">Show the interface in both eyes</string>
     <string name="stereo_mode_sbs">Stereo mode: SBS</string>
 
     <!-- Player controls overlay -->
+    <string name="player_more">More playback options</string>
     <string name="player_back">Back</string>
     <string name="player_ou_to_sbs">OU➤SBS</string>
     <string name="player_auto">Auto</string>
@@ -81,6 +84,8 @@
          nothing to find is a person who has not installed the server yet. -->
     <string name="pclink_get_desktop_app">Need the desktop app? Get it at xplayer2.app/#pclink</string>
     <!-- Lazy 3D -->
+    <string name="depth_model_confirm_data">Download the 2D→3D model (about 65 MB)? Data charges may apply.</string>
+    <string name="depth_model_download">Download</string>
     <string name="lazy3d_downloading">Downloading 2D→3D depth model (~65 MB)…</string>
     <string name="lazy3d_downloaded">2D→3D depth model ready</string>
     <string name="lazy3d_download_failed">Failed to download 2D→3D depth model</string>
@@ -189,6 +194,8 @@
     <string name="pclink_open_remote">Open the remote</string>
 
     <!-- PC Link needs somewhere to put the desktop, and there is only one such place. -->
+    <string name="pclink_primary_prompt">Are the glasses the only screen on this device? PC Link will show your desktop on this screen.</string>
+    <string name="pclink_use_primary">Use this screen</string>
     <string name="pclink_needs_glasses_title">Connect your glasses</string>
     <string name="pclink_needs_glasses_body">PC Link puts your computer\'s screen on XR glasses. Plug them into this phone (or connect an external display) and try again.</string>
 
@@ -302,6 +309,7 @@
     <string name="playing_on_external_display">Playing on external display</string>
 
     <!-- Files fragment -->
+    <string name="file_picker_unavailable">The system file picker is unavailable. Open a video from a file manager or go to Network.</string>
     <string name="file_picker_open">Open Video</string>
 
     <!-- Recent fragment -->

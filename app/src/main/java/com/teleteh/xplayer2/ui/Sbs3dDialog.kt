@@ -37,9 +37,9 @@ object Sbs3dDialog {
         return m.heightPixels > 0 && m.widthPixels.toFloat() / m.heightPixels >= 3.2f
     }
 
-    fun builder(context: Context) = Builder(context)
+    fun builder(context: Context, mirrored: Boolean = isUltraWide(context)) = Builder(context, mirrored)
 
-    class Builder(private val context: Context) {
+    class Builder(private val context: Context, private val mirrored: Boolean) {
         private var title: CharSequence? = null
         private var message: CharSequence? = null
         private var view: View? = null
@@ -47,6 +47,7 @@ object Sbs3dDialog {
         private var itemListener: DialogInterface.OnClickListener? = null
         private var positive: Pair<CharSequence, DialogInterface.OnClickListener?>? = null
         private var negative: Pair<CharSequence, DialogInterface.OnClickListener?>? = null
+        private var onCancel: DialogInterface.OnCancelListener? = null
         private var onDismiss: DialogInterface.OnDismissListener? = null
 
         fun setTitle(t: CharSequence?) = apply { title = t }
@@ -65,6 +66,7 @@ object Sbs3dDialog {
             apply { negative = text to l }
         fun setNegativeButton(resId: Int, l: DialogInterface.OnClickListener?) =
             setNegativeButton(context.getString(resId), l)
+        fun setOnCancelListener(l: DialogInterface.OnCancelListener?) = apply { onCancel = l }
         fun setOnDismissListener(l: DialogInterface.OnDismissListener?) = apply { onDismiss = l }
 
         private fun hasEditText(v: View): Boolean =
@@ -76,7 +78,7 @@ object Sbs3dDialog {
             return null
         }
 
-        fun show(): Dialog = if (isUltraWide(context)) showMirrored() else showSystem()
+        fun show(): Dialog = if (mirrored) showMirrored() else showSystem()
 
         private fun showSystem(): Dialog {
             val b = AlertDialog.Builder(context)
@@ -86,6 +88,7 @@ object Sbs3dDialog {
             items?.let { labels -> itemListener?.let { b.setItems(labels, it) } }
             positive?.let { b.setPositiveButton(it.first, it.second) }
             negative?.let { b.setNegativeButton(it.first, it.second) }
+            b.setOnCancelListener(onCancel)
             b.setOnDismissListener(onDismiss)
             return b.show()
         }
@@ -101,6 +104,9 @@ object Sbs3dDialog {
 
             val card = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
+                // Consume taps inside the card so only taps on the backdrop cancel the dialog.
+                isClickable = true
+                isFocusable = false
                 setPadding(dp(24), dp(20), dp(24), dp(12))
                 background = GradientDrawable().apply {
                     setColor(surface)
@@ -111,6 +117,8 @@ object Sbs3dDialog {
                 card.addView(TextView(context).apply {
                     text = it
                     textSize = 20f
+                    maxLines = 2
+                    ellipsize = android.text.TextUtils.TruncateAt.END
                     setTypeface(typeface, Typeface.BOLD)
                     setTextColor(onSurface)
                     setPadding(0, 0, 0, dp(12))
@@ -135,7 +143,8 @@ object Sbs3dDialog {
                     card.addView(v, LinearLayout.LayoutParams(-1, 0, 1f))
                     card.addView(keyboard, LinearLayout.LayoutParams(-1, -2))
                 } else {
-                    card.addView(v, LinearLayout.LayoutParams(-1, -2))
+                    // Let a long pairing sheet scroll without pushing the action buttons off-screen.
+                    card.addView(v, LinearLayout.LayoutParams(-1, -2, if (v is ScrollView) 1f else 0f))
                 }
             }
             items?.let { labels ->
@@ -177,7 +186,7 @@ object Sbs3dDialog {
                     }
                 }
                 TvFocus.makeFocusableItem(btn)
-                if (firstFocus == null && view == null) firstFocus = btn
+                if (firstFocus == null && keyboard == null) firstFocus = btn
                 buttons.addView(btn)
             }
             negative?.let { button(it, DialogInterface.BUTTON_NEGATIVE) }
@@ -186,7 +195,10 @@ object Sbs3dDialog {
 
             // One eye is half the screen: size the card against that, not the full width.
             val eyeWidth = dm.widthPixels / 2
-            val frame = FrameLayout(context)
+            val frame = FrameLayout(context).apply {
+                setOnClickListener { dialog.cancel() }
+                isFocusable = false
+            }
             frame.addView(
                 card,
                 FrameLayout.LayoutParams(
@@ -196,7 +208,8 @@ object Sbs3dDialog {
                 )
             )
             val mirror = SbsMirrorLayout(context)
-            mirror.addView(frame, ViewGroup.LayoutParams(-1, -1))
+            mirror.forceMirror = true
+            mirror.addView(frame)
             mirror.attachOverlay()
             dialog.setContentView(mirror, ViewGroup.LayoutParams(-1, -1))
             dialog.window?.apply {
@@ -204,6 +217,7 @@ object Sbs3dDialog {
                 setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
             }
             dialog.setCanceledOnTouchOutside(true)
+            dialog.setOnCancelListener(onCancel)
             dialog.setOnDismissListener(onDismiss)
             dialog.show()
             (firstFocus ?: view?.let { firstEditText(it) })?.requestFocus()

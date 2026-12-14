@@ -6,28 +6,43 @@ import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.View
-import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import androidx.viewpager2.widget.ViewPager2
 import com.google.android.material.snackbar.Snackbar
 import com.teleteh.xplayer2.R
 import com.teleteh.xplayer2.data.RecentEntry
 import com.teleteh.xplayer2.data.RecentStore
+import com.teleteh.xplayer2.data.displayName
+import com.teleteh.xplayer2.data.needsDisplayName
 import com.teleteh.xplayer2.player.PlayerActivity
+import com.teleteh.xplayer2.ui.MainPages
+import com.teleteh.xplayer2.ui.files.registerVideoPicker
 import com.teleteh.xplayer2.ui.util.DisplayUtils
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class RecentFragment : Fragment(R.layout.fragment_recent) {
     private lateinit var recycler: RecyclerView
-    private lateinit var empty: TextView
+    private lateinit var empty: View
+    private val openVideo = registerVideoPicker()
     private lateinit var adapter: RecentAdapter
+    private var titleJob: Job? = null
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         recycler = view.findViewById(R.id.rvRecent)
-        empty = view.findViewById(R.id.tvEmpty)
+        empty = view.findViewById(R.id.emptyRecent)
+        view.findViewById<View>(R.id.btnRecentOpen).setOnClickListener { openVideo(it) }
+        view.findViewById<View>(R.id.btnRecentNetwork).setOnClickListener {
+            requireActivity().findViewById<ViewPager2>(R.id.viewPager)?.setCurrentItem(MainPages.NETWORK, false)
+        }
         adapter = RecentAdapter(onClick = { entry ->
             val ctx = requireContext()
             val uri = entry.uriObj()
@@ -140,8 +155,27 @@ class RecentFragment : Fragment(R.layout.fragment_recent) {
     }
 
     private fun loadData() {
+        titleJob?.cancel()
         val items = RecentStore(requireContext()).getAll()
         adapter.submitList(items)
         empty.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
+        recycler.visibility = if (items.isEmpty()) View.GONE else View.VISIBLE
+        if (!isResumed) return
+        val resolver = requireContext().contentResolver
+        titleJob = viewLifecycleOwner.lifecycleScope.launch {
+            // Bind immediately above. A slow provider must not block scrolling or deletion.
+            val resolved = items.map { entry ->
+                val uri = entry.uriObj()
+                if (!needsDisplayName(entry.title, uri.lastPathSegment)) return@map entry
+                resolver.displayName(uri)?.let { entry.copy(title = it) } ?: entry
+            }
+            if (resolved != items) {
+                adapter.submitList(resolved)
+                val names = resolved.zip(items).filter { (new, old) -> new.title != old.title }
+                    .associate { (new, _) -> new.uri to new.title }
+                val appContext = requireContext().applicationContext
+                withContext(Dispatchers.IO) { RecentStore(appContext).saveTitles(names) }
+            }
+        }
     }
 }
