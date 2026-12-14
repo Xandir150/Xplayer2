@@ -337,18 +337,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     private var renderSourceIsSbs: Boolean = false
     private var renderDuplicateMono: Boolean = false
 
-    // 3-state stereo mode for the current clip. Auto-detection sets it from the source layout;
-    // the SBS button cycles it manually (needed for Full-SBS/Full-OU clips that are 1920x1080
-    // and thus indistinguishable from 2D by resolution). Manual choices persist per Recent item.
-    private enum class StereoMode { Off, Ou, Sbs;
-        fun toInt() = ordinal
-        companion object { fun fromInt(v: Int) = entries.getOrElse(v) { Off } }
-    }
-    private var stereoMode: StereoMode = StereoMode.Off
-    // Becomes true once the user has chosen an SBS state explicitly — either by tapping the
-    // SBS toolbar button, or because a saved Recent entry already had sbsEnabled set. While
-    // false, auto-detection is allowed to flip the SBS toggle on OU sources.
-    private var sbsExplicitlyConfigured: Boolean = false
+    // Null means auto for the user's choice, and pending for the current detection result.
+    private var manualStereoMode: StereoMode? = null
+    private var resolvedStereoMode: StereoMode? = null
+    private val stereoMode: StereoMode get() = resolvedStereoMode ?: StereoMode.Off
 
     // Active video output pipeline. GL is needed when we have to transform the picture
     // (OU→SBS, SBS source split, mono→SBS duplicate, external Presentation). For plain
@@ -638,7 +630,6 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         btnSbs.isChecked = getStereoSbs()
         applySbsButtonVisual(btnSbs)
         btnSbs.setOnClickListener {
-            sbsExplicitlyConfigured = true
             toggleStereoMode()
             applySbsButtonVisual(btnSbs)
         }
@@ -755,7 +746,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         selectedVariantIndex = 0
         currentResolvedTitle = null
         detectedSourceStereoMode = null
-        sbsExplicitlyConfigured = false
+        manualStereoMode = null
+        resolvedStereoMode = null
         currentPipeline = VideoPipeline.GL
         lastVideoWidth = 0
         lastVideoHeight = 0
@@ -1187,14 +1179,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 // Restore a manual per-clip stereo choice if one was saved; otherwise auto-detect
                 // from the source layout on the first frame (see applyRenderMode). Start neutral
                 // so we never flash a wrong OU/SBS cut before detection.
-                val savedStereo = recent?.stereoMode ?: -1
-                if (savedStereo in 0..2) {
-                    stereoMode = StereoMode.fromInt(savedStereo)
-                    sbsExplicitlyConfigured = true
-                } else {
-                    stereoMode = StereoMode.Off
-                    sbsExplicitlyConfigured = false
-                }
+                manualStereoMode = recent?.let { StereoMode.restoreManual(it.stereoMode, it.stereoAuto) }
+                resolvedStereoMode = manualStereoMode
                 // Restore this clip's audio boost. For a clip we haven't seen before, online streams
                 // (VK/OK/YouTube/Yandex/DLNA/direct) default to a gentle loudness boost — they're
                 // commonly quiet, wide-dynamic-range cinema mixes (~ -20 LUFS), worse on the quieter
@@ -2352,47 +2338,25 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             sbsShiftEnabled = sbsShiftEnabled,
             sourceType = RecentEntry.detectSourceType(keyUri),
             resizeMode = resizeMode,
-            // Persist the effective stereo mode (auto-detected or manual) as the single source of
-            // truth — restored on reopen and used for the history badge. 0 = 2D, 1 = OU→SBS, 2 = SBS.
-            stereoMode = stereoMode.toInt(),
+            // Automatic results are badges only. Re-evaluate them with the next display and track.
+            stereoMode = resolvedStereoMode?.code ?: -1,
+            stereoAuto = manualStereoMode == null,
             volumeBoostMb = volumeBoostMb
         )
         RecentStore(this).upsert(entry)
     }
 
-    /**
-     * Three layouts the source frame might be in.
-     */
-    private enum class SourceLayout { Mono, Sbs, Ou }
-
-    /**
-     * Single source of truth for "what is the layout of this video?". Metadata first
-     * (MKV StereoMode / MP4 st3d/sv3d in Format.stereoMode), aspect heuristic as fallback.
-     * Online streams almost never carry stereo metadata, so for them we rely entirely on the
-     * aspect fallback (which is safer than filename parsing — filenames are arbitrary).
-     *
-     * Aspect thresholds:
-     *   - aspect ≥ 2.6 → SBS source (2.67 = Full-SBS of two 4:3 halves, 3.55 = 32:9 Full-SBS of
-     *     two 16:9 halves). The old 1.95 threshold misclassified EVERY ordinary cinemascope 2D
-     *     film (2:1, 21:9 = 2.33, 2.35:1, 2.40:1 — i.e. most downloaded movies) as SBS: the
-     *     picture auto-split in half on open, and the mode cycle skipped its 2D→3D step (which
-     *     is gated on Mono), so those files could never reach Lazy 3D at all. Real mono cinema
-     *     tops out around 2.40 (rare 2.55/2.76 anamorphics are accepted collateral); real SBS by
-     *     aspect starts at 2.67.
-     *   - aspect ≤ 1.05 → OU source (1:1 stacked, 8:9 Half-OU).
-     *   - otherwise   → mono (ambiguous Full-* formats fall here and need a manual SBS toggle).
-     */
-    private fun detectSourceLayout(): SourceLayout {
-        when (detectedSourceStereoMode) {
-            C.STEREO_MODE_LEFT_RIGHT -> return SourceLayout.Sbs
-            C.STEREO_MODE_TOP_BOTTOM -> return SourceLayout.Ou
-            C.STEREO_MODE_MONO -> return SourceLayout.Mono
+    private fun resolveStereoMode(ultrawide: Boolean, manual: StereoMode? = manualStereoMode): StereoMode? {
+        val metadata = when (detectedSourceStereoMode) {
+            C.STEREO_MODE_LEFT_RIGHT -> StereoMode.Sbs
+            C.STEREO_MODE_TOP_BOTTOM -> StereoMode.Ou
+            C.STEREO_MODE_MONO -> StereoMode.Off
+            else -> null
         }
-        return when (SourceLayoutRule.guess(lastVideoWidth, lastVideoHeight, lastVideoRotation)) {
-            SourceLayoutRule.SBS -> SourceLayout.Sbs
-            SourceLayoutRule.OU -> SourceLayout.Ou
-            else -> SourceLayout.Mono
-        }
+        return StereoMode.resolve(
+            manual, metadata,
+            SourceLayoutRule.guess(lastVideoWidth, lastVideoHeight, lastVideoRotation), ultrawide
+        )
     }
 
     /** The glView that currently owns the decoded frames: the Presentation's when glasses are
@@ -2444,7 +2408,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
      *
      * Auto-detection picks the mode from the source layout. Half-SBS (wide) and Half/Full-OU
      * (tall) are detectable by aspect; Full-SBS in a 16:9 frame is NOT (it looks like 2D), so
-     * the user cycles the SBS button to it. A manual choice ([sbsExplicitlyConfigured]) sticks
+     * the user can select it explicitly. A manual choice ([manualStereoMode]) sticks
      * for the clip and is persisted.
      */
     private fun applyRenderMode() {
@@ -2454,37 +2418,21 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             applyPcLinkRenderConfig()
             return
         }
-        if (!sbsExplicitlyConfigured) {
-            // Auto: derive the stereo mode from the detected source layout.
-            val layout = detectSourceLayout()
-            stereoMode = when (layout) {
-                SourceLayout.Sbs -> StereoMode.Sbs
-                SourceLayout.Ou -> StereoMode.Ou
-                // On the ultrawide goggle panel (3D/SBS display mode) an undetectable clip with no
-                // saved format is most likely SBS content — default to SBS. On the phone / 2D
-                // panel, keep plain 2D.
-                SourceLayout.Mono -> if (activeDisplayIsUltrawide()) StereoMode.Sbs else StereoMode.Off
-            }
-            // Lock in the goggle-panel SBS default as an explicit choice: otherwise it's re-derived
-            // every applyRenderMode, and when the panel goes away (stop/disconnect) it flips back to
-            // 2D and onStop's saveProgress overwrites the SBS we saved — so history would reopen 2D.
-            if (layout == SourceLayout.Mono && stereoMode == StereoMode.Sbs) {
-                sbsExplicitlyConfigured = true
-            }
-        }
+        val ultrawide = activeDisplayIsUltrawide()
+        resolvedStereoMode = resolveStereoMode(ultrawide)
         when (stereoMode) {
             StereoMode.Sbs -> { renderSourceIsSbs = true; renderDuplicateMono = false }
             StereoMode.Ou -> { renderSourceIsSbs = false; renderDuplicateMono = false }
             StereoMode.Off -> {
                 renderSourceIsSbs = false
                 // On the wide glasses panel, centre 2D per eye by duplicating into both halves.
-                renderDuplicateMono = activeDisplayIsUltrawide()
+                renderDuplicateMono = ultrawide
             }
         }
         val aspect = if (lastVideoHeight > 0) lastVideoWidth.toFloat() / lastVideoHeight else 0f
         android.util.Log.i(
             "XPlayer2",
-            "applyRenderMode: ${lastVideoWidth}x${lastVideoHeight} aspect=${"%.2f".format(aspect)} stereoMode=$stereoMode sourceIsSbs=$renderSourceIsSbs dup=$renderDuplicateMono manual=$sbsExplicitlyConfigured"
+            "applyRenderMode: ${lastVideoWidth}x${lastVideoHeight} aspect=${"%.2f".format(aspect)} stereoMode=$stereoMode sourceIsSbs=$renderSourceIsSbs dup=$renderDuplicateMono manual=$manualStereoMode"
         )
         applyRenderConfig()
         btnSbsRef?.let { applySbsButtonVisual(it) }
@@ -2687,25 +2635,22 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // (the tester's "after SBS→2D I can't get back to SBS"). Source layout comes from the stream
         // metadata / aspect ratio — reliable, and independent of glasses detection.
         if (stereoMode == StereoMode.Off && !lazy3dEnabled && isLazy3dSupported() &&
-            detectSourceLayout() == SourceLayout.Mono) {
+            resolveStereoMode(ultrawide = false, manual = null) == StereoMode.Off) {
             offerDepthModelPicker()
             return
         }
-        when {
-            stereoMode == StereoMode.Off && lazy3dEnabled -> {
-                setLazy3dEnabled(false); stereoMode = StereoMode.Ou        // Lazy 3D → OU→SBS
-            }
-            stereoMode == StereoMode.Off -> stereoMode = StereoMode.Ou     // 2D → OU→SBS (no Lazy 3D)
-            stereoMode == StereoMode.Ou -> stereoMode = StereoMode.Sbs     // OU→SBS → SBS
-            else -> stereoMode = StereoMode.Off                            // SBS → 2D
+        if (lazy3dEnabled) setLazy3dEnabled(false)
+        manualStereoMode = when (stereoMode) {
+            StereoMode.Off -> StereoMode.Ou
+            StereoMode.Ou -> StereoMode.Sbs
+            StereoMode.Sbs -> StereoMode.Off
         }
         finishStereoModeChange()
     }
 
     private fun finishStereoModeChange() {
-        sbsExplicitlyConfigured = true
-        Toast.makeText(this, getStereoModeLabel(), Toast.LENGTH_SHORT).show()
         applyRenderMode()
+        Toast.makeText(this, getStereoModeLabel(), Toast.LENGTH_SHORT).show()
         if (lazy3dEnabled) reapplyLazy3dToActiveView()
         updateStereoControlButtons()
         btnSbsRef?.let { applySbsButtonVisual(it) }
@@ -2776,6 +2721,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     /** Shared by [promptDepthModelThenEnableLazy3d] and RemoteControlActivity's mirrored dialog. */
     fun applyChosenDepthModel(model: DepthModelManager.DepthModel) {
         DepthModelManager.setActiveModel(this, model)
+        manualStereoMode = StereoMode.Off
         setLazy3dEnabled(true)
         finishStereoModeChange()
     }

@@ -83,6 +83,7 @@ class RecentStore(private val context: Context) {
             sourceType = sourceType,
             resizeMode = optInt("resizeMode", 0),
             stereoMode = optInt("stereoMode", -1),
+            stereoAuto = optBoolean("stereoAuto", false),
             volumeBoostMb = optInt("volumeBoostMb", 0)
         )
     } catch (_: Throwable) {
@@ -100,6 +101,7 @@ class RecentStore(private val context: Context) {
         if (sourceType != null) put("sourceType", sourceType.name)
         if (resizeMode != 0) put("resizeMode", resizeMode)
         if (stereoMode >= 0) put("stereoMode", stereoMode)
+        if (stereoAuto) put("stereoAuto", true)
         if (volumeBoostMb > 0) put("volumeBoostMb", volumeBoostMb)
     }
 

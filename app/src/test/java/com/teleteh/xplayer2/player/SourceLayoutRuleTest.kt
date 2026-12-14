@@ -27,6 +27,38 @@ class SourceLayoutRuleTest {
         assertEquals(SourceLayoutRule.SBS, SourceLayoutRule.guess(3840, 1080))
         assertEquals(SourceLayoutRule.MONO, SourceLayoutRule.guess(1920, 1080))
         assertEquals(SourceLayoutRule.MONO, SourceLayoutRule.guess(1920, 804))  // scope
-        assertEquals(SourceLayoutRule.MONO, SourceLayoutRule.guess(0, 0))
+    }
+
+    @Test
+    fun `missing size is pending and cannot force SBS on a wide panel`() {
+        for (shape in listOf(SourceLayoutRule.guess(0, 0), SourceLayoutRule.guess(-1, 720))) {
+            assertEquals(SourceLayoutRule.UNKNOWN, shape)
+            assertEquals(null, StereoMode.resolve(null, null, shape, ultrawide = true))
+        }
+    }
+
+    @Test
+    fun `OU metadata wins in either order and a provisional SBS badge never locks it out`() {
+        val pending = SourceLayoutRule.UNKNOWN
+        val ordinary = SourceLayoutRule.guess(1920, 1080)
+        assertEquals(StereoMode.Ou, StereoMode.resolve(null, StereoMode.Ou, pending, true))
+        val provisional = StereoMode.resolve(null, null, ordinary, true)
+        assertEquals(StereoMode.Sbs, provisional)
+        val manual = StereoMode.restoreManual(provisional!!.code, auto = true)
+        assertEquals(null, manual)
+        assertEquals(StereoMode.Ou, StereoMode.resolve(manual, StereoMode.Ou, ordinary, true))
+        assertEquals(StereoMode.Ou, StereoMode.resolve(manual, null, SourceLayoutRule.OU, true))
+        assertEquals(StereoMode.Off, StereoMode.resolve(manual, StereoMode.Off, ordinary, true))
+    }
+
+    @Test
+    fun `manual and legacy overrides outlive late metadata and display changes`() {
+        assertEquals(null, StereoMode.restoreManual(-1, auto = false))
+        assertEquals(StereoMode.Off, StereoMode.restoreManual(0, auto = false))
+        assertEquals(StereoMode.Ou, StereoMode.restoreManual(1, auto = false))
+        val manual = StereoMode.restoreManual(2, auto = false)
+        for (wide in listOf(true, false)) {
+            assertEquals(StereoMode.Sbs, StereoMode.resolve(manual, StereoMode.Ou, SourceLayoutRule.OU, wide))
+        }
     }
 }
