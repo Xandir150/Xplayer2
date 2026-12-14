@@ -1,0 +1,6 @@
+• Android 17: the app asks for local network access, so DLNA, SMB, PC Link and home-network links work again.
+• New stereo menu: pick Auto, 2D, SBS, OU or 2D→3D directly, on the player and the remote.
+• SMB shares with a login. New main screen with Files and Network pages.
+• Glasses page for XREAL One series (experimental). RayNeo GT and XREAL xbx a01 are detected.
+• Better on TV boxes and foldables. Clear messages when playback fails, with Retry.
+• Many fixes for PC Link, DLNA and playback.

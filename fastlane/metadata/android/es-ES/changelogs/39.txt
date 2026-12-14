@@ -1,0 +1,5 @@
+• Android 17: la app pide acceso a la red local; DLNA, SMB, PC Link y los enlaces de la red doméstica vuelven a funcionar.
+• Nuevo menú estéreo: elige Auto, 2D, SBS, OU o 2D→3D directamente, en el reproductor y en el mando.
+• Carpetas SMB con inicio de sesión. Nueva pantalla principal con Archivos y Red.
+• Página Gafas para XREAL One (experimental). Se detectan RayNeo GT y XREAL xbx a01.
+• Mejor en TV boxes y plegables. Mensajes claros si falla la reproducción, con Reintentar.

@@ -12,8 +12,8 @@ android {
         applicationId = "com.teleteh.xplayer2"
         minSdk = 29
         targetSdk = 36
-        versionCode = 38
-        versionName = "1.1.2b4"
+        versionCode = 39
+        versionName = "1.1.3"
 
         ndk {
             // ARM-only by policy: every real target (phones, XReal/RayNeo glasses, the XREAL Beam
