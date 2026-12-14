@@ -68,7 +68,6 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.media3.decoder.ffmpeg.FfmpegLibrary
 import androidx.media3.extractor.metadata.id3.TextInformationFrame
-import androidx.media3.ui.PlayerView
 import androidx.media3.ui.PlayerView.ControllerVisibilityListener
 import androidx.media3.ui.TrackSelectionDialogBuilder
 import androidx.media3.ui.DefaultTrackNameProvider
@@ -246,7 +245,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         finish()
     }
 
-    private lateinit var playerView: PlayerView
+    private lateinit var playerView: VideoPlayerView
     private var glView: OuToSbsGlView? = null
     private var glSurface: Surface? = null
     private var presentationSurface: Surface? = null
@@ -2576,6 +2575,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
 
     private fun applyResizeMode() {
         btnResizeModeRef?.text = resizeModeLabel(resizeMode)
+        playerView.pictureMode = resizeMode
         activeGlView()?.updateResizeMode(resizeMode)
     }
 

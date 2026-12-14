@@ -919,16 +919,6 @@ class OuToSbsGlView @JvmOverloads constructor(
         // For SBS sources, per-eye image is half_width × full_height so its native aspect is source aspect / 2.
         private fun perEyeAspectFromSbs(sourceAspect: Float): Float = sourceAspect / 2f
 
-        private fun getTargetAspectRatio(mode: Int, fallbackAspect: Float): Float = when (mode) {
-            1 -> 16f / 9f
-            2 -> 4f / 3f
-            3 -> 21f / 9f
-            4 -> 32f / 9f
-            5 -> 1f / 1f
-            6 -> 2.39f
-            else -> fallbackAspect
-        }
-
         fun updateResizeMode(mode: Int) {
             resizeMode = mode
         }
