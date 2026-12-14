@@ -81,13 +81,13 @@ object YaDiskApi {
             setRequestProperty("User-Agent", "XPlayer2/1.0 (Android)")
         }
         val code = conn.responseCode
-        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+        val stream = if (code in 200..299) conn.inputStream else null
         val body = stream?.let { BufferedReader(InputStreamReader(it)).use { r -> r.readText() } }
         conn.disconnect()
         if (code in 200..299 && body != null) JSONObject(body)
-        else { Log.w(TAG, "GET ${redactUrl(urlStr)} -> HTTP $code: ${body?.take(200)}"); null }
+        else { Log.w(TAG, "GET ${redactUrl(urlStr)} -> HTTP $code"); null }
     } catch (e: Exception) {
-        Log.e(TAG, "GET ${redactUrl(urlStr)} failed", e); null
+        Log.e(TAG, "GET ${redactUrl(urlStr)} failed (${e.javaClass.simpleName})"); null
     }
 
     private val VIDEO_EXTS = setOf(
@@ -218,7 +218,7 @@ object YaDiskApi {
                 out.sortByDescending { it.height }   // highest first -> index 0 is the default (max)
                 out
             } catch (e: Exception) {
-                Log.w(TAG, "getVideoStreams failed", e); emptyList()
+                Log.w(TAG, "getVideoStreams failed (${e.javaClass.simpleName})"); emptyList()
             }
         }
 
@@ -240,7 +240,7 @@ object YaDiskApi {
         conn.disconnect()
         if (body != null) PageResult(body, cookies) else null
     } catch (e: Exception) {
-        Log.w(TAG, "GET page ${redactUrl(urlStr)} failed", e); null
+        Log.w(TAG, "GET page ${redactUrl(urlStr)} failed (${e.javaClass.simpleName})"); null
     }
 
     private fun httpPostJson(urlStr: String, body: String, referer: String, cookies: String): JSONObject? = try {
@@ -262,6 +262,6 @@ object YaDiskApi {
         conn.disconnect()
         if (txt != null) JSONObject(txt) else null
     } catch (e: Exception) {
-        Log.w(TAG, "POST ${redactUrl(urlStr)} failed", e); null
+        Log.w(TAG, "POST ${redactUrl(urlStr)} failed (${e.javaClass.simpleName})"); null
     }
 }

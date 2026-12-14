@@ -1,22 +1,19 @@
 package com.teleteh.xplayer2.util
 
-/**
- * A URL that is safe to write to logcat: scheme, host and path only.
- *
- * Share links and CDN URLs carry their secret in the query (`public_key`, signatures, tokens) or in
- * the user-info part, and logcat is readable by anything holding a bug report. The query and
- * fragment are replaced by a marker so a log line still shows that one was present.
- */
-fun redactUrl(url: String?): String {
-    if (url.isNullOrEmpty()) return ""
-    val schemeEnd = url.indexOf("://")
-    val authStart = if (schemeEnd >= 0) schemeEnd + 3 else 0
-    val cut = url.indexOfAny(charArrayOf('?', '#'), authStart)
-    var out = if (cut >= 0) url.substring(0, cut) else url
-    val at = out.indexOf('@', authStart)
-    val slash = out.indexOf('/', authStart)
-    if (at >= 0 && (slash < 0 || at < slash)) out = out.substring(0, authStart) + out.substring(at + 1)
-    return if (cut >= 0) "$out?…" else out
-}
+import java.net.URI
 
-fun redactUrl(uri: android.net.Uri?): String = redactUrl(uri?.toString())
+// A share key can be in the path and even a CDN subdomain can be private. Emit only
+// constants, including for malformed input. Never log the parser or HTTP exception message.
+private val services = listOf(
+    "ok.ru", "vk.com", "vkvideo.ru", "youtube.com", "youtube-nocookie.com", "youtu.be",
+    "cloud.mail.ru", "cloud-api.yandex.net", "disk.yandex.ru", "disk.yandex.com",
+    "disk.yandex.kz", "disk.yandex.by", "disk.360.yandex.ru", "disk.360.yandex.com", "yadi.sk"
+)
+
+private fun serviceName(host: String?): String =
+    services.firstOrNull { host == it || host?.endsWith(".$it") == true } ?: "unknown"
+
+fun redactUrl(url: String?): String =
+    serviceName(runCatching { url?.let { URI(it).host?.lowercase() } }.getOrNull())
+
+fun redactUrl(uri: android.net.Uri?): String = serviceName(uri?.host?.lowercase())

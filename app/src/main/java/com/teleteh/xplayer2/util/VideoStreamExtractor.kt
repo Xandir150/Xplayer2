@@ -75,7 +75,7 @@ object VideoStreamExtractor {
                 else -> null
             }
             if (result != null) {
-                Log.i(TAG, "Successfully extracted: ${result.url} (title=${result.title}, quality=${result.quality})")
+                Log.i(TAG, "Successfully extracted stream from ${redactUrl(uri)}")
             } else {
                 Log.w(TAG, "Failed to extract stream from ${redactUrl(uri)}")
             }
@@ -83,7 +83,7 @@ object VideoStreamExtractor {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to extract stream from ${redactUrl(uri)}", e)
+            Log.e(TAG, "Failed to extract stream from ${redactUrl(uri)} (${e.javaClass.simpleName})")
             null
         }
     }
@@ -112,7 +112,7 @@ object VideoStreamExtractor {
             html = fetchPage("https://ok.ru/video/$videoId")
         }
         if (html == null) {
-            Log.w(TAG, "Failed to fetch ok.ru page for video $videoId")
+            Log.w(TAG, "Failed to fetch ok.ru video page")
             return@withContext null
         }
         
@@ -138,7 +138,7 @@ object VideoStreamExtractor {
                     if (stream != null) return@withContext stream
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Failed to parse ok.ru data-options JSON", e)
+                Log.e(TAG, "Failed to parse ok.ru data-options JSON (${e.javaClass.simpleName})")
             }
         }
 
@@ -154,7 +154,7 @@ object VideoStreamExtractor {
                 val stream = extractBestVideoFromArray(videos, title)
                 if (stream != null) return@withContext stream
             } catch (e: Exception) {
-                Log.e(TAG, "Failed to parse st.vv.data JSON", e)
+                Log.e(TAG, "Failed to parse st.vv.data JSON (${e.javaClass.simpleName})")
             }
         }
 
@@ -174,7 +174,7 @@ object VideoStreamExtractor {
                 val stream = extractBestVideoFromArray(videos, title)
                 if (stream != null) return@withContext stream
             } catch (e: Exception) {
-                Log.e(TAG, "Failed to parse metadata JSON", e)
+                Log.e(TAG, "Failed to parse metadata JSON (${e.javaClass.simpleName})")
             }
         }
 
@@ -313,7 +313,7 @@ object VideoStreamExtractor {
         // Parse owner_id and video_id from format: -225720479_456239202
         val parts = videoId.split("_")
         if (parts.size != 2) {
-            Log.w(TAG, "Invalid VK video ID format: $videoId")
+            Log.w(TAG, "Invalid VK video ID format")
             return@withContext null
         }
         val ownerId = parts[0]
@@ -343,7 +343,7 @@ object VideoStreamExtractor {
                 if (hlsUrl.isNotBlank()) {
                     // Try to extract title from various fields
                     val title = extractTitleFromHtml(embedHtml)
-                    Log.i(TAG, "Extracted VK HLS from embed: $hlsUrl, title=$title")
+                    Log.i(TAG, "Extracted VK HLS from embed")
                     return@withContext ExtractedStream(hlsUrl, title, "hls")
                 }
             }
@@ -362,7 +362,7 @@ object VideoStreamExtractor {
                     .map { StreamVariant("${it.key}p", it.value) }
                 val best = variants.first()
                 val title = extractTitleFromHtml(embedHtml)
-                Log.i(TAG, "Extracted VK MP4 from embed: ${variants.size} qualities, best=${best.label}, title=$title")
+                Log.i(TAG, "Extracted VK MP4 from embed: ${variants.size} qualities, best=${best.label}")
                 return@withContext ExtractedStream(best.url, title, best.label, variants)
             }
         }
@@ -387,7 +387,7 @@ object VideoStreamExtractor {
             if (hlsMatcher.find()) {
                 val hlsUrl = decodeUrl(hlsMatcher.group(1) ?: "")
                 if (hlsUrl.isNotBlank() && hlsUrl.contains("m3u8")) {
-                    Log.i(TAG, "Found VK HLS in page: $hlsUrl")
+                    Log.i(TAG, "Found VK HLS in page")
                     return@withContext ExtractedStream(hlsUrl, null, "hls")
                 }
             }
@@ -475,7 +475,7 @@ object VideoStreamExtractor {
             val fixed = String(bytes, charset("windows-1251"))
             fixed
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to fix encoding", e)
+            Log.w(TAG, "Failed to fix encoding (${e.javaClass.simpleName})")
             text
         }
     }
@@ -539,7 +539,7 @@ object VideoStreamExtractor {
         }
         val inner = payload.optJSONArray(1)
         if (!codeOk || inner == null) {
-            Log.w(TAG, "VK al_video: error response (code=${payload.opt(0)})")
+            Log.w(TAG, "VK al_video: error response (code=${payload.optInt(0, -1)})")
             return null
         }
         val opts = inner.optJSONObject(inner.length() - 1)
@@ -548,7 +548,7 @@ object VideoStreamExtractor {
             return null
         }
         if (opts.optInt("player_unavailable", 0) == 1) {
-            Log.w(TAG, "VK al_video: player_unavailable for $videoFull")
+            Log.w(TAG, "VK al_video: player_unavailable")
             return null
         }
         val p = opts.optJSONObject("player")?.optJSONArray("params")?.optJSONObject(0)
@@ -580,7 +580,7 @@ object VideoStreamExtractor {
         }
         if (variants.isNotEmpty()) {
             val primary = variants.first()
-            Log.i(TAG, "VK MP4 extracted: ${variants.size} qualities, best=${primary.label} (title=$title)")
+            Log.i(TAG, "VK MP4 extracted: ${variants.size} qualities, best=${primary.label}")
             return ExtractedStream(primary.url, title, primary.label, variants)
         }
         // Adaptive HLS fallback (only if no progressive URL is present): one URL carries every
@@ -588,7 +588,7 @@ object VideoStreamExtractor {
         for (key in listOf("hls_ondemand", "hls")) {
             val u = p.optString(key).takeIf { it.startsWith("http") }
             if (u != null) {
-                Log.i(TAG, "VK HLS extracted (title=$title)")
+                Log.i(TAG, "VK HLS extracted")
                 val url = decodeUrl(u)
                 return ExtractedStream(url, title, "hls", listOf(StreamVariant("Auto", url)))
             }
@@ -625,7 +625,7 @@ object VideoStreamExtractor {
             val start = text.indexOf('{')
             JSONObject(if (start > 0) text.substring(start) else text)
         } catch (e: Exception) {
-            Log.e(TAG, "al_video.php POST failed", e)
+            Log.e(TAG, "al_video.php POST failed (${e.javaClass.simpleName})")
             null
         }
     }
@@ -823,7 +823,7 @@ object VideoStreamExtractor {
                 null
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to fetch ${redactUrl(urlStr)}", e)
+            Log.e(TAG, "Failed to fetch ${redactUrl(urlStr)} (${e.javaClass.simpleName})")
             null
         }
     }

@@ -4,17 +4,18 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class LogSafeTest {
-    @Test fun dropsQueryAndFragment() {
-        assertEquals("https://cdn.example/v/a.mp4?…", redactUrl("https://cdn.example/v/a.mp4?sig=SECRET&x=1"))
-        assertEquals("https://cdn.example/v?…", redactUrl("https://cdn.example/v#token=SECRET"))
+    @Test fun onlyServiceSurvivesCredentialsSubdomainPathQueryAndFragment() {
+        assertEquals("ok.ru", redactUrl("https://user:SECRET@SECRET.ok.ru/video/SECRET?sig=SECRET#SECRET"))
+        assertEquals("cloud.mail.ru", redactUrl("https://cloud.mail.ru/public/SECRET/file"))
+        assertEquals("disk.yandex.ru", redactUrl("https://disk.yandex.ru/d/SECRET"))
+        assertEquals("vk.com", redactUrl("https://M.VK.COM/videoSECRET"))
     }
 
-    @Test fun dropsUserInfo() {
-        assertEquals("smb://nas/share/f.mkv", redactUrl("smb://user:pw@nas/share/f.mkv"))
-    }
-
-    @Test fun leavesPlainUrlAndHandlesEmpty() {
-        assertEquals("https://ok.ru/video/1", redactUrl("https://ok.ru/video/1"))
-        assertEquals("", redactUrl(null as String?))
+    @Test fun noFallbackToRawInputOrUnknownHosts() {
+        assertEquals("unknown", redactUrl("smb://user:SECRET@nas/share/SECRET.mkv"))
+        assertEquals("unknown", redactUrl("https://SECRETok.ru/video/1"))
+        assertEquals("unknown", redactUrl("https://ok.ru.SECRET.example/"))
+        assertEquals("unknown", redactUrl("not a URL: SECRET"))
+        assertEquals("unknown", redactUrl(null as String?))
     }
 }

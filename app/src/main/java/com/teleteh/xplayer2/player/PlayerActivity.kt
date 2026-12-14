@@ -104,6 +104,7 @@ import com.teleteh.xplayer2.ui.pclink.PcLinkRemotePolicy
 import com.teleteh.xplayer2.ui.util.DisplayUtils
 import com.teleteh.xplayer2.BuildConfig
 import com.teleteh.xplayer2.util.VideoStreamExtractor
+import com.teleteh.xplayer2.util.redactUrl
 import com.teleteh.xplayer2.util.SharedMediaUrl
 import com.teleteh.xplayer2.util.WebSourceClassifier
 import androidx.lifecycle.Lifecycle
@@ -820,7 +821,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         }
         recentKeyUri = intent?.getStringExtra(EXTRA_RECENT_URI)
             ?.let { runCatching { Uri.parse(it) }.getOrNull() }
-        android.util.Log.i("XPlayer2", "Source URI: $uri, host=${uri.host}, isSupported=${VideoStreamExtractor.isSupported(uri, isYouTubeEnabled())}")
+        android.util.Log.i("XPlayer2", "Source: ${redactUrl(uri)}, isSupported=${VideoStreamExtractor.isSupported(uri, isYouTubeEnabled())}")
         val injectedLabels = intent?.getStringArrayExtra(EXTRA_STREAM_LABELS)
         val injectedUrls = intent?.getStringArrayExtra(EXTRA_STREAM_URLS)
         if (injectedUrls != null && injectedLabels != null &&
@@ -838,7 +839,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             RemoteControlActivity.currentInstance?.syncControls()
         } else if (VideoStreamExtractor.isSupported(uri, isYouTubeEnabled())) {
             titleCenterView?.text = getString(R.string.loading_stream)
-            android.util.Log.i("XPlayer2", "Starting stream extraction for: $uri")
+            android.util.Log.i("XPlayer2", "Starting stream extraction for: ${redactUrl(uri)}")
             isExtractingStream = true
             val generation = sourceGeneration
             extractionJob = lifecycleScope.launch {
@@ -847,7 +848,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                     if (generation != sourceGeneration || isDestroyed) return@launch
                     isExtractingStream = false
                     if (extracted != null) {
-                        android.util.Log.i("XPlayer2", "Stream extracted successfully: ${extracted.url}")
+                        android.util.Log.i("XPlayer2", "Stream extracted successfully")
                         resolvedStreamUri = Uri.parse(extracted.url)
                         resolvedAudioUri = extracted.audioUrl?.let { Uri.parse(it) }
                         extractedHeaders = extracted.headers
@@ -865,7 +866,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                         // so the quality button appears once variants are known.
                         RemoteControlActivity.currentInstance?.syncControls()
                     } else {
-                        android.util.Log.w("XPlayer2", "Stream extraction failed for: $uri")
+                        android.util.Log.w("XPlayer2", "Stream extraction failed for: ${redactUrl(uri)}")
                         Toast.makeText(this@PlayerActivity, R.string.stream_extraction_failed, Toast.LENGTH_LONG).show()
                         titleCenterView?.text = getString(R.string.stream_extraction_failed)
                     }
@@ -874,7 +875,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 } catch (e: Exception) {
                     if (generation != sourceGeneration || isDestroyed) return@launch
                     isExtractingStream = false
-                    android.util.Log.e("XPlayer2", "Exception during stream extraction", e)
+                    android.util.Log.e("XPlayer2", "Stream extraction failed for ${redactUrl(uri)} (${e.javaClass.simpleName})")
                     Toast.makeText(this@PlayerActivity, R.string.stream_extraction_failed, Toast.LENGTH_LONG).show()
                     titleCenterView?.text = getString(R.string.stream_extraction_failed)
                 }
@@ -991,7 +992,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
 
     private fun initializePlayer() {
         val uri = resolvedStreamUri ?: sourceUri ?: return
-        android.util.Log.i("XPlayer2", "initializePlayer called with uri=$uri, player=${player != null}")
+        android.util.Log.i("XPlayer2", "initializePlayer called with service=${redactUrl(uri)}, player=${player != null}")
         if (player != null) {
             android.util.Log.w("XPlayer2", "Player already initialized, skipping")
             return
