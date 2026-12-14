@@ -8,6 +8,9 @@ internal object FoldGeometry {
     }
     data class Panes(val first: Box, val second: Box)
 
+    fun transportGap(span: Int, buttons: Int, maxGap: Int): Int =
+        ((span - buttons) / 2).coerceIn(0, maxGap)
+
     fun split(content: Box, fold: Box, horizontal: Boolean): Panes? {
         if (content.width <= 0 || content.height <= 0) return null
         return if (horizontal) {
