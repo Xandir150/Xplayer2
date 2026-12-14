@@ -2684,8 +2684,21 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         val models = DepthModelManager.DepthModel.entries.filter { it.selectable }
         fun select(model: DepthModelManager.DepthModel) {
             if (generation != sourceGeneration || isFinishing || isDestroyed) return
-            DepthModelManager.setActiveModel(this, model)
-            applyStereoChoice(StereoChoice.Convert)
+            fun start(allowMetered: Boolean) {
+                if (generation != sourceGeneration || isFinishing || isDestroyed) return
+                DepthModelManager.setActiveModel(this, model)
+                applyStereoChoice(StereoChoice.Convert, allowMetered)
+            }
+            val manager = DepthModelManager(applicationContext, model)
+            if (manager.isAvailable() || manager.canDownloadAutomatically()) {
+                start(allowMetered = false)
+            } else {
+                Sbs3dDialog.builder(host)
+                    .setMessage(R.string.depth_model_confirm_data)
+                    .setNegativeButton(R.string.common_cancel, null)
+                    .setPositiveButton(R.string.depth_model_download) { _, _ -> start(allowMetered = true) }
+                    .show()
+            }
         }
         if (models.size == 1) {
             select(models.single())
@@ -2699,9 +2712,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             .show()
     }
 
-    private fun applyStereoChoice(choice: StereoChoice) {
+    private fun applyStereoChoice(choice: StereoChoice, allowMetered: Boolean = false) {
         manualStereoMode = choice.manual
-        setLazy3dEnabled(choice.depth)
+        setLazy3dEnabled(choice.depth, allowMetered)
         applyRenderMode()
         Toast.makeText(this, getStereoModeLabel(), Toast.LENGTH_SHORT).show()
         saveProgress()
@@ -2911,7 +2924,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
      * on first use (~65 MB; only the first run on this device pays this cost), then starts
      * depth-based stereo synthesis. Stopping releases it so the feature costs nothing when off.
      */
-    private fun setLazy3dEnabled(enabled: Boolean) {
+    private fun setLazy3dEnabled(enabled: Boolean, allowMetered: Boolean = false) {
         if (enabled == lazy3dEnabled) return
         if (enabled) {
             val session = DepthSession(sourceGeneration)
@@ -2931,7 +2944,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 // Store the job before launch: a concurrent prefetch may have just filled the cache.
                 session.download = lifecycleScope.launch(start = CoroutineStart.LAZY) {
                     var lastShown = -1
-                    val ok = mgr.ensureAvailable { bytes, total ->
+                    val ok = mgr.ensureAvailable(allowMetered = allowMetered) { bytes, total ->
                         if (total > 0) {
                             val pct = (bytes * 100 / total).toInt().coerceIn(0, 99)
                             if (pct != lastShown && pct % 5 == 0) {
@@ -2970,7 +2983,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             // (a) once per process — no point re-HEADing GitHub on every toggle — and (b) only
             // when a cached copy actually exists: with no copy, ensureAvailable above is already
             // downloading, and this used to kick off a SECOND download of the same file.
-            if (mgr.isCached() && DepthModelManager.claimUpdateCheck()) {
+            if (mgr.isCached() && mgr.canDownloadAutomatically() && DepthModelManager.claimUpdateCheck()) {
                 session.update = lifecycleScope.launch(Dispatchers.IO) {
                     try {
                         if (mgr.isUpdateAvailable()) {

@@ -78,6 +78,8 @@
     <string name="glasses_fallback_name">眼镜</string>
 
     <!-- Lazy 3D -->
+    <string name="depth_model_confirm_data">下载 2D→3D 模型（约 65 MB）？可能会产生流量费用。</string>
+    <string name="depth_model_download">下载</string>
     <string name="lazy3d_downloading">正在下载2D→3D深度模型（约65 MB）…</string>
     <string name="lazy3d_downloaded">2D→3D深度模型已就绪</string>
     <string name="lazy3d_download_failed">下载2D→3D深度模型失败</string>

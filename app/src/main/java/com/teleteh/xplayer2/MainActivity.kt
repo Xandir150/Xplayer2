@@ -283,27 +283,11 @@ class MainActivity : AppCompatActivity() {
         binding.viewPager.setCurrentItem(tab, false)
     }
 
-    /**
-     * Quietly pre-download the Lazy-3D depth model in the background so the feature is ready
-     * to use instantly later. Strictly opt-in to Wi-Fi/unmetered to avoid spending the
-     * user's cellular data on a ~65 MB file they may never need. No UI, no progress — if it
-     * fails or the network is metered we simply try again next launch, and the on-demand
-     * download in PlayerActivity remains the fallback.
-     */
+    /** Keep the first 2D session free of automatic downloads on a metered or unknown network. */
     private fun prefetchDepthModelIfNeeded() {
-        val mgr = DepthModelManager(applicationContext)
-        if (mgr.isAvailable()) return
-        // Download the depth model in the background on launch (any network) so 2D→3D is ready when
-        // the user wants it — the button is always shown, so the model should be on its way already.
-        // ensureAvailable() fails gracefully if there's no connection.
         lifecycleScope.launch(Dispatchers.IO) {
-            try {
-                if (!mgr.isAvailable()) {
-                    android.util.Log.i("MainActivity", "Prefetching Lazy 3D depth model in background…")
-                    val ok = mgr.ensureAvailable(null)
-                    android.util.Log.i("MainActivity", "Lazy 3D depth model prefetch ${if (ok) "done" else "failed"}")
-                }
-            } catch (_: Throwable) { }
+            val mgr = DepthModelManager(applicationContext)
+            if (!mgr.isAvailable() && mgr.canDownloadAutomatically()) mgr.ensureAvailable()
         }
     }
 
@@ -603,7 +587,8 @@ class MainActivity : AppCompatActivity() {
         val pres = menuPresentation ?: return
         val tab = binding.viewPager.currentItem
         val title = tabTitle(tab)
-        if (tab == 0) {
+        val emptyRecent = currentFragmentView()?.findViewById<View>(R.id.emptyRecent)?.isShown == true
+        if (tab == MainPages.RECENT && !emptyRecent) {
             // Recent: rich data rows (icon + title + position + stereo chip), cached per tab.
             if (tab != glassesTab) {
                 glassesTab = tab
@@ -638,7 +623,8 @@ class MainActivity : AppCompatActivity() {
             // Files, Network, PC-Mirror and Glasses: reflect the tab's focusable items (Open File / URL / Hughey +
             // DLNA/SMB list; connect / details / sound / disconnect) by walking the live view tree,
             // so it covers buttons + dynamically-discovered rows without knowing either layout.
-            glassesTab = tab
+            // When undo restores a row, rebuild the movie list instead of reusing the buttons.
+            glassesTab = if (emptyRecent) -1 else tab
             val items = currentFragmentView()?.let { collectFocusableItems(it) } ?: emptyList()
             glassesRows = items.map { MenuMirrorPresentation.Row(labelOf(it)) }
             var idx = items.indexOfFirst { it.isFocused }
@@ -679,6 +665,11 @@ class MainActivity : AppCompatActivity() {
     private fun ensureGlassesRowFocused() {
         if (menuPresentation == null) return
         val rv = currentFragmentView()?.let {
+            val open = it.findViewById<View>(R.id.btnRecentOpen)
+            if (open?.isShown == true) {
+                open.requestFocus()
+                return
+            }
             it.findViewById<RecyclerView?>(R.id.rvRecent) ?: it.findViewById<RecyclerView?>(R.id.rvNetwork)
         } ?: return
         rv.post {

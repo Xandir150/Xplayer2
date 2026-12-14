@@ -1,6 +1,9 @@
 package com.teleteh.xplayer2.data.depth
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.util.Log
 import com.teleteh.xplayer2.R
 import kotlinx.coroutines.CancellationException
@@ -105,6 +108,32 @@ class DepthModelManager(
         fun onProgress(bytesRead: Long, total: Long)
     }
 
+    private fun automaticNetwork(): Network? {
+        return try {
+            val cm = appContext.getSystemService(ConnectivityManager::class.java) ?: return null
+            val network = cm.activeNetwork ?: return null
+            val caps = cm.getNetworkCapabilities(network) ?: return null
+            network.takeIf {
+                allowAutomaticDownload(
+                    validated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+                    unmetered = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                )
+            }
+        } catch (_: SecurityException) {
+            null
+        }
+    }
+
+    fun canDownloadAutomatically() = automaticNetwork() != null
+
+    // Recheck after waiting for the shared download lock. Pin automatic transfers to that
+    // network so losing Wi-Fi can't silently move a new request onto cellular.
+    private fun connection(allowMetered: Boolean): HttpURLConnection? {
+        val url = URL(model.url)
+        if (allowMetered) return url.openConnection() as HttpURLConnection
+        return automaticNetwork()?.openConnection(url) as? HttpURLConnection
+    }
+
     val cachedFile: File get() = File(appContext.filesDir, model.filename)
 
     /** Host the active model downloads from — for surfacing a network error to the user. */
@@ -143,12 +172,12 @@ class DepthModelManager(
      * [DepthModel.url] into the cache file. Network blocking work happens on Dispatchers.IO.
      * Returns true on success / already-present, false if download failed.
      */
-    suspend fun ensureAvailable(progress: ProgressListener? = null): Boolean {
+    suspend fun ensureAvailable(allowMetered: Boolean = false, progress: ProgressListener? = null): Boolean {
         if (isAvailable()) return true
         // Single-flight per file: the on-demand enable, the MainActivity prefetch and the update
         // check used to download CONCURRENTLY into the same .part file, each opening it with O_TRUNC.
         return downloadMutex.withLock {
-            if (isAvailable()) true else downloadInternal(progress)
+            if (isAvailable()) true else downloadInternal(progress, allowMetered)
         }
     }
 
@@ -160,7 +189,7 @@ class DepthModelManager(
         if (isBundled()) return@withContext false // we trust the bundled copy
         if (!isCached()) return@withContext true
         try {
-            val conn = URL(model.url).openConnection() as HttpURLConnection
+            val conn = connection(allowMetered = false) ?: return@withContext false
             conn.requestMethod = "HEAD"
             conn.connectTimeout = 5_000
             conn.readTimeout = 5_000
@@ -179,14 +208,14 @@ class DepthModelManager(
 
     /** Re-download even if we already have a copy. Returns true on success. */
     suspend fun forceUpdate(progress: ProgressListener? = null): Boolean =
-        downloadMutex.withLock { downloadInternal(progress) }
+        downloadMutex.withLock { downloadInternal(progress, allowMetered = false) }
 
-    private suspend fun downloadInternal(progress: ProgressListener?): Boolean = withContext(Dispatchers.IO) {
+    private suspend fun downloadInternal(progress: ProgressListener?, allowMetered: Boolean): Boolean = withContext(Dispatchers.IO) {
         val target = cachedFile
         val tmp = File(target.parentFile, target.name + ".part")
         var success = false
         try {
-            val conn = URL(model.url).openConnection() as HttpURLConnection
+            val conn = connection(allowMetered) ?: return@withContext false
             conn.requestMethod = "GET"
             conn.connectTimeout = 10_000
             conn.readTimeout = 30_000
@@ -261,6 +290,9 @@ class DepthModelManager(
     }
 
     companion object {
+        internal fun allowAutomaticDownload(validated: Boolean, unmetered: Boolean) =
+            validated && unmetered
+
         private const val TAG = "DepthModelManager"
         // softplus((0−0.343)·12) and softplus((1−0.343)·12) — the normalisation ends of the
         // iw3 mul_1 mapper above, precomputed.

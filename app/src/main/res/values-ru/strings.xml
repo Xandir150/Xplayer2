@@ -76,6 +76,8 @@
     <string name="glasses_fallback_name">Очки</string>
 
     <!-- Lazy 3D -->
+    <string name="depth_model_confirm_data">Скачать модель 2D→3D (около 65 МБ)? Оператор может взимать плату за трафик.</string>
+    <string name="depth_model_download">Скачать</string>
     <string name="lazy3d_downloading">Загрузка модели 2D→3D (~65 МБ)…</string>
     <string name="lazy3d_downloaded">Модель 2D→3D готова</string>
     <string name="lazy3d_download_failed">Не удалось загрузить модель 2D→3D</string>

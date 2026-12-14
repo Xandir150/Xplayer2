@@ -12,11 +12,49 @@
         android:focusable="true"
         android:focusableInTouchMode="true" />
 
-    <TextView
-        android:id="@+id/tvEmpty"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="@string/recent_empty"
-        android:layout_gravity="center" />
+    <ScrollView
+        android:id="@+id/emptyRecent"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:fillViewport="true"
+        android:focusable="false"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp"
+                android:gravity="center"
+                android:text="@string/recent_empty" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnRecentOpen"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:focusable="true"
+                android:nextFocusDown="@id/btnRecentNetwork"
+                android:text="@string/file_picker_open"
+                android:textAllCaps="false" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnRecentNetwork"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:focusable="true"
+                android:nextFocusUp="@id/btnRecentOpen"
+                android:text="@string/tab_network"
+                android:textAllCaps="false" />
+        </LinearLayout>
+    </ScrollView>
 
 </FrameLayout>
