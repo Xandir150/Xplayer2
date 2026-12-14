@@ -72,11 +72,16 @@ class RecentStore(private val context: Context) {
             try { SourceType.valueOf(it) } catch (_: Throwable) { null }
         } ?: RecentEntry.detectSourceType(Uri.parse(uriStr))
         
+        val duration = optLong("durationMs", 0L)
+        val progress = PlaybackProgress.from(
+            optLong("lastPositionMs", 0L), duration, optBoolean("completed", false)
+        )
         RecentEntry(
             uri = uriStr,
             title = optString("title", ""),
-            lastPositionMs = optLong("lastPositionMs", 0L),
-            durationMs = optLong("durationMs", 0L),
+            lastPositionMs = progress.resumeMs,
+            completed = progress.completed,
+            durationMs = duration,
             lastPlayedAt = optLong("lastPlayedAt", 0L),
             framePacking = if (has("framePacking") && !isNull("framePacking")) optInt("framePacking") else null,
             sbsShiftEnabled = if (has("sbsShiftEnabled") && !isNull("sbsShiftEnabled")) optBoolean("sbsShiftEnabled") else null,
@@ -94,6 +99,7 @@ class RecentStore(private val context: Context) {
         put("uri", uri)
         put("title", title)
         put("lastPositionMs", lastPositionMs)
+        put("completed", completed)
         put("durationMs", durationMs)
         put("lastPlayedAt", lastPlayedAt)
         if (framePacking != null) put("framePacking", framePacking)

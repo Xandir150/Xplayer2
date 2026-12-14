@@ -77,6 +77,7 @@ import android.util.TypedValue
 import com.google.android.material.button.MaterialButton
 import com.teleteh.xplayer2.MainActivity
 import com.teleteh.xplayer2.R
+import com.teleteh.xplayer2.data.PlaybackProgress
 import com.teleteh.xplayer2.data.RecentEntry
 import com.teleteh.xplayer2.data.RecentStore
 import androidx.appcompat.app.AlertDialog
@@ -1204,6 +1205,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 updatePlaybackService()
                 // Listen for metadata/title updates to reflect in UI and Recent
                 exo.addListener(object : Player.Listener {
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        if (player === exo && playbackState == Player.STATE_ENDED) saveProgress()
+                    }
                     override fun onAudioSessionIdChanged(audioSessionId: Int) {
                         rebindLoudnessEnhancer(audioSessionId)
                     }
@@ -1396,7 +1400,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         if (!(presentation != null || isOnExternalDisplay())) {
             player?.let {
                 resumePlayWhenReady = it.playWhenReady
-                resumePositionMs = it.currentPosition
+                resumePositionMs = it.progressForResume().resumeMs
                 restoredTrackParameters = it.trackSelectionParameters.toBundle()
             }
             pausedForLifecycle = true
@@ -1535,7 +1539,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean("playback.playWhenReady",
             if (pausedForLifecycle) resumePlayWhenReady else player?.playWhenReady ?: resumePlayWhenReady)
-        outState.putLong("playback.position", player?.currentPosition ?: resumePositionMs ?: 0L)
+        outState.putLong("playback.position", player?.progressForResume()?.resumeMs ?: resumePositionMs ?: 0L)
         outState.putBundle("playback.tracks", player?.trackSelectionParameters?.toBundle() ?: restoredTrackParameters)
         super.onSaveInstanceState(outState)
     }
@@ -2313,13 +2317,17 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         finishAndClose()
     }
 
+    private fun Player.progressForResume() = PlaybackProgress.from(
+        currentPosition, duration, playbackState == Player.STATE_ENDED
+    )
+
     private fun saveProgress() {
         val uri = sourceUri ?: return
         // Recents are keyed by the durable identity when one was provided (e.g. Yandex Disk's
         // yadi.sk/i/… link), since the actual play URI (a signed href) is ephemeral.
         val keyUri = recentKeyUri ?: uri
         val exo = player ?: return
-        val position = exo.currentPosition.coerceAtLeast(0L)
+        val progress = exo.progressForResume()
         val duration = exo.duration.takeIf { it > 0 } ?: 0L
         // Prefer Media3 metadata title if available; fallback to display name/lastPath
         val title = bestTitleForCurrent()
@@ -2332,7 +2340,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         val entry = RecentEntry(
             uri = keyUri.toString(),
             title = title,
-            lastPositionMs = position,
+            lastPositionMs = progress.resumeMs,
+            completed = progress.completed,
             durationMs = duration,
             lastPlayedAt = System.currentTimeMillis(),
             framePacking = framePacking,

@@ -68,8 +68,12 @@ class RecentAdapter(
         val item = getItem(position)
         holder.title.text = resolveNiceTitle(holder.itemView.context, item)
         holder.subtitle.text = buildString {
-            append(holder.subtitle.context.getString(R.string.recent_position_prefix))
-            append(formatMs(item.lastPositionMs))
+            if (item.completed) {
+                append(holder.subtitle.context.getString(R.string.recent_completed))
+            } else {
+                append(holder.subtitle.context.getString(R.string.recent_position_prefix))
+                append(formatMs(item.lastPositionMs))
+            }
             if (item.durationMs > 0) {
                 append(" / ")
                 append(formatMs(item.durationMs))

@@ -616,7 +616,9 @@ class MainActivity : AppCompatActivity() {
                         e.stereoMode == 1 || e.framePacking == 4 -> getString(R.string.remote_ou_to_sbs)
                         else -> null
                     }
-                    val sub = getString(R.string.recent_position_prefix) + fmtMs(e.lastPositionMs) +
+                    val status = if (e.completed) getString(R.string.recent_completed)
+                        else getString(R.string.recent_position_prefix) + fmtMs(e.lastPositionMs)
+                    val sub = status +
                         if (e.durationMs > 0) " / " + fmtMs(e.durationMs) else ""
                     MenuMirrorPresentation.Row(e.title, sub, icon, chip)
                 }

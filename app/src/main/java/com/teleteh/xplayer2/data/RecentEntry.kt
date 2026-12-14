@@ -33,6 +33,7 @@ data class RecentEntry(
     val volumeBoostMb: Int = 0,
     // Older entries did not record provenance. Preserve their saved overrides on reopen.
     val stereoAuto: Boolean = false,
+    val completed: Boolean = false,
 ) {
     fun uriObj(): Uri = Uri.parse(uri)
     
