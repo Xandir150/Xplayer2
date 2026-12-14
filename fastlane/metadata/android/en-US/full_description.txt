@@ -1,0 +1,43 @@
+XPlayer2 turns XR glasses into a personal 3D cinema. Plug in your glasses, pick a video on your phone, and watch it on a big virtual screen while the phone becomes your remote control.
+
+WORKS WITH YOUR GLASSES
+• XREAL: switch the glasses between 2D and 3D mode right from the app.
+• RayNeo, VITURE and other USB-C DisplayPort glasses: play 3D in Side-by-Side mode.
+• Android TV boxes and Pocket TV style devices: the same player, with remote-friendly controls.
+
+3D THE WAY IT SHOULD LOOK
+• Side-by-Side (SBS) and Over-Under (OU) video, detected automatically.
+• Over-Under is converted to Side-by-Side on the fly, with a Shift control to fine-tune alignment.
+• Precise per-eye alignment with no geometry distortion.
+• Swap Eyes for files that were mastered the other way round.
+• 10-bit rendering with dithering removes colour banding.
+
+LAZY 3D: 2D TO 3D
+No 3D source? Turn on Lazy 3D. On-device AI estimates depth for each frame and builds a stereo picture in real time. Nothing is uploaded; the depth model runs on your phone.
+
+YOUR PHONE IS THE REMOTE
+• Play, pause, seek and switch modes from the phone while the picture stays on the glasses.
+• Tap to play or pause. Swipe or double-tap to jump 10 seconds.
+• The glasses show a clean per-eye menu that follows the phone. On supported XREAL glasses you can also steer menus with head gestures.
+
+PLAY WHAT YOU HAVE
+• Files from your phone or storage.
+• DLNA/UPnP media servers and SMB network shares, including shares with a login.
+• Direct video links, and videos shared from other apps such as VK and OK.
+• Subtitles and audio track selection.
+• Wide audio support, including AC-3, E-AC-3, DTS and TrueHD.
+
+PC LINK
+Stream your computer screen to your glasses with PC Link. Install the desktop companion and add your computer in the PC-Mirror tab.
+
+RESUME ANYWHERE
+The Recent list remembers each video, its 3D format and where you stopped.
+
+LANGUAGES
+English, Russian, Spanish and Chinese.
+
+TIPS
+• For a correct 3D picture, put the glasses in 3D (SBS) mode. XREAL glasses can be switched from the app.
+• Some glasses have no USB control channel. Switch their 3D mode with the buttons on the glasses or the device.
+
+XPlayer2 is designed for playback of your own local files and direct network streams. It is an independent app and is not affiliated with XREAL, RayNeo or VITURE.
