@@ -304,6 +304,7 @@
     <string name="playing_on_external_display">Playing on external display</string>
 
     <!-- Files fragment -->
+    <string name="file_picker_unavailable">The system file picker is unavailable. Open a video from a file manager or go to Network.</string>
     <string name="file_picker_open">Open Video</string>
 
     <!-- Recent fragment -->

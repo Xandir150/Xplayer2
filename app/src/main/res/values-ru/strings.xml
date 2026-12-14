@@ -283,6 +283,7 @@
     <string name="playing_on_external_display">Воспроизведение на внешнем дисплее</string>
 
     <!-- Files fragment -->
+    <string name="file_picker_unavailable">Системный выбор файлов недоступен. Откройте видео из файлового менеджера или перейдите на вкладку «Сеть».</string>
     <string name="file_picker_open">Открыть видео</string>
 
     <!-- Recent fragment -->

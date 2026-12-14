@@ -257,6 +257,7 @@
     <string name="playing_on_external_display">Reproduciendo en pantalla externa</string>
 
     <!-- Files fragment -->
+    <string name="file_picker_unavailable">El selector de archivos del sistema no está disponible. Abre un vídeo desde un gestor de archivos o ve a Red.</string>
     <string name="file_picker_open">Abrir video</string>
 
     <!-- Recent fragment -->

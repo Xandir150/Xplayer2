@@ -256,6 +256,7 @@
     <string name="playing_on_external_display">正在外部显示器上播放</string>
 
     <!-- Files fragment -->
+    <string name="file_picker_unavailable">系统文件选择器不可用。请从文件管理器打开视频，或前往“网络”选项卡。</string>
     <string name="file_picker_open">打开视频</string>
 
     <!-- Recent fragment -->
