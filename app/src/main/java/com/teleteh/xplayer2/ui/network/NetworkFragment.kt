@@ -448,7 +448,9 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
                 } ?: return@navigate
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
+                // Throwable, not Exception: the SMB library can fail with an Error (a missing class
+                // on some ROMs), and that should be a message, not a crash.
                 ensureActive()
                 val message = getString(R.string.smb_open_failed, e.message ?: e.javaClass.simpleName)
                 Toast.makeText(requireContext(), message, Toast.LENGTH_LONG).show()

@@ -1509,8 +1509,12 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // If external Presentation is active or activity is on external display, keep the player alive to continue playback on the secondary display
         if (!(presentation != null || isOnExternalDisplay())) {
             player?.let {
-                resumePlayWhenReady = it.playWhenReady
-                resumePositionMs = it.progressForResume().resumeMs
+                // A finished film rewinds to the start for the next viewing, but must not start
+                // playing on its own when the phone is unlocked: ExoPlayer keeps playWhenReady
+                // true after STATE_ENDED.
+                val progress = it.progressForResume()
+                resumePlayWhenReady = it.playWhenReady && !progress.completed
+                resumePositionMs = progress.resumeMs
                 restoredTrackParameters = it.trackSelectionParameters.toBundle()
             }
             pausedForLifecycle = true
@@ -1648,8 +1652,11 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        // Same rule as onStop: a restore after the film ended waits at the start, paused.
+        val live = player
         outState.putBoolean("playback.playWhenReady",
-            if (pausedForLifecycle) resumePlayWhenReady else player?.playWhenReady ?: resumePlayWhenReady)
+            if (pausedForLifecycle || live == null) resumePlayWhenReady
+            else live.playWhenReady && !live.progressForResume().completed)
         outState.putLong("playback.position", player?.progressForResume()?.resumeMs ?: resumePositionMs ?: 0L)
         outState.putBundle("playback.tracks", player?.trackSelectionParameters?.toBundle() ?: restoredTrackParameters)
         super.onSaveInstanceState(outState)

@@ -75,7 +75,9 @@ object GlassesPresence {
         if (hidAttached) return Output.HID
         if (!television) return Output.NONE
         val primary = panels.firstOrNull { it.displayId == Display.DEFAULT_DISPLAY } ?: return Output.NONE
-        if (primary.state != Display.STATE_ON || (primary.flags and Display.FLAG_PRIVATE) != 0) return Output.NONE
+        // Same test as isUsablePanel: only OFF rules a panel out. A TV in a screensaver or doze
+        // state is still the screen the session is on.
+        if (primary.state == Display.STATE_OFF || (primary.flags and Display.FLAG_PRIVATE) != 0) return Output.NONE
         return if (primaryUltraWide || primaryConfirmed) Output.PRIMARY else Output.ASK_PRIMARY
     }
 

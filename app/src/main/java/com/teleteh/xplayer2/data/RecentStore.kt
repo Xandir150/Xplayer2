@@ -28,6 +28,20 @@ class RecentStore(context: Context) {
         }
     }
 
+    /**
+     * Stores display names the UI resolved off the main thread, so every other reader of the list
+     * (the glasses menu rows) gets the real name instead of an opaque document ID.
+     */
+    fun saveTitles(titlesByUri: Map<String, String>) = synchronized(LOCK) {
+        if (titlesByUri.isEmpty()) return@synchronized
+        val current = getAll()
+        val updated = current.map { e -> titlesByUri[e.uri]?.let { e.copy(title = it) } ?: e }
+        if (updated == current) return@synchronized
+        val arr = JSONArray()
+        updated.forEach { arr.put(it.toJson()) }
+        prefs.edit().putString(KEY_ITEMS, arr.toString()).apply()
+    }
+
     fun upsert(newEntry: RecentEntry, maxItems: Int = 50) = synchronized(LOCK) {
         val current = getAll().toMutableList()
         val existingIdx = current.indexOfFirst { it.uri == newEntry.uri }

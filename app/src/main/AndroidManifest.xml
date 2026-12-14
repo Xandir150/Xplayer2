@@ -41,6 +41,16 @@
          by MainActivity once targetSdk reaches 37 (the docs forbid asking earlier). -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
+    <!-- Lets FilesFragment see which activity would take the video picker intent: Android TV
+         images without DocumentsUI route it to a stub that only shows a toast. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.OPEN_DOCUMENT" />
+            <category android:name="android.intent.category.OPENABLE" />
+            <data android:mimeType="video/*" />
+        </intent>
+    </queries>
+
     <application
         android:name=".XPlayerApp"
         android:allowBackup="true"

@@ -24,7 +24,9 @@ import com.teleteh.xplayer2.ui.MainPages
 import com.teleteh.xplayer2.ui.files.registerVideoPicker
 import com.teleteh.xplayer2.ui.util.DisplayUtils
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class RecentFragment : Fragment(R.layout.fragment_recent) {
     private lateinit var recycler: RecyclerView
@@ -167,7 +169,13 @@ class RecentFragment : Fragment(R.layout.fragment_recent) {
                 if (!needsDisplayName(entry.title, uri.lastPathSegment)) return@map entry
                 resolver.displayName(uri)?.let { entry.copy(title = it) } ?: entry
             }
-            if (resolved != items) adapter.submitList(resolved)
+            if (resolved != items) {
+                adapter.submitList(resolved)
+                val names = resolved.zip(items).filter { (new, old) -> new.title != old.title }
+                    .associate { (new, _) -> new.uri to new.title }
+                val appContext = requireContext().applicationContext
+                withContext(Dispatchers.IO) { RecentStore(appContext).saveTitles(names) }
+            }
         }
     }
 }
