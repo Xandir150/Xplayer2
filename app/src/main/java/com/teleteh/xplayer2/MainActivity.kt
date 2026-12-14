@@ -206,9 +206,16 @@ class MainActivity : AppCompatActivity() {
                 override fun onPageSelected(position: Int) = syncBottomNav(position)
             })
         } else {
+            binding.tabLayout.isFocusable = true
+            binding.tabLayout.isFocusableInTouchMode = true
+            binding.tabLayout.setOnFocusChangeListener { strip, hasFocus ->
+                if (hasFocus) strip.post { if (strip.isFocused) activeTab()?.requestFocus() }
+            }
             TabLayoutMediator(binding.tabLayout, viewPager) { tab, position ->
                 tab.text = tabTitle(position)
                 tab.contentDescription = null
+                // The mediator recreates the strip when the Glasses page appears or disappears.
+                setupTvTab(tab.view) { tab.select() }
             }.attach()
         }
 
@@ -217,7 +224,9 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 xrealOne.state.map { it.available }.distinctUntilChanged().collect { available ->
+                    val restoreTabFocus = binding.tabLayout.hasFocus() && pagerAdapter.hasGlassesPage != available
                     pagerAdapter.hasGlassesPage = available
+                    if (restoreTabFocus) activeTab()?.requestFocus()
                     binding.bottomNav.menu.findItem(R.id.nav_glasses).isVisible = available
                     // The page is gone: the pager falls back to the last one, so the bar must too.
                     syncBottomNav(binding.viewPager.currentItem)
@@ -225,7 +234,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        setupTvFocusNavigation()
         prefetchDepthModelIfNeeded()
         registerDoubleBackToExit()
         selectTabFromIntent(intent)
@@ -299,44 +307,33 @@ class MainActivity : AppCompatActivity() {
     }
 
     // --- Android TV / D-pad keyboard navigation ---
-    private fun setupTvFocusNavigation() {
-        binding.tabLayout.isFocusable = true
-        binding.tabLayout.isFocusableInTouchMode = true
-        binding.tabLayout.setOnFocusChangeListener { _, hasFocus ->
-            if (hasFocus) binding.tabLayout.post { focusActiveTab() }
+    private fun setupTvTab(tabView: View, select: () -> Unit) {
+        tabView.isFocusable = true
+        tabView.isFocusableInTouchMode = true
+        tabView.isLongClickable = false
+        tabView.tooltipText = null
+        tabView.setOnTouchListener { v, ev ->
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN) v.requestFocus()
+            false
         }
-        for (i in 0 until binding.tabLayout.tabCount) {
-            val tabView = binding.tabLayout.getTabAt(i)?.view ?: continue
-            tabView.isFocusable = true
-            tabView.isFocusableInTouchMode = true
-            tabView.isLongClickable = false
-            tabView.tooltipText = null
-            tabView.setOnTouchListener { v, ev ->
-                if (ev.actionMasked == MotionEvent.ACTION_DOWN) v.requestFocus()
-                false
-            }
-            tabView.setOnClickListener { v ->
-                v.requestFocus()
-                binding.tabLayout.getTabAt(i)?.select()
-            }
-            tabView.setOnKeyListener { _, keyCode, ev ->
-                if (ev.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-                    val fragmentView = currentFragmentView()
-                    if (fragmentView != null && focusFirstVisibleControl(fragmentView)) {
-                        return@setOnKeyListener true
-                    }
-                }
-                false
-            }
+        tabView.setOnClickListener { v ->
+            v.requestFocus()
+            select()
+        }
+        tabView.setOnKeyListener { _, keyCode, ev ->
+            ev.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_DOWN &&
+                currentFragmentView()?.let { focusFirstVisibleControl(it) } == true
         }
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-            val fragmentView = currentFragmentView()
-            if (fragmentView != null && shouldReturnToTabsOnUp(fragmentView)) {
-                focusActiveTab()
-                return true
+        if (!useBottomNav && event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+            val page = currentFragmentView()
+            val focused = currentFocus
+            val tab = activeTab()
+            if (page != null && focused != null && tab != null) {
+                val target = TvFocus.upTarget(page, focused, tab)
+                if (target != null && target !== focused && target.requestFocus(View.FOCUS_UP)) return true
             }
         }
         return super.dispatchKeyEvent(event)
@@ -345,48 +342,10 @@ class MainActivity : AppCompatActivity() {
     private fun currentFragmentView(): View? =
         supportFragmentManager.findFragmentByTag("f${binding.viewPager.currentItem}")?.view
 
-    private fun focusActiveTab() {
-        if (useBottomNav) return
-        val index = binding.viewPager.currentItem.coerceAtLeast(0)
-        binding.tabLayout.getTabAt(index)?.view?.takeIf { it !== currentFocus }?.requestFocus()
-    }
-
-    private fun shouldReturnToTabsOnUp(fragmentView: View): Boolean {
-        val focused = currentFocus ?: return false
-        // First-row controls on each fragment should return to tabs on UP
-        val firstRow = listOf(
-            R.id.etUrl, R.id.btnOpenUrl, R.id.btnOpenFile, R.id.btnHughey,
-            // PC-Mirror's first control in each of its two states.
-            R.id.btnFindPc, R.id.rowDetails
-        )
-        if (firstRow.any { fragmentView.findViewById<View?>(it) === focused }) return true
-        val recycler: RecyclerView? = fragmentView.findViewById<RecyclerView?>(R.id.rvRecent)
-            ?: fragmentView.findViewById<RecyclerView?>(R.id.rvNetwork)
-        if (recycler != null && isDescendantOf(focused, recycler)) {
-            val itemView = findRecyclerItemView(focused, recycler) ?: return true
-            return recycler.getChildAdapterPosition(itemView) == 0
-        }
-        return false
-    }
-
-    private fun isDescendantOf(child: View?, ancestor: View): Boolean {
-        var cur: View? = child
-        while (cur != null) {
-            if (cur === ancestor) return true
-            val p = cur.parent
-            cur = if (p is View) p else null
-        }
-        return false
-    }
-
-    private fun findRecyclerItemView(focused: View, recycler: RecyclerView): View? {
-        var cur: View? = focused
-        while (cur != null) {
-            if (cur.parent === recycler) return cur
-            val p = cur.parent
-            cur = if (p is View) p else null
-        }
-        return null
+    private fun activeTab(): View? {
+        // The mediator can rebuild before the pager reports that its last page disappeared.
+        val index = minOf(binding.viewPager.currentItem, binding.tabLayout.tabCount - 1)
+        return binding.tabLayout.getTabAt(index)?.view
     }
 
     private fun isActuallyFocusable(view: View): Boolean =
@@ -394,6 +353,7 @@ class MainActivity : AppCompatActivity() {
             view.width > 0 && view.height > 0 && view.alpha > 0f
 
     private fun findFirstFocusable(view: View): View? {
+        if (view is RecyclerView && view.childCount == 0) return null
         if (isActuallyFocusable(view)) return view
         if (view is ViewGroup) {
             for (i in 0 until view.childCount) {
@@ -405,21 +365,22 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun focusFirstVisibleControl(fragmentView: View): Boolean {
-        listOf(R.id.etUrl, R.id.btnOpenUrl, R.id.btnOpenFile, R.id.btnHughey).forEach { id ->
-            fragmentView.findViewById<View?>(id)?.takeIf { isActuallyFocusable(it) }?.let {
-                it.requestFocus(); return true
-            }
+        listOf(R.id.etUrl, R.id.btnOpenUrl, R.id.btnOpenFile, R.id.btnHughey, R.id.btnOpenRemote).forEach { id ->
+            val control = fragmentView.findViewById<View>(id)
+            if (control != null && isActuallyFocusable(control) && control.requestFocus()) return true
         }
-        val recycler: RecyclerView? = fragmentView.findViewById<RecyclerView?>(R.id.rvRecent)
-            ?: fragmentView.findViewById<RecyclerView?>(R.id.rvNetwork)
-        if (recycler != null && isActuallyFocusable(recycler) && recycler.childCount > 0) {
-            val first = recycler.getChildAt(0)
-            if (first != null && isActuallyFocusable(first)) {
-                first.requestFocus(); return true
+        val recycler = fragmentView.findViewById<RecyclerView>(R.id.rvRecent)
+            ?: fragmentView.findViewById<RecyclerView>(R.id.rvNetwork)
+            ?: fragmentView.findViewById<RecyclerView>(R.id.rvPairedPcs)
+        if (recycler != null && recycler.isShown) {
+            for (i in 0 until recycler.childCount) {
+                val child = recycler.getChildAt(i)
+                if (isActuallyFocusable(child) && child.requestFocus()) return true
             }
-            recycler.requestFocus(); return true
+            val add = fragmentView.findViewById<View>(R.id.btnFindPc)
+            if (add != null && isActuallyFocusable(add)) return add.requestFocus()
         }
-        return findFirstFocusable(fragmentView)?.also { it.requestFocus() } != null
+        return findFirstFocusable(fragmentView)?.requestFocus() == true
     }
 
     private fun loadToolbarLogoAsync(toolbar: MaterialToolbar) {
