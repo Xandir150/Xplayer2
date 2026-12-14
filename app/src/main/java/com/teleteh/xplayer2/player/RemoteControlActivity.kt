@@ -37,6 +37,17 @@ import java.util.concurrent.TimeUnit
 @UnstableApi
 class RemoteControlActivity : AppCompatActivity() {
 
+    private val failureDialog = PlaybackFailureDialog(this)
+
+    internal fun syncPlaybackFailure() {
+        val player = PlayerActivity.currentInstance
+        if (player?.playbackFailure != null) {
+            dim.cancel()
+            dim.wake()
+        }
+        failureDialog.update(player)
+    }
+
     private lateinit var tvTitle: TextView
     private lateinit var tvPosition: TextView
     private lateinit var tvDuration: TextView
@@ -646,11 +657,13 @@ class RemoteControlActivity : AppCompatActivity() {
         updateButtons()
         updateProgress()
         handler.post(updateRunnable)
+        failureDialog.resume(PlayerActivity.currentInstance)
         // Start dim timer
         dim.schedule()
     }
 
     override fun onPause() {
+        failureDialog.pause()
         super.onPause()
         handler.removeCallbacks(updateRunnable)
         // Hands the window back lit, with the system bars visible.

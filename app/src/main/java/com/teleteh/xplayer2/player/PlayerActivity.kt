@@ -46,6 +46,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Metadata
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.TrackSelectionOverride
@@ -58,6 +59,7 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -99,6 +101,7 @@ import com.teleteh.xplayer2.data.network.PcLinkState
 import com.teleteh.xplayer2.data.network.PcLinkStreamConfig
 import com.teleteh.xplayer2.data.network.PcVideoFrame
 import com.teleteh.xplayer2.ui.Sbs3dDialog
+import com.teleteh.xplayer2.ui.MainPages
 import com.teleteh.xplayer2.ui.network.PcConnectActivity
 import com.teleteh.xplayer2.ui.pclink.PcLinkRemoteActivity
 import com.teleteh.xplayer2.ui.pclink.PcLinkRemotePolicy
@@ -257,6 +260,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     private var glSurface: Surface? = null
     private var presentationSurface: Surface? = null
     private var player: ExoPlayer? = null
+    private val failureDialog = PlaybackFailureDialog(this)
+    internal var playbackFailure: PendingPlaybackFailure? = null
+        private set
     private var trackSelector: DefaultTrackSelector? = null
     private var presentation: ExternalPlayerPresentation? = null
     private var displayListener: DisplayManager.DisplayListener? = null
@@ -734,6 +740,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         extractionJob = null
         isExtractingStream = false
         setIntent(intent)
+        setPlaybackFailure(null)
         releaseLoudnessEnhancer()
         try { player?.clearVideoSurface() } catch (_: Throwable) { }
         try { player?.release() } catch (_: Throwable) { }
@@ -823,6 +830,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         recentKeyUri = intent?.getStringExtra(EXTRA_RECENT_URI)
             ?.let { runCatching { Uri.parse(it) }.getOrNull() }
         android.util.Log.i("XPlayer2", "Source: ${redactUrl(uri)}, isSupported=${VideoStreamExtractor.isSupported(uri, isYouTubeEnabled())}")
+        openPlaybackUri(uri, intent)
+    }
+
+    private fun openPlaybackUri(uri: Uri, intent: Intent?, refreshLink: Boolean = false) {
         val injectedLabels = intent?.getStringArrayExtra(EXTRA_STREAM_LABELS)
         val injectedUrls = intent?.getStringArrayExtra(EXTRA_STREAM_URLS)
         if (injectedUrls != null && injectedLabels != null &&
@@ -838,15 +849,17 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             updateCenterTitle()
             updateQualityButtonVisibility()
             RemoteControlActivity.currentInstance?.syncControls()
-        } else if (VideoStreamExtractor.isSupported(uri, isYouTubeEnabled())) {
+        } else if (refreshLink || VideoStreamExtractor.isSupported(uri, isYouTubeEnabled())) {
             titleCenterView?.text = getString(R.string.loading_stream)
             android.util.Log.i("XPlayer2", "Starting stream extraction for: ${redactUrl(uri)}")
             isExtractingStream = true
             val generation = sourceGeneration
             extractionJob = lifecycleScope.launch {
                 try {
-                    val extracted = VideoStreamExtractor.extract(uri, isYouTubeEnabled())
-                    if (generation != sourceGeneration || isDestroyed) return@launch
+                    val extracted = if (refreshLink) {
+                        resolvePlaybackLink(uri, isYouTubeEnabled(), streamVariants.isNotEmpty())
+                    } else VideoStreamExtractor.extract(uri, isYouTubeEnabled())
+                    if (generation != sourceGeneration || isDestroyed || isFinishing) return@launch
                     isExtractingStream = false
                     if (extracted != null) {
                         android.util.Log.i("XPlayer2", "Stream extracted successfully")
@@ -861,6 +874,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                             currentResolvedTitle = extracted.title
                         }
                         initializePlayer()
+                        if (refreshLink) updatePlaybackService()
                         updateCenterTitle()
                         updateQualityButtonVisibility()
                         // The remote may already be up (glasses connected) — refresh its controls
@@ -868,17 +882,15 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                         RemoteControlActivity.currentInstance?.syncControls()
                     } else {
                         android.util.Log.w("XPlayer2", "Stream extraction failed for: ${redactUrl(uri)}")
-                        Toast.makeText(this@PlayerActivity, R.string.stream_extraction_failed, Toast.LENGTH_LONG).show()
-                        titleCenterView?.text = getString(R.string.stream_extraction_failed)
+                        setPlaybackFailure(PendingPlaybackFailure(PlaybackFailure.EXTRACTION, resumePositionMs, false))
                     }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    if (generation != sourceGeneration || isDestroyed) return@launch
+                    if (generation != sourceGeneration || isDestroyed || isFinishing) return@launch
                     isExtractingStream = false
                     android.util.Log.e("XPlayer2", "Stream extraction failed for ${redactUrl(uri)} (${e.javaClass.simpleName})")
-                    Toast.makeText(this@PlayerActivity, R.string.stream_extraction_failed, Toast.LENGTH_LONG).show()
-                    titleCenterView?.text = getString(R.string.stream_extraction_failed)
+                    setPlaybackFailure(PendingPlaybackFailure(PlaybackFailure.EXTRACTION, resumePositionMs, false))
                 }
             }
         } else {
@@ -886,6 +898,62 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             initializePlayer()
             updateCenterTitle()
             tryProbeTitleFromRetriever()
+        }
+    }
+
+    private fun setPlaybackFailure(failure: PendingPlaybackFailure?) {
+        playbackFailure = failure
+        presentation?.showPlaybackError(failure?.let { getString(it.cause.message) })
+        failureDialog.update(this)
+        if (currentInstance === this) RemoteControlActivity.currentInstance?.syncPlaybackFailure()
+    }
+
+    internal fun respondToFailure(failure: PendingPlaybackFailure, retry: Boolean) {
+        if (playbackFailure !== failure || isFinishing || isDestroyed) return
+        setPlaybackFailure(null)
+        if (!retry || failure.reselect) {
+            if (retry) {
+                val files = Intent(this, MainActivity::class.java).apply {
+                    putExtra(MainActivity.EXTRA_TAB, MainPages.FILES)
+                    addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                }
+                DisplayUtils.startOnPrimaryDisplay(this, files)
+            }
+            if (currentInstance === this) RemoteControlActivity.currentInstance?.finish()
+            finishAndClose()
+            return
+        }
+
+        val original = sourceUri ?: return
+        val share = recentKeyUri?.takeIf {
+            val kind = WebSourceClassifier.classify(it.toString())
+            kind is WebSourceClassifier.Kind.YaDisk || kind is WebSourceClassifier.Kind.MailCloud
+        } ?: original.takeIf { VideoStreamExtractor.isSupported(it, isYouTubeEnabled()) }
+        resumePositionMs = failure.positionMs
+        resumePlayWhenReady = true
+        if (share != null) {
+            // The failed player's factory may contain expired headers or a separate signed audio
+            // track. Rebuild through the normal extraction path, retaining the durable history key.
+            releaseLoudnessEnhancer()
+            playerView.player = null
+            presentation?.setPlayer(null)
+            glView?.setOnSurfaceReadyListener { glSurface = it }
+            player?.clearVideoSurface()
+            player?.release()
+            player = null
+            trackSelector = null
+            resolvedStreamUri = null
+            openPlaybackUri(share, intent = null, refreshLink = true)
+        } else {
+            // SMB and direct URLs keep their media item. onStop may already have released it.
+            val exo = player
+            if (exo == null) {
+                initializePlayer()
+            } else {
+                failure.positionMs?.let { exo.seekTo(it) }
+                exo.prepare()
+                exo.play()
+            }
         }
     }
 
@@ -1208,7 +1276,18 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 updatePlaybackService()
                 // Listen for metadata/title updates to reflect in UI and Recent
                 exo.addListener(object : Player.Listener {
+                    override fun onPlayerError(error: PlaybackException) {
+                        if (player !== exo || isFinishing || isDestroyed) return
+                        val http = generateSequence<Throwable>(error) { it.cause }
+                            .filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()
+                        val cause = PlaybackFailure.classify(error.errorCode, isLocalUri, http?.responseCode)
+                        saveProgress()
+                        setPlaybackFailure(PendingPlaybackFailure(cause, exo.currentPosition.coerceAtLeast(0L), isLocalUri))
+                    }
                     override fun onPlaybackStateChanged(playbackState: Int) {
+                        if (player === exo && playbackState == Player.STATE_READY && playbackFailure != null) {
+                            setPlaybackFailure(null)
+                        }
                         if (player === exo && playbackState == Player.STATE_ENDED) saveProgress()
                     }
                     override fun onAudioSessionIdChanged(audioSessionId: Int) {
@@ -1354,7 +1433,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     override fun onStart() {
         super.onStart()
         // Don't initialize player if stream extraction is in progress
-        if (player == null && sourceUri != null && !isExtractingStream) initializePlayer()
+        if (player == null && sourceUri != null && !isExtractingStream && playbackFailure == null) {
+            initializePlayer()
+        }
         // Coming back to the foreground with the link torn down (see onStop): re-open it — unless
         // a `unknown_client` refusal is waiting to take the user back to the connect screen, which
         // it couldn't do while this activity was stopped.
@@ -1386,6 +1467,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     }
 
     override fun onPause() {
+        failureDialog.pause()
         super.onPause()
         saveProgress()
         // A visible multi-window player and external playback can keep rendering while unfocused.
@@ -1483,6 +1565,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
 
     override fun onResume() {
         super.onResume()
+        failureDialog.resume(this)
         hideSystemBars()
         // The swap-eyes switch is on the main screen and may have been flipped while this player
         // sat behind it; a renderer flag, so this costs one uniform on the next frame.
@@ -2116,6 +2199,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             glView?.visibility = View.GONE
 
             pres.setPlayer(player)
+            pres.showPlaybackError(playbackFailure?.let { getString(it.cause.message) })
             // World-fixed desktop: head orientation is polled straight off the glasses IMU each
             // rendered frame (volatile reads; null until telemetry flows, which renders the
             // canvas head-fixed dead ahead — a graceful stand-in, not an error).
