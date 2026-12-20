@@ -170,9 +170,12 @@ class PcLinkPhoneResponderTest {
         )
         var second: Job? = null
         try {
-            responder.start(scope)
+            val first = responder.start(scope)
             responder.stop()
             second = responder.start(scope)
+            // The cancelled first loop may still publish its listener for a moment before it sees
+            // the cancel; once it has ended, any listener is the second loop's.
+            awaitCompletion(first, "the stopped loop did not end")
             assertEquals(fixedPort, awaitListening(responder, problems))
             assertTrue("the restarted loop holds the lock", lease.held)
             assertEquals("the first loop let go before the second bound", lease.releases.get() + 1, lease.acquires.get())
