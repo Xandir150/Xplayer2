@@ -591,4 +591,82 @@ class HeadOrientationTrackerTest {
         }
         tracker.accumulate(sample)
     }
+
+    // ------------------------------------------------------------------ vehicle in rough air
+
+    /**
+     * A level, motionless head in a vehicle: two seconds of smooth ride, then thrown about
+     * sideways and fore-aft by overlapping sways of around 0.1 g each, as in moderate turbulence,
+     * for [seconds]. Returns the furthest pitch or roll strayed from level at any moment from the
+     * first bump on, and leaves [tracker] in its final state; the clock ends at
+     * `(2 + seconds)` s.
+     */
+    private fun roughAir(tracker: HeadOrientationTracker, seconds: Int): Float {
+        var t = 0L
+        repeat(2_000) {
+            t += HZ_1K
+            tracker.accumulate(0f, 0f, 0f, 0f, 0f, 1f, t)
+        }
+        var worst = 0f
+        repeat(seconds * 1_000) { i ->
+            t += HZ_1K
+            val sec = i / 1000.0
+            val side = (0.12 * sin(2 * Math.PI * 0.4 * sec) + 0.07 * sin(2 * Math.PI * 1.3 * sec)).toFloat()
+            val fore = (0.09 * sin(2 * Math.PI * 0.55 * sec + 1.0)).toFloat()
+            tracker.accumulate(0f, 0f, 0f, side, fore, 1f, t)
+            worst = maxOf(worst, kotlin.math.abs(tracker.pitchDeg), kotlin.math.abs(tracker.rollDeg))
+        }
+        return worst
+    }
+
+    @Test
+    fun `rough air does not make a level picture twitch`() {
+        val tracker = HeadOrientationTracker().apply { factoryCalibrated = true }
+        val worst = roughAir(tracker, seconds = 30)
+        // Each sway on its own reads as 5-7 degrees of tilt; chasing them at the calm gain moves
+        // the picture by a couple of degrees, back and forth. A fraction of a degree is not seen.
+        assertTrue("picture strayed $worst deg in rough air", worst < 0.5f)
+        assertTrue("should have noticed the ride is rough, was ${tracker.shakeLevel}", tracker.shakeLevel > 0.8f)
+    }
+
+    @Test
+    fun `a still head is not mistaken for rough air`() {
+        val tracker = HeadOrientationTracker().apply { factoryCalibrated = true }
+        val level = gravityAt(0f, 0f)
+        var t = 0L
+        repeat(5_000) {
+            t += HZ_1K
+            tracker.accumulate(0f, 0f, 0f, level[0], level[1], level[2], t)
+        }
+        assertEquals(0f, tracker.shakeLevel, 0.001f)
+    }
+
+    @Test
+    fun `it calms down again once the air does`() {
+        val tracker = HeadOrientationTracker().apply { factoryCalibrated = true }
+        roughAir(tracker, seconds = 10)
+        var t = 12_000L * HZ_1K
+        repeat(15_000) {
+            t += HZ_1K
+            tracker.accumulate(0f, 0f, 0f, 0f, 0f, 1f, t)
+        }
+        assertEquals(0f, tracker.shakeLevel, 0.01f)
+    }
+
+    @Test
+    fun `a real tilt is still found in rough air, only more slowly`() {
+        // The aircraft settles into a 10 degree bank while the bumps go on: "down" really has
+        // moved, and the picture should come level with it rather than hang where it was.
+        val tracker = HeadOrientationTracker().apply { factoryCalibrated = true }
+        roughAir(tracker, seconds = 5)
+        val banked = gravityAt(0f, 10f)
+        var t = 7_000L * HZ_1K
+        repeat(40_000) { i ->
+            t += HZ_1K
+            val sec = i / 1000.0
+            val bump = (0.08 * sin(2 * Math.PI * 0.6 * sec)).toFloat()
+            tracker.accumulate(0f, 0f, 0f, banked[0], banked[1] + bump, banked[2], t)
+        }
+        assertEquals(10f, tracker.rollDeg, 1.5f)
+    }
 }

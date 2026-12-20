@@ -749,6 +749,9 @@ class GlassesController(private val appContext: Context) {
         return floatArrayOf(headOrientation.yawDeg, headOrientation.pitchDeg, headOrientation.rollDeg)
     }
 
+    /** How rough the ride is, 0 (still) to 1 (thrown about) — see HeadOrientationTracker.shakeLevel. */
+    fun rideRoughness(): Float = headOrientation.shakeLevel
+
     /** Latest raw IMU sample [gx,gy,gz, ax,ay,az, tempRaw] for the debug HUD, or null. Allocates
      *  only when polled (~20 Hz), not per IMU packet. */
     fun latestImuDebug(): FloatArray? =

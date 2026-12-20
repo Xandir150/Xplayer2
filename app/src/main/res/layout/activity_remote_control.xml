@@ -461,6 +461,30 @@
                             android:checkable="true" />
                     </LinearLayout>
 
+                    <!-- Lock screen: black and touch-proof until the lock is held. -->
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnLockScreen"
+                        style="@style/Widget.XPlayer.RemoteRow"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="6dp"
+                        android:text="@string/remote_lock_screen"
+                        android:maxLines="1"
+                        android:ellipsize="end"
+                        app:icon="@drawable/ic_lock_24" />
+
+                    <!-- Pocket mode: phone screen off when covered, glasses stay on. -->
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnPocket"
+                        style="@style/Widget.XPlayer.RemoteRow"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="6dp"
+                        android:text="@string/remote_pocket_mode"
+                        android:maxLines="1"
+                        android:ellipsize="end"
+                        android:checkable="true" />
+
                     <!-- Row: aspect ratio | quality (quality appears only for multi-quality sources). -->
                     <com.teleteh.xplayer2.ui.fold.RemoteActionRow
                         android:layout_width="match_parent"

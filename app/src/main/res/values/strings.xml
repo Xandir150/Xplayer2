@@ -60,6 +60,10 @@
     <string name="remote_screen_larger">Larger screen</string>
     <string name="remote_tilt_lock">Lying down</string>
     <string name="remote_curved">Curved</string>
+    <string name="remote_lock_screen">Lock screen</string>
+    <string name="remote_lock_hint">Hold the lock to unlock</string>
+    <string name="remote_pocket_mode">Pocket mode</string>
+    <string name="remote_pocket_hint">Cover the top of the phone (pocket, or face down) and its screen switches off while the glasses keep playing. The power button would stop the glasses too.</string>
     <string name="remote_shift">Shift</string>
     <!-- Swap-eyes toggle (icon-only): its spoken name in each state. -->
     <string name="swap_eyes_off">Swap left and right eye images (off)</string>

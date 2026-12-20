@@ -1176,6 +1176,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                             setPreferredVideoMimeTypes(MimeTypes.VIDEO_H264)
                         }
                     }
+                    // Start a multi-language film in the app's language when it has that dub; the
+                    // phone's other languages are the fallbacks. A hand-picked track still wins.
+                    .setPreferredAudioLanguages(*preferredAudioLanguages())
                     // Only prefer AC3/EAC3/DTS when FFmpeg is available. Otherwise prefer common AAC/Opus/Vorbis
                     .setPreferredAudioMimeTypes(
                         *(if (ffmpegAvailableForPrefs) arrayOf(
@@ -2127,6 +2130,15 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         exo.playWhenReady = wasPlaying
         android.util.Log.i("XPlayer2", "Quality switched to ${variant.label} @${pos}ms (playing=$wasPlaying)")
         Toast.makeText(this, variant.label, Toast.LENGTH_SHORT).show()
+    }
+
+    /** The app's language, then the phone's others — see [PreferredAudio]. */
+    private fun preferredAudioLanguages(): Array<String> {
+        val locales = resources.configuration.locales
+        val tags = (0 until locales.size()).map { locales[it].toLanguageTag() }
+        return PreferredAudio.languages(tags).also {
+            android.util.Log.i("XPlayer2", "Preferred audio languages: ${it.joinToString()}")
+        }
     }
 
     private fun applyTrackSelection(item: TrackMenuItem, trackType: Int) {
@@ -4101,10 +4113,13 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         val film = if (isPcLinkMode) null else presentation?.renderView
         val headLock = film != null && isHeadLockEnabled()
         // The fourth value is the IMU session: a restarted stream counts from zero again, and the
-        // renderer re-centres when it sees a new session.
+        // renderer re-centres when it sees a new session. The fifth is how rough the ride is
+        // (0..1), which makes a following screen lazier in a vehicle being thrown about.
         if (headLock) film?.setOrientationProvider {
             acquiredGlasses?.let { g ->
-                g.headOrientationDegrees()?.let { floatArrayOf(it[0], it[1], it[2], g.imuSession.toFloat()) }
+                g.headOrientationDegrees()?.let {
+                    floatArrayOf(it[0], it[1], it[2], g.imuSession.toFloat(), g.rideRoughness())
+                }
             }
         }
         presentation?.renderView?.setSmoothFollow(headLockMode() == HEAD_LOCK_FOLLOW)

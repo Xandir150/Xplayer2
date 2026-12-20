@@ -128,6 +128,27 @@ class HeadOrientationTracker(
     private var magRefX = 0f
     private var magRefY = 0f
 
+    // Vehicle-motion rejection — see [steadyGravity]. World-frame averages of the accelerometer:
+    // `avg` is what the correction uses, `ref` the slow one roughness is measured against.
+    private var steadyValid = false
+    private var avgX = 0f
+    private var avgY = 0f
+    private var avgZ = 1f
+    private var refX = 0f
+    private var refY = 0f
+    private var refZ = 1f
+    private var shakeEnvelope = 0f
+    private var steadyX = 0f
+    private var steadyY = 0f
+    private var steadyZ = 1f
+
+    /**
+     * How rough the ride is, 0 (still) to 1 (thrown about) — see [steadyGravity]. Read by the
+     * renderer so a pinned screen can also follow the head more lazily while it lasts.
+     */
+    @Volatile var shakeLevel: Float = 0f
+        private set
+
     private var lastNanos = 0L
     @Volatile private var samples = 0L
 
@@ -141,6 +162,7 @@ class HeadOrientationTracker(
         biasX = 0f; biasY = 0f; biasZ = 0f
         integralX = 0f; integralY = 0f; integralZ = 0f
         magRefValid = false; magRefX = 0f; magRefY = 0f
+        steadyValid = false; shakeEnvelope = 0f; shakeLevel = 0f
         lastNanos = 0L; samples = 0L
     }
 
@@ -206,17 +228,24 @@ class HeadOrientationTracker(
             gx -= biasX; gy -= biasY; gz -= biasZ
         }
 
+        var kp = accelGainKp
         if (haveAccel) {
-            gravityError(axG, ayG, azG)
-            if (accelGainKi > 0f) {
-                integralX = (integralX + accelGainKi * errX * dt).coerceIn(-INTEGRAL_LIMIT, INTEGRAL_LIMIT)
-                integralY = (integralY + accelGainKi * errY * dt).coerceIn(-INTEGRAL_LIMIT, INTEGRAL_LIMIT)
-                integralZ = (integralZ + accelGainKi * errZ * dt).coerceIn(-INTEGRAL_LIMIT, INTEGRAL_LIMIT)
+            steadyGravity(axG, ayG, azG, dt)
+            gravityError(steadyX, steadyY, steadyZ)
+            // In rough air the accelerometer is mostly reporting the vehicle, so lean on the gyro.
+            kp *= 1f - SHAKY_GAIN_CUT * shakeLevel
+            // …and stop learning gyro bias from it: a jolt is not a zero-rate offset, and what
+            // is learnt here takes half a minute to unlearn.
+            val ki = accelGainKi * (1f - shakeLevel)
+            if (ki > 0f) {
+                integralX = (integralX + ki * errX * dt).coerceIn(-INTEGRAL_LIMIT, INTEGRAL_LIMIT)
+                integralY = (integralY + ki * errY * dt).coerceIn(-INTEGRAL_LIMIT, INTEGRAL_LIMIT)
+                integralZ = (integralZ + ki * errZ * dt).coerceIn(-INTEGRAL_LIMIT, INTEGRAL_LIMIT)
             }
             // The gains are in rad/s per unit error; the rates here are deg/s.
-            gx += (accelGainKp * errX + integralX) * RAD_TO_DEG
-            gy += (accelGainKp * errY + integralY) * RAD_TO_DEG
-            gz += (accelGainKp * errZ + integralZ) * RAD_TO_DEG
+            gx += (kp * errX + integralX) * RAD_TO_DEG
+            gy += (kp * errY + integralY) * RAD_TO_DEG
+            gz += (kp * errZ + integralZ) * RAD_TO_DEG
         }
         if (haveMag && magYawCorrection) {
             magneticError(mx, my, mz)
@@ -227,6 +256,92 @@ class HeadOrientationTracker(
 
         integrate(gx, gy, gz, dt)
         publishEuler()
+    }
+
+    /**
+     * The accelerometer reading with a moving vehicle taken out of it, left in
+     * [steadyX]/[steadyY]/[steadyZ] (body axes, g) for [gravityError].
+     *
+     * In a car, a train or an aircraft in rough air the accelerometer measures gravity *plus* the
+     * vehicle being thrown about. Sideways jolts barely change the reading's length, so the
+     * magnitude gate lets them through, and each one looks like "down has moved": the filter
+     * dutifully tilts the picture toward it and then tilts it back, a couple of degrees at a time,
+     * which the viewer sees as the screen twitching to correct itself.
+     *
+     * Those jolts average to nothing; gravity does not. So the reading is averaged — but in the
+     * *world* frame, where gravity is a constant and turning the head does not move it, which a
+     * body-frame average would smear. How hard it is averaged follows how rough things are:
+     *
+     *  - calm: hardly at all ([CALM_TAU_SEC]), so a still or ordinarily moving head levels exactly
+     *    as it did before this existed;
+     *  - rough: over about two seconds ([SHAKE_REF_TAU_SEC]), and the correction gain drops too
+     *    ([SHAKY_GAIN_CUT]), so the picture rides on the gyro and is only eased level.
+     *
+     * "Rough" ([shakeLevel]) is how far the reading keeps straying from its own two-second
+     * average, with a fast attack and a slow release so one bump switches it on at once and it
+     * does not flicker off between bumps. It is ignored while that average itself is far from
+     * level: that is the filter still finding which way is down — start-up, or straight after a
+     * re-centre — and it must be allowed to get there quickly.
+     */
+    private fun steadyGravity(axG: Float, ayG: Float, azG: Float, dt: Float) {
+        // Body → world by the current estimate: v' = v + 2·q⃗ × (q⃗ × v + w·v).
+        var cx = qy * azG - qz * ayG + qw * axG
+        var cy = qz * axG - qx * azG + qw * ayG
+        var cz = qx * ayG - qy * axG + qw * azG
+        val wx = axG + 2f * (qy * cz - qz * cy)
+        val wy = ayG + 2f * (qz * cx - qx * cz)
+        val wz = azG + 2f * (qx * cy - qy * cx)
+
+        if (!steadyValid) {
+            steadyValid = true
+            avgX = wx; avgY = wy; avgZ = wz
+            refX = wx; refY = wy; refZ = wz
+        }
+
+        // A knock or free fall is not a reading of gravity at all; keep it out of the averages
+        // the same way the magnitude gate keeps it out of the correction.
+        val rawNorm = sqrt(wx * wx + wy * wy + wz * wz)
+        val admit = (1f - abs(rawNorm - 1f) / ACCEL_REJECT_G).coerceIn(0f, 1f)
+
+        val kRef = (dt / SHAKE_REF_TAU_SEC).coerceAtMost(1f) * admit
+        refX += (wx - refX) * kRef; refY += (wy - refY) * kRef; refZ += (wz - refZ) * kRef
+
+        val dx = wx - refX
+        val dy = wy - refY
+        val dz = wz - refZ
+        val stray = sqrt(dx * dx + dy * dy + dz * dz).coerceAtMost(SHAKE_HIGH_G * 2f)
+        val tauEnv = if (stray > shakeEnvelope) SHAKE_ATTACK_SEC else SHAKE_RELEASE_SEC
+        shakeEnvelope += (stray - shakeEnvelope) * (dt / tauEnv).coerceAtMost(1f)
+
+        // sin of the angle between the two-second average and straight down.
+        val refNorm = sqrt(refX * refX + refY * refY + refZ * refZ).coerceAtLeast(1e-4f)
+        val offLevel = sqrt(refX * refX + refY * refY) / refNorm
+        val level = if (offLevel > ACQUIRING_SIN) 0f else {
+            val t = ((shakeEnvelope - SHAKE_LOW_G) / (SHAKE_HIGH_G - SHAKE_LOW_G)).coerceIn(0f, 1f)
+            t * t * (3f - 2f * t)
+        }
+        shakeLevel = level
+
+        val k = (dt / CALM_TAU_SEC).coerceAtMost(1f) * admit
+        avgX += (wx - avgX) * k; avgY += (wy - avgY) * k; avgZ += (wz - avgZ) * k
+        // Calm: the near-instant reading. Rough: the two-second average, which the bump that
+        // raised the alarm has hardly touched yet — so the picture is not left chasing it.
+        val sx = avgX + (refX - avgX) * level
+        val sy = avgY + (refY - avgY) * level
+        val sz = avgZ + (refZ - avgZ) * level
+
+        // World → body (the inverse rotation: same formula with q⃗ negated). A rejected sample is
+        // handed on as it came, so gravityError's own gate still sees it and throws it out.
+        if (admit <= 0f) {
+            steadyX = axG; steadyY = ayG; steadyZ = azG
+            return
+        }
+        cx = -qy * sz + qz * sy + qw * sx
+        cy = -qz * sx + qx * sz + qw * sy
+        cz = -qx * sy + qy * sx + qw * sz
+        steadyX = sx + 2f * (-qy * cz + qz * cy)
+        steadyY = sy + 2f * (-qz * cx + qx * cz)
+        steadyZ = sz + 2f * (-qx * cy + qy * cx)
     }
 
     /**
@@ -385,6 +500,27 @@ class HeadOrientationTracker(
          * instead of an angle; ordinary head movement stays well inside it, a knock does not.
          */
         const val ACCEL_REJECT_G = 0.15f
+
+        /** Averaging of the accelerometer when the ride is calm: short enough to change nothing. */
+        const val CALM_TAU_SEC = 0.03f
+
+        /** Share of the correction gain given up at full roughness. */
+        const val SHAKY_GAIN_CUT = 0.75f
+
+        /** The slow average roughness is measured against — and the one used while it is rough:
+         *  long enough that jolts a second or so apart cancel out. */
+        const val SHAKE_REF_TAU_SEC = 2f
+
+        /** One bump is enough to call it rough; it takes a few quiet seconds to call it calm. */
+        const val SHAKE_ATTACK_SEC = 0.02f
+        const val SHAKE_RELEASE_SEC = 3f
+
+        /** Straying this little is a head at rest; this much is a vehicle in rough air. */
+        const val SHAKE_LOW_G = 0.02f
+        const val SHAKE_HIGH_G = 0.08f
+
+        /** Beyond this (sin of ~8°) the filter is still finding level and is left to hurry. */
+        const val ACQUIRING_SIN = 0.14f
 
         /** Cap on the learnt gyro bias, rad/s (≈10 deg/s). Far above any real zero-rate offset,
          *  low enough that a pathological accel stream cannot wind the filter up into a spin. */
