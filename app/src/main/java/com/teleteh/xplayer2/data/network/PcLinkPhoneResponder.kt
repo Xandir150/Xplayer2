@@ -172,6 +172,9 @@ class PcLinkPhoneResponder internal constructor(
     private val listener = MutableStateFlow<Listener?>(null)
     @Volatile private var job: Job? = null
 
+    /** The last loop started, kept after stop(): a new loop waits for it to let go of the port. */
+    @Volatile private var lastJob: Job? = null
+
     /** The port we are listening on, or 0 when not listening. Only interesting when [listenPort] is 0. */
     internal val boundPort: Int get() = listener.value?.port ?: 0
 
@@ -184,8 +187,17 @@ class PcLinkPhoneResponder internal constructor(
     /** Starts listening. Safe to call when already running (no-op). */
     fun start(scope: CoroutineScope): Job? {
         if (job?.isActive == true) return job
-        val started = scope.launch(Dispatchers.IO) { listen() }
+        // A stopped loop can still hold the port for a moment: stop() closes only a socket that is
+        // already published, and the loop notices the cancel at its next poll. Binding before it
+        // lets go fails with EADDRINUSE and turns reverse discovery off until the next start, so
+        // wait for the previous loop to end first (join returns after its finally has run).
+        val previous = lastJob
+        val started = scope.launch(Dispatchers.IO) {
+            previous?.join()
+            listen()
+        }
         job = started
+        lastJob = started
         return started
     }
 
