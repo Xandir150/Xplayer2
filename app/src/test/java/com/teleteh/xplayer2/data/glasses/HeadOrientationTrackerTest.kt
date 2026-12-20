@@ -642,6 +642,34 @@ class HeadOrientationTrackerTest {
     }
 
     @Test
+    fun `a calm start on a tilted head is never judged rough`() {
+        val tracker = HeadOrientationTracker().apply { factoryCalibrated = true }
+        val tilted = gravityAt(25f, 0f)
+        var t = 0L
+        var worst = 0f
+        repeat(8_000) {
+            t += HZ_1K
+            tracker.accumulate(0f, 0f, 0f, tilted[0], tilted[1], tilted[2], t)
+            worst = maxOf(worst, tracker.shakeLevel)
+        }
+        assertTrue("calm start read as rough ($worst)", worst < 0.1f)
+    }
+
+    @Test
+    fun `a non-finite accelerometer reading does not poison the filter`() {
+        val tracker = HeadOrientationTracker().apply { factoryCalibrated = true }
+        val level = gravityAt(0f, 0f)
+        var t = 0L
+        repeat(2_000) { t += HZ_1K; tracker.accumulate(0f, 0f, 0f, level[0], level[1], level[2], t) }
+        t += HZ_1K
+        tracker.accumulate(0f, 0f, 0f, Float.NaN, 0f, 1f, t)
+        repeat(2_000) { t += HZ_1K; tracker.accumulate(0f, 0f, 0f, level[0], level[1], level[2], t) }
+        assertTrue(tracker.shakeLevel.isFinite())
+        assertTrue(tracker.pitchDeg.isFinite() && tracker.rollDeg.isFinite())
+        assertEquals(0f, tracker.shakeLevel, 0.01f)
+    }
+
+    @Test
     fun `it calms down again once the air does`() {
         val tracker = HeadOrientationTracker().apply { factoryCalibrated = true }
         roughAir(tracker, seconds = 10)

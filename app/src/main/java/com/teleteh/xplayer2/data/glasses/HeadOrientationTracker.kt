@@ -138,6 +138,7 @@ class HeadOrientationTracker(
     private var refY = 0f
     private var refZ = 1f
     private var shakeEnvelope = 0f
+    private var acquireHoldSec = 0f
     private var steadyX = 0f
     private var steadyY = 0f
     private var steadyZ = 1f
@@ -162,7 +163,7 @@ class HeadOrientationTracker(
         biasX = 0f; biasY = 0f; biasZ = 0f
         integralX = 0f; integralY = 0f; integralZ = 0f
         magRefValid = false; magRefX = 0f; magRefY = 0f
-        steadyValid = false; shakeEnvelope = 0f; shakeLevel = 0f
+        steadyValid = false; shakeEnvelope = 0f; acquireHoldSec = 0f; shakeLevel = 0f
         lastNanos = 0L; samples = 0L
     }
 
@@ -229,7 +230,8 @@ class HeadOrientationTracker(
         }
 
         var kp = accelGainKp
-        if (haveAccel) {
+        // A non-finite reading (a garbled report) would poison the attitude for good: skip it.
+        if (haveAccel && axG.isFinite() && ayG.isFinite() && azG.isFinite()) {
             steadyGravity(axG, ayG, azG, dt)
             gravityError(steadyX, steadyY, steadyZ)
             // In rough air the accelerometer is mostly reporting the vehicle, so lean on the gyro.
@@ -292,6 +294,12 @@ class HeadOrientationTracker(
         val wy = ayG + 2f * (qz * cx - qx * cz)
         val wz = azG + 2f * (qx * cy - qy * cx)
 
+        // Non-finite input would poison the averages for good (nothing but reset() clears them).
+        if (!(wx + wy + wz).isFinite()) {
+            steadyX = axG; steadyY = ayG; steadyZ = azG
+            return
+        }
+
         if (!steadyValid) {
             steadyValid = true
             avgX = wx; avgY = wy; avgZ = wz
@@ -303,7 +311,13 @@ class HeadOrientationTracker(
         val rawNorm = sqrt(wx * wx + wy * wy + wz * wz)
         val admit = (1f - abs(rawNorm - 1f) / ACCEL_REJECT_G).coerceIn(0f, 1f)
 
-        val kRef = (dt / SHAKE_REF_TAU_SEC).coerceAtMost(1f) * admit
+        // While the average is far from level the filter is still finding down (see below), and the
+        // reading moves because the estimate does: let the average follow it at once, otherwise it
+        // lags two seconds behind and the gap is mistaken for a rough ride when it arrives.
+        val refOffLevel = sqrt(refX * refX + refY * refY) /
+            sqrt(refX * refX + refY * refY + refZ * refZ).coerceAtLeast(1e-4f)
+        val tauRef = if (refOffLevel > ACQUIRING_SIN) CALM_TAU_SEC else SHAKE_REF_TAU_SEC
+        val kRef = (dt / tauRef).coerceAtMost(1f) * admit
         refX += (wx - refX) * kRef; refY += (wy - refY) * kRef; refZ += (wz - refZ) * kRef
 
         val dx = wx - refX
@@ -316,6 +330,12 @@ class HeadOrientationTracker(
         // sin of the angle between the two-second average and straight down.
         val refNorm = sqrt(refX * refX + refY * refY + refZ * refZ).coerceAtLeast(1e-4f)
         val offLevel = sqrt(refX * refX + refY * refY) / refNorm
+        // While the filter is still finding down, the reading moves because the *estimate* is
+        // moving, not because the ride is rough: do not let that charge the envelope, or a calm
+        // start-up on a tilted head would be judged rough for seconds afterwards.
+        if (offLevel > ACQUIRING_SIN) acquireHoldSec = ACQUIRE_HOLD_SEC
+        else if (acquireHoldSec > 0f) acquireHoldSec -= dt
+        if (acquireHoldSec > 0f) shakeEnvelope = 0f
         val level = if (offLevel > ACQUIRING_SIN) 0f else {
             val t = ((shakeEnvelope - SHAKE_LOW_G) / (SHAKE_HIGH_G - SHAKE_LOW_G)).coerceIn(0f, 1f)
             t * t * (3f - 2f * t)
@@ -521,6 +541,8 @@ class HeadOrientationTracker(
 
         /** Beyond this (sin of ~8°) the filter is still finding level and is left to hurry. */
         const val ACQUIRING_SIN = 0.14f
+        /** How long the filter is left to settle after it last found itself far from level. */
+        const val ACQUIRE_HOLD_SEC = 6f
 
         /** Cap on the learnt gyro bias, rad/s (≈10 deg/s). Far above any real zero-rate offset,
          *  low enough that a pathological accel stream cannot wind the filter up into a spin. */
