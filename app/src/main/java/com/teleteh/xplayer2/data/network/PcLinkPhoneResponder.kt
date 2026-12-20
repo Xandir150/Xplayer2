@@ -11,6 +11,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -159,13 +162,24 @@ class PcLinkPhoneResponder internal constructor(
 
     private val appContext: Context? = context?.applicationContext
 
-    @Volatile private var socket: DatagramSocket? = null
+    /** One run of the listening loop: its socket and the port it bound. */
+    private class Listener(val socket: DatagramSocket, val port: Int)
+
+    /**
+     * The running loop, or null when not listening. Set only after the multicast lock is held and
+     * cleared before the lock is released, so anyone who sees a listener can rely on the lock.
+     */
+    private val listener = MutableStateFlow<Listener?>(null)
     @Volatile private var job: Job? = null
 
-    /** The port actually bound, or 0 when not listening. Only interesting when [listenPort] is 0. */
-    @Volatile
-    internal var boundPort: Int = 0
-        private set
+    /** The last loop started, kept after stop(): a new loop waits for it to let go of the port. */
+    @Volatile private var lastJob: Job? = null
+
+    /** The port we are listening on, or 0 when not listening. Only interesting when [listenPort] is 0. */
+    internal val boundPort: Int get() = listener.value?.port ?: 0
+
+    /** Suspends until the loop is listening (the lock is held by then) and returns its port. */
+    internal suspend fun awaitListening(): Int = listener.filterNotNull().first().port
 
     /** Last time we forwarded an invite from each source, for the per-source dedupe. */
     private val lastInviteAt = HashMap<String, Long>()
@@ -173,8 +187,17 @@ class PcLinkPhoneResponder internal constructor(
     /** Starts listening. Safe to call when already running (no-op). */
     fun start(scope: CoroutineScope): Job? {
         if (job?.isActive == true) return job
-        val started = scope.launch(Dispatchers.IO) { listen() }
+        // A stopped loop can still hold the port for a moment: stop() closes only a socket that is
+        // already published, and the loop notices the cancel at its next poll. Binding before it
+        // lets go fails with EADDRINUSE and turns reverse discovery off until the next start, so
+        // wait for the previous loop to end first (join returns after its finally has run).
+        val previous = lastJob
+        val started = scope.launch(Dispatchers.IO) {
+            previous?.join()
+            listen()
+        }
         job = started
+        lastJob = started
         return started
     }
 
@@ -182,27 +205,29 @@ class PcLinkPhoneResponder internal constructor(
     fun stop() {
         job?.cancel()
         job = null
-        val open = socket
-        socket = null
-        try { open?.close() } catch (_: Exception) { }
+        // The loop clears [listener] itself, in its finally, after the close ends its receive.
+        try { listener.value?.socket?.close() } catch (_: Exception) { }
         synchronized(lastInviteAt) { lastInviteAt.clear() }
     }
 
     private suspend fun listen() {
         val bound = openSocket() ?: return
-        socket = bound
-        boundPort = bound.localPort
-        // Held for exactly as long as we're listening. Many Wi-Fi chipsets stop passing broadcast
-        // and multicast frames up to the CPU when the device idles — a power optimisation that is
-        // invisible until you are the one waiting for a broadcast. The PC's probe is a broadcast,
-        // so without this lock reverse discovery works on some phones, works on others only while
-        // the screen is busy, and fails intermittently on the rest. Acquired after the bind
-        // succeeds and released in the finally, so a lock is never held by a responder that isn't
-        // actually listening (it costs battery: it defeats that same optimisation).
-        lease.acquire()
         val buffer = ByteArray(MAX_PACKET_SIZE)
-        try {
-            bound.use {
+        bound.use {
+            // Held for exactly as long as we're listening. Many Wi-Fi chipsets stop passing broadcast
+            // and multicast frames up to the CPU when the device idles — a power optimisation that is
+            // invisible until you are the one waiting for a broadcast. The PC's probe is a broadcast,
+            // so without this lock reverse discovery works on some phones, works on others only while
+            // the screen is busy, and fails intermittently on the rest. Acquired after the bind
+            // succeeds and released in the finally, so a lock is never held by a responder that isn't
+            // actually listening (it costs battery: it defeats that same optimisation).
+            //
+            // Order matters: the listener is published only after the acquire and withdrawn before
+            // the release, so anyone who sees the port also sees the lock held.
+            val mine = Listener(it, it.localPort)
+            lease.acquire()
+            try {
+                listener.value = mine
                 while (currentCoroutineContext().isActive) {
                     val packet = DatagramPacket(buffer, buffer.size)
                     try {
@@ -215,11 +240,12 @@ class PcLinkPhoneResponder internal constructor(
                     }
                     handle(it, packet)
                 }
+            } finally {
+                // Clear only our own entry: after stop() + start() a newer loop may already have
+                // published its listener (identity compare: Listener has no equals).
+                listener.compareAndSet(mine, null)
+                lease.release()
             }
-        } finally {
-            lease.release()
-            socket = null
-            boundPort = 0
         }
     }
 
@@ -261,10 +287,15 @@ class PcLinkPhoneResponder internal constructor(
     private fun openSocket(): DatagramSocket? = try {
         // Not SO_REUSEADDR: if something already holds 48630 on this device we want to know, not to
         // silently share a port and steal half of someone else's datagrams.
-        DatagramSocket(null).apply {
-            soTimeout = SOCKET_POLL_TIMEOUT_MS
-            bind(InetSocketAddress(listenPort))
-            bindToLocalNetwork(this)
+        val created = DatagramSocket(null)
+        try {
+            created.soTimeout = SOCKET_POLL_TIMEOUT_MS
+            created.bind(InetSocketAddress(listenPort))
+            bindToLocalNetwork(created)
+            created
+        } catch (e: Exception) {
+            created.close() // a failed bind must not leak the unbound socket
+            throw e
         }
     } catch (e: Exception) {
         logInfo("UDP $listenPort unavailable; reverse discovery is off", e)
