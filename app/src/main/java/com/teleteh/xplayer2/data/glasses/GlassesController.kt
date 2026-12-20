@@ -134,7 +134,10 @@ class GlassesController(private val appContext: Context) {
                     val dev = intent.usbDevice() ?: return
                     val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
                     if (granted) {
-                        if (dev.matchedDevice()?.brand == Brand.VITURE) {
+                        if (dev.matchedDevice()?.selfManaged == true) {
+                            // Never opened, also when a grant arrives from elsewhere.
+                            notifyState()
+                        } else if (dev.matchedDevice()?.brand == Brand.VITURE) {
                             // VITURE: never open/claim the device ourselves — the SDK owns it.
                             // Now that the grant exists, (re)init the SDK.
                             device = dev
@@ -249,6 +252,7 @@ class GlassesController(private val appContext: Context) {
      */
     fun requestPermissionAgain() {
         val dev = device ?: findAttachedGlasses() ?: return
+        if (dev.matchedDevice()?.selfManaged == true) return
         if (!usbManager.hasPermission(dev)) requestUsbPermission(dev) else reprobeIfPermitted()
     }
 
@@ -936,10 +940,12 @@ class GlassesController(private val appContext: Context) {
         // USB interface that takes the toggle command, when the model needs one in particular
         // (the RayNeo GT does: interface 5). Null = the first HID interface.
         val hidInterface: Int? = null,
-        // Detected, but never opened: no USB permission prompt, no HID claim, no MCU command. For
-        // glasses whose MCU protocol is not known (xbx a01 / a01+): claiming their HID interfaces
-        // stops the glasses' own menu, and on the a01+ the sound left the glasses (issue #15). The
-        // user switches 2D/3D in the glasses' menu.
+        // Detected, but never opened: no USB permission prompt, no HID claim, no MCU command. The
+        // user switches 2D/3D with the glasses' own button. Used for xbx a01 / a01+ (issue #15):
+        // their MCU is HID interface 0 (we send on 6 or 4), the set-mode command 0x08 takes a 4-byte
+        // value with other mode numbers (0x12 2D, 0x13 half-width SBS; full-width SBS unknown), and
+        // after detection was added the sound left the glasses on an a01+. Sources: the protocol
+        // notes of jayrinaldime/xbx-driver-macos and ermay12/xrdesk (NOTES-xreal.md).
         val selfManaged: Boolean = false,
     )
 
@@ -985,6 +991,13 @@ class GlassesController(private val appContext: Context) {
         } catch (_: Throwable) { false }
 
         /**
+         * True for a model that is detected but never opened or sent anything (see
+         * [SupportedDevice.selfManaged]). Other controllers that talk to glasses check it too.
+         */
+        fun isSelfManagedModel(brand: Brand, model: String): Boolean =
+            SUPPORTED_DEVICES.any { it.brand == brand && it.model == model && it.selfManaged }
+
+        /**
          * Models of the known glasses plugged in right now, keyed by brand. Empty when the USB
          * identity is not readable or no known pair is attached; an unknown pair (a plain DisplayPort
          * dongle, newer hardware) does not show up here.
@@ -1011,9 +1024,7 @@ class GlassesController(private val appContext: Context) {
             SupportedDevice(0x3318, 0x0438, Brand.XREAL, "One"),
             SupportedDevice(0x3318, 0x043e, Brand.XREAL, "One S"),
             SupportedDevice(0x3318, 0x043d, Brand.XREAL, "One S"),
-            // xbx a01 / a01+: USB HID like the Air line (XRLinuxDriver uses the HID transport for
-            // them). The panel has a 3840x1080 3D mode; the MCU display-mode write is not yet
-            // confirmed on real hardware (XRLinuxDriver marks SBS as unsupported for these PIDs).
+            // xbx a01 / a01+: detected only, never opened (see SupportedDevice.selfManaged).
             SupportedDevice(0x3318, 0x0440, Brand.XREAL, "xbx a01", selfManaged = true),
             SupportedDevice(0x3318, 0x0442, Brand.XREAL, "xbx a01+", selfManaged = true),
 

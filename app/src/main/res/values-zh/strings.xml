@@ -73,7 +73,7 @@
     <string name="glasses_not_3d_warning">眼镜似乎未处于3D模式——画面将无法正常显示。请将眼镜切换到3D（SBS）模式。</string>
     <string name="glasses_send_failed">切换眼镜模式失败</string>
     <string name="glasses_brand_unsupported">切换眼镜显示模式需要 %1$s 的闭源SDK，该SDK未包含在应用中。请使用眼镜的物理菜单更改模式。</string>
-    <string name="glasses_self_managed">%1$s 在自己的菜单中切换 2D/3D：打开眼镜菜单并选择 3D（左右格式）。XPlayer2 不向这款眼镜发送命令，因此其菜单和声音照常工作。</string>
+    <string name="glasses_xbx_manual">%1$s 在眼镜上切换 2D/3D：长按 X 键开启 3D（全宽左右格式），再次长按返回 2D。拔下眼镜后 3D 会关闭。全宽左右格式需要手机输出 3840 × 1080；如果画面变黑，请返回 2D。XPlayer2 不向这款眼镜发送命令。</string>
     <string name="glasses_rayneo_manual">RayNeo Air 在眼镜上切换 2D/3D：同时按下音量键（左镜腿）和亮度键（右镜腿）。断开连接后 3D 会自动关闭。</string>
     <string name="glasses_not_connected">未在USB上检测到支持的XR眼镜。请连接眼镜（XREAL Air / Air 2 / Air 2 Pro / Air 2 Ultra / One / One Pro / One S）并授予USB权限。</string>
     <!-- 已连接的眼镜未上报品牌/型号时，对话框标题使用的备用名称（MainActivity） -->

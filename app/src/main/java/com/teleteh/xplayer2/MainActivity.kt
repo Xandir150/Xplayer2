@@ -848,7 +848,7 @@ class MainActivity : AppCompatActivity() {
             val brand = glasses.currentBrand()?.name ?: getString(R.string.glasses_fallback_name)
             val model = glasses.currentModel().orEmpty()
             val message = when {
-                glasses.isSelfManaged() -> getString(R.string.glasses_self_managed, "$brand $model".trim())
+                glasses.isSelfManaged() -> getString(R.string.glasses_xbx_manual, "$brand $model".trim())
                 glasses.currentBrand() == GlassesController.Brand.RAYNEO -> getString(R.string.glasses_rayneo_manual)
                 else -> getString(R.string.glasses_brand_unsupported, brand)
             }

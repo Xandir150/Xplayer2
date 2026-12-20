@@ -73,7 +73,7 @@
     <string name="glasses_not_3d_warning">Parece que las gafas no están en modo 3D — la imagen no se verá bien. Cambie las gafas al modo 3D (SBS).</string>
     <string name="glasses_send_failed">Error al cambiar el modo de las gafas</string>
     <string name="glasses_brand_unsupported">El cambio de modo requiere el SDK propietario de %1$s, no incluido. Use el menú físico de las gafas.</string>
-    <string name="glasses_self_managed">%1$s cambia 2D/3D en su propio menú: abre el menú de las gafas y elige 3D (lado a lado). XPlayer2 no envía comandos a estas gafas, así que su menú y su sonido siguen funcionando con normalidad.</string>
+    <string name="glasses_xbx_manual">%1$s cambian 2D/3D en las propias gafas: mantén pulsado el botón X para activar el 3D (lado a lado completo) y vuelve a mantenerlo pulsado para volver a 2D. El 3D se desactiva al desconectar las gafas. El lado a lado completo necesita un teléfono que envíe 3840 × 1080; si la imagen se queda en negro, vuelve a 2D. XPlayer2 no envía comandos a estas gafas.</string>
     <string name="glasses_rayneo_manual">RayNeo Air cambia 2D/3D en las propias gafas: pulsa a la vez el botón de Volumen (patilla izquierda) y el de Brillo (patilla derecha). El 3D se desactiva al desconectar.</string>
     <string name="glasses_not_connected">No se detectaron gafas XR en USB. Conecte las gafas (XREAL Air / Air 2 / Air 2 Pro / Air 2 Ultra / One / One Pro / One S) y conceda permiso USB.</string>
     <!-- Título del diálogo cuando las gafas conectadas no informan marca ni modelo (MainActivity) -->
