@@ -139,6 +139,9 @@ class PcLinkRemoteActivity : AppCompatActivity() {
     /** When "Type on the PC" last asked for the keyboard, uptime ms; MIN_VALUE = not asked. */
     private var keyboardAskedAtMs = Long.MIN_VALUE
 
+    /** Whether the keyboard was seen on screen since "Type on the PC" last asked for it. */
+    private var keyboardSeen = false
+
     private lateinit var gestures: GestureDetector
     private enum class SwipeAxis { NONE, HORIZONTAL, VERTICAL }
     private var swipeAxis = SwipeAxis.NONE
@@ -380,6 +383,7 @@ class PcLinkRemoteActivity : AppCompatActivity() {
         textInput = PcTextInputView(this).apply {
             onText = { s -> PcLinkSession.input()?.text(s) }
             onKey = { event -> inputSurface.onKey(event) }
+            onImeBack = { dropKeyboardFocus() }
         }
         (surface as ViewGroup).addView(textInput, 1, 1)
 
@@ -417,13 +421,13 @@ class PcLinkRemoteActivity : AppCompatActivity() {
                 if (!fromUser) return
                 haptics.tick()
                 applyMouseSpeed(progress)
+                // Here, not in onStopTrackingTouch: a key or TalkBack change never tracks a touch.
+                prefs().edit().putInt(PREF_MOUSE_SPEED_STEP, progress).apply()
             }
 
             override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
 
-            override fun onStopTrackingTouch(seekBar: SeekBar?) {
-                prefs().edit().putInt(PREF_MOUSE_SPEED_STEP, sbMouseSpeed.progress).apply()
-            }
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
         })
     }
 
@@ -433,8 +437,8 @@ class PcLinkRemoteActivity : AppCompatActivity() {
     }
 
     /** The slider shows only while it can matter: control on and a real mouse attached. */
-    private fun applyMouseSpeedVisibility() {
-        boxMouseSpeed.visibility = if (controlOn && hasPhysicalMouse()) View.VISIBLE else View.GONE
+    private fun applyMouseSpeedVisibility(mouse: Boolean = hasPhysicalMouse()) {
+        boxMouseSpeed.visibility = if (controlOn && mouse) View.VISIBLE else View.GONE
     }
 
     /**
@@ -506,17 +510,27 @@ class PcLinkRemoteActivity : AppCompatActivity() {
      */
     private fun syncPointerCapture() {
         val surface = findViewById<View>(R.id.surface)
-        applyMouseSpeedVisibility()
+        val mouse = hasPhysicalMouse()
+        applyMouseSpeedVisibility(mouse)
         // Not while the keyboard is up. Capture is requested on a *focused* view, so re-taking it
         // here would pull focus off the text view once a second and shut the IME under the user's
         // fingers. Captured events reach the same handler from either view (see [setupInput]), so
         // there is nothing to win by fighting for focus. But the text view keeps focus after the
         // keyboard is closed with the system Back, so focus alone is not the test: the keyboard on
         // screen is ([PcCaptureRule]).
+        val imeVisible = isImeVisible()
+        if (imeVisible) keyboardSeen = true
         val sinceAsked = if (keyboardAskedAtMs == Long.MIN_VALUE) Long.MAX_VALUE
         else android.os.SystemClock.uptimeMillis() - keyboardAskedAtMs
-        if (PcCaptureRule.yieldsToKeyboard(textInput.hasFocus(), isImeVisible(), sinceAsked)) return
-        val want = controlOn && hasPhysicalMouse()
+        val yields = PcCaptureRule.yieldsToKeyboard(
+            textFocused = textInput.hasFocus(),
+            imeVisible = imeVisible,
+            imeSeenSinceAsked = keyboardSeen,
+            msSinceKeyboardAsked = sinceAsked,
+            insetsReliable = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R
+        )
+        if (yields) return
+        val want = controlOn && mouse
         if (want && !surface.hasPointerCapture()) {
             capturePointer()
         } else if (!want && surface.hasPointerCapture()) {
@@ -541,6 +555,7 @@ class PcLinkRemoteActivity : AppCompatActivity() {
 
     private fun showPcKeyboard() {
         keyboardAskedAtMs = android.os.SystemClock.uptimeMillis()
+        keyboardSeen = false
         textInput.requestFocus()
         getSystemService(android.view.inputmethod.InputMethodManager::class.java)
             ?.showSoftInput(textInput, 0)
@@ -549,9 +564,18 @@ class PcLinkRemoteActivity : AppCompatActivity() {
     private fun hidePcKeyboard() {
         getSystemService(android.view.inputmethod.InputMethodManager::class.java)
             ?.hideSoftInputFromWindow(textInput.windowToken, 0)
-        // The text view keeps focus after the keyboard goes, and a focused text view kept the
-        // mouse uncaptured (see [PcCaptureRule]). Give the focus back to the pad.
+        dropKeyboardFocus()
+    }
+
+    /**
+     * The text view keeps focus after the keyboard goes, and a focused text view keeps the mouse
+     * uncaptured (see [PcCaptureRule]). Called when this screen hides the keyboard, and when Back
+     * closes it (`PcTextInputView.onImeBack`, the only signal below API 30). The next tick takes
+     * the mouse again.
+     */
+    private fun dropKeyboardFocus() {
         keyboardAskedAtMs = Long.MIN_VALUE
+        keyboardSeen = false
         if (textInput.hasFocus()) textInput.clearFocus()
     }
 

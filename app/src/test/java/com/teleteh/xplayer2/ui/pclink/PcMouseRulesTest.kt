@@ -33,29 +33,60 @@ class PcMouseRulesTest {
         assertEquals("×4.0", PcMouseSpeed.label(PcMouseSpeed.MAX_STEP))
     }
 
+    private fun yields(
+        focused: Boolean = true,
+        visible: Boolean = false,
+        seen: Boolean = false,
+        ms: Long = Long.MAX_VALUE,
+        reliable: Boolean = true
+    ) = PcCaptureRule.yieldsToKeyboard(focused, visible, seen, ms, reliable)
+
     @Test
     fun `no focus on the text view - capture goes ahead`() {
-        assertFalse(PcCaptureRule.yieldsToKeyboard(false, true, 0))
+        assertFalse(yields(focused = false, visible = true, ms = 0))
+        assertFalse(yields(focused = false, reliable = false))
     }
 
     @Test
     fun `keyboard on screen - capture waits`() {
-        assertTrue(PcCaptureRule.yieldsToKeyboard(true, true, 60_000))
+        assertTrue(yields(visible = true, seen = true, ms = 60_000))
     }
 
     @Test
-    fun `keyboard just asked for - capture waits for it to open`() {
-        assertTrue(PcCaptureRule.yieldsToKeyboard(true, false, 200))
+    fun `keyboard just asked for and not seen yet - capture waits for it to open`() {
+        assertTrue(yields(ms = 200))
+        // A cold keyboard start on a slow phone takes more than the one-second tick.
+        assertTrue(yields(ms = 2_500))
     }
 
     @Test
-    fun `keyboard closed but the text view kept focus - capture comes back`() {
+    fun `keyboard never opened - capture comes back after the opening time`() {
+        assertFalse(yields(ms = PcCaptureRule.KEYBOARD_OPENING_MS))
+    }
+
+    @Test
+    fun `keyboard was seen and is closed but the text view kept focus - capture comes back`() {
         // The bug: after "Type on the PC" the mouse stayed uncaptured for the whole session.
-        assertFalse(PcCaptureRule.yieldsToKeyboard(true, false, 5_000))
+        assertFalse(yields(seen = true, ms = 800))
     }
 
     @Test
     fun `keyboard never asked for - capture goes ahead`() {
-        assertFalse(PcCaptureRule.yieldsToKeyboard(true, false, Long.MAX_VALUE))
+        assertFalse(yields(ms = Long.MAX_VALUE))
+    }
+
+    @Test
+    fun `below API 30 a keyboard never seen in the insets keeps the old rule - it may be floating`() {
+        assertTrue(yields(visible = false, seen = false, ms = 60_000, reliable = false))
+    }
+
+    @Test
+    fun `below API 30 a docked keyboard that was seen and is gone gives the mouse back`() {
+        assertFalse(yields(visible = false, seen = true, ms = 60_000, reliable = false))
+    }
+
+    @Test
+    fun `below API 30 a keyboard on screen - capture waits`() {
+        assertTrue(yields(visible = true, seen = true, reliable = false))
     }
 }

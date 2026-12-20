@@ -38,16 +38,32 @@ object PcMouseSpeed {
  * this screen is not told), and the old rule "text view focused = keep away" then kept the mouse
  * uncaptured for the rest of the session. The keyboard being on screen is the real condition.
  *
- * [msSinceKeyboardAsked] covers the short time between asking for the keyboard and the keyboard
- * being on screen: without it, the one-second tick could take focus back before the keyboard opens.
+ * Until the keyboard has been seen on screen, the rule waits up to [KEYBOARD_OPENING_MS] after the
+ * request: a cold keyboard start on a slow phone can take seconds, and the one-second tick must not
+ * take focus back before the keyboard opens. Once it was seen, only "on screen now" counts.
+ *
+ * [insetsReliable] is false below API 30. There the IME visibility is only guessed from the bottom
+ * inset, and a floating or split keyboard adds none, so "not visible" can be wrong and taking focus
+ * would close the keyboard under the user's fingers. There "not visible" is trusted only after the
+ * guess was positive once (a docked keyboard): a floating keyboard is never seen, and the old rule
+ * (focused = wait) stays for it. The text view also drops its focus itself when Back closes the
+ * keyboard (`PcTextInputView.onImeBack`).
  */
 object PcCaptureRule {
 
-    const val KEYBOARD_OPENING_MS = 1_500L
+    const val KEYBOARD_OPENING_MS = 5_000L
 
-    fun yieldsToKeyboard(textFocused: Boolean, imeVisible: Boolean, msSinceKeyboardAsked: Long): Boolean {
+    fun yieldsToKeyboard(
+        textFocused: Boolean,
+        imeVisible: Boolean,
+        imeSeenSinceAsked: Boolean,
+        msSinceKeyboardAsked: Long,
+        insetsReliable: Boolean
+    ): Boolean {
         if (!textFocused) return false
+        if (!insetsReliable) return !(imeSeenSinceAsked && !imeVisible)
         if (imeVisible) return true
+        if (imeSeenSinceAsked) return false
         return msSinceKeyboardAsked in 0 until KEYBOARD_OPENING_MS
     }
 }
