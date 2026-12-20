@@ -41,7 +41,7 @@ class RemoteControlActivity : AppCompatActivity() {
 
     internal fun syncPlaybackFailure() {
         val player = PlayerActivity.currentInstance
-        if (player?.playbackFailure != null) {
+        if (player?.playbackFailure != null && !lockOverlay.isLocked) {
             dim.cancel()
             dim.wake()
         }
@@ -61,6 +61,40 @@ class RemoteControlActivity : AppCompatActivity() {
     private lateinit var rowScreenShape: View
     private lateinit var btnTiltLock: MaterialButton
     private lateinit var btnCurved: MaterialButton
+    private lateinit var btnPocket: MaterialButton
+    private lateinit var lockOverlay: RemoteLockOverlay
+    private var pocketLock: android.os.PowerManager.WakeLock? = null
+    private var isResumedNow = false
+
+    private fun isPocketModeEnabled(): Boolean =
+        getSharedPreferences(POCKET_PREFS, MODE_PRIVATE).getBoolean(POCKET_KEY, false)
+
+    /**
+     * Pocket mode: while the remote is up, hold the same proximity lock the dialler holds during a
+     * call. Cover the top of the phone — pocket, face down on a tray table — and its own screen
+     * switches off and stops taking touches, while the phone itself stays awake and goes on
+     * feeding the glasses.
+     *
+     * This is the nearest thing there is to "screen off, film on". The power button cannot be
+     * used for it: that puts the whole phone to sleep, and the DisplayPort output the glasses
+     * live on goes with it, which no app can prevent. Off by default, because a hand resting over
+     * the sensor blanks the remote too.
+     */
+    private fun updatePocketLock() {
+        val want = isResumedNow && isPocketModeEnabled()
+        if (want) {
+            if (pocketLock == null) {
+                val pm = getSystemService(android.os.PowerManager::class.java)
+                val level = android.os.PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK
+                if (pm != null && pm.isWakeLockLevelSupported(level)) {
+                    pocketLock = pm.newWakeLock(level, "xplayer2:pocket").apply { setReferenceCounted(false) }
+                }
+            }
+            pocketLock?.let { if (!it.isHeld) it.acquire() }
+        } else {
+            pocketLock?.let { if (it.isHeld) it.release() }
+        }
+    }
     private lateinit var tvScreenSize: TextView
     private lateinit var btnResizeMode: MaterialButton
     private lateinit var btnVolumeBoost: MaterialButton
@@ -202,6 +236,36 @@ class RemoteControlActivity : AppCompatActivity() {
             PlayerActivity.currentInstance?.recenterHeadLock()
         }
 
+        // Lock screen: black, touch-proof, glasses keep playing — see [RemoteLockOverlay].
+        lockOverlay = RemoteLockOverlay(this, onHaptic = { hapticHeavy() }) {
+            // Back to the lit remote; the idle dim takes over again from here.
+            updateButtons()
+            dim.schedule()
+        }
+        // Unlocking is a touch-and-hold, and every key is swallowed while locked: without a
+        // touchscreen (a TV or box with a D-pad remote) the lock could never be undone.
+        if (!packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN)) {
+            findViewById<MaterialButton>(R.id.btnLockScreen).visibility = View.GONE
+        }
+        findViewById<MaterialButton>(R.id.btnLockScreen).setOnClickListener {
+            hapticHeavy()
+            dim.cancel()
+            lockOverlay.lock()
+        }
+
+        // Pocket mode — see [updatePocketLock].
+        btnPocket = findViewById(R.id.btnPocket)
+        btnPocket.setOnClickListener {
+            hapticClick()
+            val on = !isPocketModeEnabled()
+            getSharedPreferences(POCKET_PREFS, MODE_PRIVATE).edit().putBoolean(POCKET_KEY, on).apply()
+            updatePocketLock()
+            updateButtons()
+            if (on) {
+                android.widget.Toast.makeText(this, R.string.remote_pocket_hint, android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+
         // Tilt lock and curved screen — both only mean something while the screen is pinned.
         rowScreenShape = findViewById(R.id.rowScreenShape)
         btnTiltLock = findViewById(R.id.btnTiltLock)
@@ -294,6 +358,7 @@ class RemoteControlActivity : AppCompatActivity() {
         // then redraws its full player UI on the phone even though the glasses still own the
         // video — confusing for users and looks like a second concurrent player.
         onBackPressedDispatcher.addCallback(this) {
+            if (lockOverlay.isLocked) return@addCallback   // a back swipe in a pocket is not a wish
             val intent = Intent(this@RemoteControlActivity, MainActivity::class.java).apply {
                 addFlags(
                     Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
@@ -669,6 +734,8 @@ class RemoteControlActivity : AppCompatActivity() {
 
     override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
         if (ev == null) return super.dispatchTouchEvent(ev)
+        // Locked: nothing reaches the remote; only the hold on the lock itself does anything.
+        if (lockOverlay.isLocked) return lockOverlay.onTouch(ev)
         if (dim.isDimmed) {
             // Dark (or fading) screen: any touch just wakes it, and is consumed — nothing ever
             // reaches the controls underneath, so a blind grab of the phone can't mis-tap
@@ -691,6 +758,15 @@ class RemoteControlActivity : AppCompatActivity() {
         // firing while the user is navigating, and wake on the first key when already dimmed.
         // Without this, on a TV/box (no touchscreen) the screen dims after 5 s and navigation
         // appears frozen.
+        if (lockOverlay.isLocked) {
+            // Volume still works from the pocket; everything else waits for the unlock.
+            return when (event.keyCode) {
+                KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE,
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK ->
+                    super.dispatchKeyEvent(event)
+                else -> true
+            }
+        }
         if (event.action == KeyEvent.ACTION_DOWN) {
             if (dim.isDimmed) {
                 dim.wake()
@@ -713,14 +789,21 @@ class RemoteControlActivity : AppCompatActivity() {
         updateProgress()
         handler.post(updateRunnable)
         failureDialog.resume(PlayerActivity.currentInstance)
-        // Start dim timer
-        dim.schedule()
+        // Start dim timer — unless the lock screen is up, which is its own kind of dark and must
+        // not be woken by the dim's any-touch rule.
+        if (lockOverlay.isLocked) lockOverlay.reapply() else dim.schedule()
+        isResumedNow = true
+        updatePocketLock()
     }
 
     override fun onPause() {
         failureDialog.pause()
         super.onPause()
+        isResumedNow = false
+        updatePocketLock()
         handler.removeCallbacks(updateRunnable)
+        // A hold in progress must not finish (and unlock) on a paused window.
+        lockOverlay.onPause()
         // Hands the window back lit, with the system bars visible.
         dim.onPause()
     }
@@ -746,6 +829,8 @@ class RemoteControlActivity : AppCompatActivity() {
     }
 
     companion object {
+        private const val POCKET_PREFS = "remote"
+        private const val POCKET_KEY = "pocket_mode"
         /** Live remote-control instance, so PlayerActivity can dismiss it when the goggles come
          *  off and playback moves back to the phone screen. */
         @Volatile
@@ -793,7 +878,11 @@ class RemoteControlActivity : AppCompatActivity() {
         // screen immediately and disarms the timer; resuming re-arms it.
         if (lastKnownPlaying != isPlaying) {
             lastKnownPlaying = isPlaying
-            if (isPlaying) {
+            // Under the lock screen the dim stays out of it: a dim that fired there would leave
+            // its own black overlay up, over a lit backlight, after the unlock.
+            if (lockOverlay.isLocked) {
+                // nothing to arm; unlocking re-arms the dim
+            } else if (isPlaying) {
                 dim.schedule()
             } else {
                 dim.cancel()
@@ -828,6 +917,9 @@ class RemoteControlActivity : AppCompatActivity() {
         btnHeadLock.isChecked = headLock
         applyButtonStyle(btnHeadLock, headLock)
         btnRecenter.visibility = if (headLock) View.VISIBLE else View.GONE
+        val pocket = isPocketModeEnabled()
+        btnPocket.isChecked = pocket
+        applyButtonStyle(btnPocket, pocket)
         rowScreenSize.visibility = if (headLock) View.VISIBLE else View.GONE
         rowScreenShape.visibility = if (headLock) View.VISIBLE else View.GONE
         val tilt = player.isTiltLockEnabled()

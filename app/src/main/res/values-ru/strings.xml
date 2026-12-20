@@ -57,6 +57,10 @@
     <string name="remote_screen_larger">Увеличить экран</string>
     <string name="remote_tilt_lock">Лёжа</string>
     <string name="remote_curved">Изогнутый</string>
+    <string name="remote_lock_screen">Заблокировать экран</string>
+    <string name="remote_lock_hint">Удерживайте замок, чтобы разблокировать</string>
+    <string name="remote_pocket_mode">Режим «в кармане»</string>
+    <string name="remote_pocket_hint">Закройте верх телефона (в кармане или экраном вниз) — его экран погаснет, а очки продолжат показывать. Кнопка питания выключит и очки.</string>
     <string name="remote_shift">Сдвиг</string>
     <string name="swap_eyes_off">Поменять местами изображения для левого и правого глаза (выкл.)</string>
     <string name="swap_eyes_on">Изображения для левого и правого глаза поменяны местами (вкл.)</string>

@@ -59,6 +59,10 @@ object HeadLockMath {
      */
     const val FOLLOW_SMOOTH_SEC = 0.9f
 
+    /** The same two figures at full roughness — see [follow]. */
+    const val FOLLOW_ROUGH_DEAD_DEG = 5f
+    const val FOLLOW_ROUGH_SMOOTH_SEC = 2.2f
+
     /**
      * One step of smooth follow. The screen, pinned at ([yawZero], [pitchZero]) and currently
      * moving at ([yawVel], [pitchVel]) °/s, is eased toward the head ([yaw], [pitch]).
@@ -77,11 +81,18 @@ object HeadLockMath {
         yawZero: Float, pitchZero: Float,
         yawVel: Float, pitchVel: Float,
         yaw: Float, pitch: Float,
-        dtSec: Float
+        dtSec: Float,
+        roughness: Float = 0f
     ): FloatArray {
         val dt = dtSec.coerceIn(0f, 0.1f)
-        val y = smoothDamp(VirtualDesktopMath.normalizeDeg(yaw - yawZero), yawVel, dt)
-        val p = smoothDamp(pitch - pitchZero, pitchVel, dt)
+        // In a vehicle being thrown about the head is shaken through several degrees it never
+        // meant to turn. Chasing those would make the screen wander with every bump, so while the
+        // ride is rough ([roughness] 0..1) the screen ignores more and comes after the head later.
+        val r = roughness.coerceIn(0f, 1f)
+        val dead = FOLLOW_DEAD_DEG + (FOLLOW_ROUGH_DEAD_DEG - FOLLOW_DEAD_DEG) * r
+        val smooth = FOLLOW_SMOOTH_SEC + (FOLLOW_ROUGH_SMOOTH_SEC - FOLLOW_SMOOTH_SEC) * r
+        val y = smoothDamp(VirtualDesktopMath.normalizeDeg(yaw - yawZero), yawVel, dt, dead, smooth)
+        val p = smoothDamp(pitch - pitchZero, pitchVel, dt, dead, smooth)
         return floatArrayOf(VirtualDesktopMath.normalizeDeg(yawZero + y[0]), pitchZero + p[0], y[1], p[1])
     }
 
@@ -89,14 +100,17 @@ object HeadLockMath {
      * How far to move this step, and the new velocity, given the remaining [error] to the head.
      * The dead zone is taken off the error first, so the screen comes to rest at its edge.
      */
-    private fun smoothDamp(error: Float, velocity: Float, dt: Float): FloatArray {
+    private fun smoothDamp(
+        error: Float, velocity: Float, dt: Float,
+        deadDeg: Float = FOLLOW_DEAD_DEG, smoothSec: Float = FOLLOW_SMOOTH_SEC
+    ): FloatArray {
         if (dt <= 0f) return floatArrayOf(0f, velocity)
         val target = when {
-            error > FOLLOW_DEAD_DEG -> error - FOLLOW_DEAD_DEG
-            error < -FOLLOW_DEAD_DEG -> error + FOLLOW_DEAD_DEG
+            error > deadDeg -> error - deadDeg
+            error < -deadDeg -> error + deadDeg
             else -> 0f
         }
-        val omega = 2f / FOLLOW_SMOOTH_SEC
+        val omega = 2f / smoothSec
         val x = omega * dt
         val decay = 1f / (1f + x + 0.48f * x * x + 0.235f * x * x * x)
         val change = -target

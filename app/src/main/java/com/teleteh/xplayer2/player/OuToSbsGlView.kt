@@ -94,7 +94,8 @@ class OuToSbsGlView @JvmOverloads constructor(
 
     /**
      * `[yaw, pitch, roll]` degrees in the tracker's convention, optionally followed by an IMU
-     * session number (a change re-centres the screen), or null when no IMU is flowing.
+     * session number (a change re-centres the screen) and then by how rough the ride is, 0..1
+     * (a following screen is lazier while it lasts), or null when no IMU is flowing.
      */
     @Volatile private var orientationProvider: (() -> FloatArray?)? = null
     @Volatile private var worldFixed = false
@@ -934,7 +935,8 @@ class OuToSbsGlView @JvmOverloads constructor(
                     pitchZeroDeg = pose[1]
                 } else if (smoothFollow) {
                     val f = HeadLockMath.follow(
-                        yawZeroDeg, pitchZeroDeg, yawVel, pitchVel, pose[0], pose[1], dt
+                        yawZeroDeg, pitchZeroDeg, yawVel, pitchVel, pose[0], pose[1], dt,
+                        roughness = if (pose.size > 4) pose[4] else 0f
                     )
                     yawZeroDeg = f[0]
                     pitchZeroDeg = f[1]

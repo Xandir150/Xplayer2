@@ -198,6 +198,28 @@ class HeadLockMathTest {
     }
 
     @Test
+    fun `in a rough ride the screen ignores more and follows later`() {
+        // 4 degrees off: past the calm dead zone, inside the rough one.
+        var calm = floatArrayOf(0f, 0f, 0f, 0f)
+        var rough = floatArrayOf(0f, 0f, 0f, 0f)
+        repeat(120) {
+            calm = HeadLockMath.follow(calm[0], calm[1], calm[2], calm[3], 4f, 0f, 1f / 60f)
+            rough = HeadLockMath.follow(rough[0], rough[1], rough[2], rough[3], 4f, 0f, 1f / 60f, roughness = 1f)
+        }
+        assertTrue("calm should have started after it, was ${calm[0]}", calm[0] > 0.5f)
+        assertEquals(0f, rough[0], eps)
+
+        // A real turn of the head is still followed, just more slowly.
+        var far = floatArrayOf(0f, 0f, 0f, 0f)
+        var farCalm = floatArrayOf(0f, 0f, 0f, 0f)
+        repeat(60) {
+            far = HeadLockMath.follow(far[0], far[1], far[2], far[3], 30f, 0f, 1f / 60f, roughness = 1f)
+            farCalm = HeadLockMath.follow(farCalm[0], farCalm[1], farCalm[2], farCalm[3], 30f, 0f, 1f / 60f)
+        }
+        assertTrue(far[0] > 1f && far[0] < farCalm[0])
+    }
+
+    @Test
     fun `follow takes the short way round the 180 seam`() {
         val r = hold(-165f, 0f, 0.5f, floatArrayOf(170f, 0f, 0f, 0f))
         assertTrue("moved forward through the seam, was ${r[0]}", r[0] > 170f || r[0] < -165f)
