@@ -680,6 +680,7 @@ class GlassesController(private val appContext: Context) {
         val dev = device ?: return
         val conn = connection ?: return
         headOrientation.reset()
+        imuSession++
         imuHasSample = false
         val reader = XrealImuReader(dev, conn)
         imuReader = reader
@@ -715,6 +716,13 @@ class GlassesController(private val appContext: Context) {
      * flowing (not XREAL / not started / no samples yet). World-anchored visuals (the screensaver
      * platform) draw only when this is non-null.
      */
+    /**
+     * Counts IMU stream starts. Each start resets the head orientation to zero, so a reader that
+     * stored an angle as its reference must take a new one when this changes.
+     */
+    @Volatile var imuSession: Int = 0
+        private set
+
     fun headOrientationDegrees(): FloatArray? {
         if (imuReader == null || !headOrientation.hasSamples()) return null
         return floatArrayOf(headOrientation.yawDeg, headOrientation.pitchDeg, headOrientation.rollDeg)

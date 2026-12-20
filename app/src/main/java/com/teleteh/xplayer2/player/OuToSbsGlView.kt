@@ -92,7 +92,10 @@ class OuToSbsGlView @JvmOverloads constructor(
     // screen stays where it is while the head turns. Everything upstream of "where does the quad
     // go" — OU/SBS halves, Lazy 3D, eye swap, shifts, aspect modes — is untouched.
 
-    /** `[yaw, pitch, roll]` degrees in the tracker's convention, or null when no IMU is flowing. */
+    /**
+     * `[yaw, pitch, roll]` degrees in the tracker's convention, optionally followed by an IMU
+     * session number (a change re-centres the screen), or null when no IMU is flowing.
+     */
     @Volatile private var orientationProvider: (() -> FloatArray?)? = null
     @Volatile private var worldFixed = false
 
@@ -113,8 +116,9 @@ class OuToSbsGlView @JvmOverloads constructor(
     /**
      * Where the pinned screen is on the panel right now, for views laid over the picture that must
      * move with it. Called on the main thread once per vsync while the screen is pinned with
-     * `(ndcX, ndcY, rollDeg, scale)` — centre offset in eye-viewport NDC (y up), the head's roll
-     * and the screen's size — and once with null when it goes back to riding with the head.
+     * `(ndcX, ndcY, rollDeg, scale, eyeW, eyeH)` — centre offset in eye-viewport NDC (y up), the
+     * head's roll, the screen's size and the eye viewport's size in panel pixels — and once with
+     * null when it goes back to riding with the head.
      */
     var onScreenPose: ((FloatArray?) -> Unit)? = null
     private var poseWasPublished = false
@@ -407,6 +411,7 @@ class OuToSbsGlView @JvmOverloads constructor(
         private var yawVel = 0f
         private var pitchVel = 0f
         private var lastPoseNanos = 0L
+        private var lastImuSession = Float.NaN
         private var yawZeroDeg = 0f
         private var pitchZeroDeg = 0f
         private var frameView: FloatArray? = null
@@ -915,6 +920,12 @@ class OuToSbsGlView @JvmOverloads constructor(
                 val now = System.nanoTime()
                 val dt = if (lastPoseNanos == 0L) 0f else (now - lastPoseNanos) / 1e9f
                 lastPoseNanos = now
+                // A new IMU session starts again from zero: the old reference would put the
+                // screen off to the side.
+                if (pose.size >= 4 && pose[3] != lastImuSession) {
+                    lastImuSession = pose[3]
+                    recenterPending = true
+                }
                 if (recenterPending) {
                     recenterPending = false
                     yawVel = 0f
@@ -937,15 +948,25 @@ class OuToSbsGlView @JvmOverloads constructor(
                 )
             } else {
                 lastPoseNanos = 0L
+                // No head data while pinned: the stream stopped, and a restart counts from zero.
+                // Take a new reference when the data comes back.
+                if (worldFixed) recenterPending = true
                 null
             }
             screenPose = frameView?.let { v ->
-                // One eye's viewport: half the panel whenever the picture is drawn per eye.
-                val perEye = lazy3d || sbsEnabled.get() || duplicateMonoToSbs.get()
+                // One eye's viewport: half the panel whenever the picture is drawn per eye. Lazy 3D
+                // draws per eye only once a depth map exists; before that it draws full screen.
+                val perEye = (lazy3d && depthReady && depthTextureId != 0) ||
+                    sbsEnabled.get() || duplicateMonoToSbs.get()
                 val eyeW = if (perEye) surfaceWidth / 2 else surfaceWidth
                 if (eyeW <= 0 || surfaceHeight <= 0 || pose == null) null
                 else HeadLockMath.screenCentreNdc(v, eyeW, surfaceHeight, pixelAspectFor(eyeW))
-                    ?.let { c -> floatArrayOf(c[0], c[1], if (rollWithHead) 0f else pose[2], screenScale) }
+                    ?.let { c ->
+                        floatArrayOf(
+                            c[0], c[1], if (rollWithHead) 0f else pose[2], screenScale,
+                            eyeW.toFloat(), surfaceHeight.toFloat()
+                        )
+                    }
             }
 
             GLES20.glUseProgram(program)

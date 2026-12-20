@@ -75,7 +75,6 @@
     <string name="glasses_mode_current">Current: %1$s — tap to switch</string>
     <string name="glasses_mode_2d">2D %1$dHz</string>
     <string name="glasses_mode_3d_sbs">3D SBS %1$dHz</string>
-    <string name="glasses_mode_3d_half">3D half-SBS %1$dHz (1920×1080)</string>
     <!-- VITURE: plain 2D/3D (no Hz variants) -->
     <string name="glasses_mode_2d_plain">2D</string>
     <string name="glasses_mode_3d_plain">3D (SBS)</string>

@@ -74,7 +74,6 @@
     <string name="glasses_mode_current">当前：%1$s — 点按切换</string>
     <string name="glasses_mode_2d">2D %1$dHz</string>
     <string name="glasses_mode_3d_sbs">3D SBS %1$dHz</string>
-    <string name="glasses_mode_3d_half">3D 半宽 SBS %1$dHz (1920×1080)</string>
     <!-- VITURE：仅 2D/3D，没有 Hz 变体 -->
     <string name="glasses_mode_2d_plain">2D</string>
     <string name="glasses_mode_3d_plain">3D（SBS）</string>

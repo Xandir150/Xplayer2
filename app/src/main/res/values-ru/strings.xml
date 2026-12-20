@@ -71,7 +71,6 @@
     <string name="glasses_mode_current">Сейчас: %1$s — нажмите для смены</string>
     <string name="glasses_mode_2d">2D %1$d Гц</string>
     <string name="glasses_mode_3d_sbs">3D SBS %1$d Гц</string>
-    <string name="glasses_mode_3d_half">3D half-SBS %1$d Гц (1920×1080)</string>
     <!-- VITURE: обычные 2D/3D без вариантов по герцовке -->
     <string name="glasses_mode_2d_plain">2D</string>
     <string name="glasses_mode_3d_plain">3D (SBS)</string>

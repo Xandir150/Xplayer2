@@ -3505,6 +3505,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         GlassesStage.claim(this)
         stopLocalPlayback()
         pcLinkHost = host
+        // The film's world-fixed screen and its IMU wish must not carry over into the desktop:
+        // without SPACES_MODE PC Link reuses the film's presentation.
+        updatePcLinkImu()
         // A new session even when it is the same PC at the same address: whatever a reader has
         // collected describes the one that just ended, and splicing the two would draw a minute
         // that never happened.
@@ -3712,6 +3715,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // paths. This also turns the IMU off via updatePcLinkImu() inside dismissPresentation().
         if (presentation?.isWorldFixedDesktop == true) dismissPresentation()
         pcLinkHost = null
+        // The other way round: the film's world-fixed screen applies again on the presentation
+        // that PC Link was using.
+        updatePcLinkImu()
         pcLinkServerName = ""
         pcLinkServerId = null
         pcLinkStore = null
@@ -4088,7 +4094,13 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // PC Link keeps its own renderer and its own rule, so the two never apply at once.
         val film = if (isPcLinkMode) null else presentation?.renderView
         val headLock = film != null && isHeadLockEnabled()
-        if (headLock) film?.setOrientationProvider { acquiredGlasses?.headOrientationDegrees() }
+        // The fourth value is the IMU session: a restarted stream counts from zero again, and the
+        // renderer re-centres when it sees a new session.
+        if (headLock) film?.setOrientationProvider {
+            acquiredGlasses?.let { g ->
+                g.headOrientationDegrees()?.let { floatArrayOf(it[0], it[1], it[2], g.imuSession.toFloat()) }
+            }
+        }
         presentation?.renderView?.setSmoothFollow(headLockMode() == HEAD_LOCK_FOLLOW)
         presentation?.renderView?.setScreenScale(headLockScale())
         presentation?.renderView?.setRollWithHead(isTiltLockEnabled())

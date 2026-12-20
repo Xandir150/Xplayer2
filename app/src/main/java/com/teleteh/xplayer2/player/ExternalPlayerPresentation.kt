@@ -135,11 +135,17 @@ class ExternalPlayerPresentation(
             v.translationX = 0f; v.translationY = 0f; v.rotation = 0f; v.scaleX = 1f; v.scaleY = 1f
             return
         }
-        // NDC is −1..1 across one eye with y up; views measure in pixels with y down. The parent
-        // is exactly one eye wide (the mirror layout halves it on a 3D panel). The world turns
-        // counter-clockwise on the panel when the head rolls right, and views rotate clockwise.
-        v.translationX = pose[0] * parent.width / 2f
-        v.translationY = -pose[1] * parent.height / 2f
+        // NDC is −1..1 across one eye viewport with y up; views measure in pixels with y down.
+        // pose[4] and pose[5] are that viewport's size in panel pixels. The parent is not always
+        // one eye wide (the mirror layout halves it only on an ultrawide panel), so the offset is
+        // taken from the viewport, not from the parent. The GL view and the overlay are both
+        // full-panel views on the same display, so the pixels are the same.
+        // The world turns counter-clockwise on the panel when the head rolls right, and views
+        // rotate clockwise.
+        val eyeW = if (pose.size >= 6) pose[4] else parent.width.toFloat()
+        val eyeH = if (pose.size >= 6) pose[5] else parent.height.toFloat()
+        v.translationX = pose[0] * eyeW / 2f
+        v.translationY = -pose[1] * eyeH / 2f
         v.rotation = -pose[2]
         v.scaleX = pose[3]
         v.scaleY = pose[3]

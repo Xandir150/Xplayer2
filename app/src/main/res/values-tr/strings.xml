@@ -68,7 +68,6 @@
     <string name="glasses_mode_current">Geçerli: %1$s — değiştirmek için dokunun</string>
     <string name="glasses_mode_2d">2D %1$dHz</string>
     <string name="glasses_mode_3d_sbs">3D SBS %1$dHz</string>
-    <string name="glasses_mode_3d_half">3D yarım SBS %1$dHz (1920×1080)</string>
     <string name="glasses_mode_2d_plain">2D</string>
     <string name="glasses_mode_3d_plain">3D (SBS)</string>
     <string name="glasses_disabled_while_playing">Gözlük modunu değiştirmek için oynatmayı duraklatın</string>
