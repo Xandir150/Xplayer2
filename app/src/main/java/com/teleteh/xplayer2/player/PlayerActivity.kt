@@ -2613,6 +2613,12 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // remote is what's in front on the phone — a dialog on the backgrounded player never shows.
         val host: android.app.Activity = RemoteControlActivity.currentInstance ?: this
         if (host.isFinishing || host.isDestroyed) return
+        // xbx a01 / a01+ switch with their own X button: the generic text does not say how, and the
+        // longer guide must not vanish after 5 s, so it stays until OK.
+        GlassesController.attachedSelfManagedLabel(this)?.let { label ->
+            com.teleteh.xplayer2.ui.XbxGuide.show(host, label, offerHide = false)
+            return
+        }
         try {
             val dlg = AlertDialog.Builder(host)
                 .setMessage(R.string.glasses_not_3d_warning)

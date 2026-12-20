@@ -275,13 +275,15 @@ class XrealOneController private constructor(
 
         /**
          * Glasses are worth probing when something is attached, unless the USB identity says they
-         * are another brand or an XREAL Air (which has no control port). An unreadable identity (a
+         * are another brand, an XREAL Air (which has no control port) or a self-managed model that
+         * must get no command at all (xbx a01 / a01+, issue #15). An unreadable identity (a
          * plain dongle, newer hardware) must not rule the glasses out: the probe itself is the gate.
          */
         fun isEligible(presentOnPhone: Boolean, models: Map<GlassesController.Brand, String>): Boolean {
             if (!presentOnPhone) return false
             if (models.isEmpty()) return true
             val xreal = models[GlassesController.Brand.XREAL] ?: return false
+            if (GlassesController.isSelfManagedModel(GlassesController.Brand.XREAL, xreal)) return false
             return !xreal.startsWith("Air")
         }
 

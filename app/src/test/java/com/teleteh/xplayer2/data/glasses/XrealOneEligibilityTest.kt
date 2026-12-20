@@ -25,6 +25,9 @@ class XrealOneEligibilityTest {
         assertTrue(XrealOneController.isEligible(true, mapOf(Brand.XREAL to "One Pro")))
         assertTrue(XrealOneController.isEligible(true, mapOf(Brand.XREAL to "One S")))
         assertFalse(XrealOneController.isEligible(true, mapOf(Brand.XREAL to "Air 2 Pro")))
+        // xbx a01 / a01+ are self-managed: no probe, no command (issue #15).
+        assertFalse(XrealOneController.isEligible(true, mapOf(Brand.XREAL to "xbx a01")))
+        assertFalse(XrealOneController.isEligible(true, mapOf(Brand.XREAL to "xbx a01+")))
         assertFalse(XrealOneController.isEligible(true, mapOf(Brand.VITURE to "Luma")))
         assertFalse(XrealOneController.isEligible(true, mapOf(Brand.ROKID to "Air/Max")))
     }
