@@ -218,6 +218,7 @@
     <string name="pclink_input_control">Mouse and keyboard</string>
     <string name="pclink_input_absolute">Pad is the screen</string>
     <string name="pclink_input_keyboard">Type on the PC</string>
+    <string name="pclink_input_mouse_speed">Mouse speed</string>
     <string name="pclink_input_hint_ready">Drag to move, tap to click, two fingers to scroll</string>
     <string name="pclink_input_hint_absolute">Tap a spot on the pad to send the cursor there</string>
     <string name="pclink_input_hint_captured">Mouse captured — Back releases it</string>
