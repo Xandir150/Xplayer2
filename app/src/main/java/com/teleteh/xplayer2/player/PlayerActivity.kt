@@ -4124,11 +4124,11 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     /**
      * The user's wish, remembered across films: [HEAD_LOCK_OFF] (the screen rides with the head),
      * [HEAD_LOCK_PINNED] (it stays where it was put) or [HEAD_LOCK_FOLLOW] (pinned, but it comes
-     * back in front once the head has turned well away). Follow by default — it needs no upkeep,
-     * and without head data none of the three changes anything.
+     * back in front once the head has turned well away). Off by default: head tracking starts
+     * only when the user turns it on from the remote.
      */
     fun headLockMode(): Int =
-        getSharedPreferences(HEAD_LOCK_PREFS, MODE_PRIVATE).getInt(HEAD_LOCK_MODE_KEY, HEAD_LOCK_FOLLOW)
+        getSharedPreferences(HEAD_LOCK_PREFS, MODE_PRIVATE).getInt(HEAD_LOCK_MODE_KEY, HEAD_LOCK_OFF)
 
     fun isHeadLockEnabled(): Boolean = headLockMode() != HEAD_LOCK_OFF
 
