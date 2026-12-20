@@ -547,7 +547,12 @@ class PcLinkRemoteActivity : AppCompatActivity() {
         // and taking focus off the text view would leave a newly picked keyboard nothing to type
         // into. Keep the "seen" time fresh, so regaining focus starts a new grace period.
         if (!hasWindowFocus()) {
-            if (textInput.hasFocus() && keyboardLastSeenAtMs != Long.MIN_VALUE) keyboardLastSeenAtMs = now
+            if (textInput.hasFocus() && keyboardLastSeenAtMs != Long.MIN_VALUE) {
+                keyboardLastSeenAtMs = now
+            } else if (textInput.hasFocus() && keyboardAskedAtMs != Long.MIN_VALUE) {
+                // Not seen yet: the opening wait starts again when the window comes back.
+                keyboardAskedAtMs = now
+            }
             return
         }
         val sinceAsked = if (keyboardAskedAtMs == Long.MIN_VALUE) Long.MAX_VALUE else now - keyboardAskedAtMs
@@ -951,6 +956,12 @@ class PcLinkRemoteActivity : AppCompatActivity() {
      * frees the mouse — it is what stops this screen from believing it still has it. A hint that
      * says "Mouse captured" over a session that no longer is, is worse than no hint.
      */
+    /** Capture is granted after the request returns: the hint follows the real state. */
+    override fun onPointerCaptureChanged(hasCapture: Boolean) {
+        super.onPointerCaptureChanged(hasCapture)
+        if (::inputSurface.isInitialized) applySurfaceHint()
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         // Focus can be reported before the views exist on a window that never finished coming up.
