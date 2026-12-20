@@ -2,6 +2,7 @@ package com.teleteh.xplayer2.ui
 
 import android.app.Activity
 import android.content.Context
+import androidx.core.content.edit
 import com.teleteh.xplayer2.R
 import com.teleteh.xplayer2.data.glasses.GlassesController
 
@@ -59,7 +60,7 @@ object XbxGuide {
         if (current?.get()?.isShowing == true) return
         val builder = Sbs3dDialog.builder(activity)
             .setTitle(activity.getString(R.string.glasses_xbx_title, modelLabel))
-            .setMessage(activity.getString(R.string.glasses_xbx_manual, modelLabel))
+            .setMessage(R.string.glasses_xbx_manual)
             .setPositiveButton(android.R.string.ok, null)
         if (offerHide) {
             builder.setNegativeButton(R.string.glasses_xbx_dont_show) { _, _ -> setHidden(activity) }
@@ -80,6 +81,6 @@ object XbxGuide {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_HIDDEN, false)
 
     private fun setHidden(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_HIDDEN, true).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean(KEY_HIDDEN, true) }
     }
 }
