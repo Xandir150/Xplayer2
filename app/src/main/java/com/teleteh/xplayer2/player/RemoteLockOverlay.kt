@@ -125,7 +125,10 @@ class RemoteLockOverlay(
 
     /** Put the black screen and the floor backlight back after the window was paused. */
     fun reapply() {
-        if (isLocked) apply()
+        if (isLocked) {
+            apply()
+            nudge()
+        }
     }
 
     private fun apply() {

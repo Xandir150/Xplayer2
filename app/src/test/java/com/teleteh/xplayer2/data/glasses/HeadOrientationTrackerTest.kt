@@ -656,6 +656,21 @@ class HeadOrientationTrackerTest {
     }
 
     @Test
+    fun `strong one-sided jolts after start-up are still seen as rough`() {
+        val tracker = HeadOrientationTracker().apply { factoryCalibrated = true }
+        var t = 0L
+        repeat(14_000) { t += HZ_1K; tracker.accumulate(0f, 0f, 0f, 0f, 0f, 1f, t) }
+        var worst = 0f
+        repeat(10_000) { i ->
+            t += HZ_1K
+            val ax = 0.3f + 0.25f * sin(2f * Math.PI.toFloat() * 1.5f * i / 1000f)
+            tracker.accumulate(0f, 0f, 0f, ax, 0f, 1f, t)
+            worst = maxOf(worst, tracker.shakeLevel)
+        }
+        assertTrue("jolts above 0.14 g hid the rough ride ($worst)", worst > 0.5f)
+    }
+
+    @Test
     fun `a non-finite accelerometer reading does not poison the filter`() {
         val tracker = HeadOrientationTracker().apply { factoryCalibrated = true }
         val level = gravityAt(0f, 0f)

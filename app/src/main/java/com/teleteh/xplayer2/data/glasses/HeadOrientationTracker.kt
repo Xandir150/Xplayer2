@@ -139,6 +139,8 @@ class HeadOrientationTracker(
     private var refZ = 1f
     private var shakeEnvelope = 0f
     private var acquireHoldSec = 0f
+    /** Start-up window left, in seconds: the fast average and the hold apply only inside it. */
+    private var acquireWindowSec = ACQUIRE_WINDOW_SEC
     private var steadyX = 0f
     private var steadyY = 0f
     private var steadyZ = 1f
@@ -163,7 +165,7 @@ class HeadOrientationTracker(
         biasX = 0f; biasY = 0f; biasZ = 0f
         integralX = 0f; integralY = 0f; integralZ = 0f
         magRefValid = false; magRefX = 0f; magRefY = 0f
-        steadyValid = false; shakeEnvelope = 0f; acquireHoldSec = 0f; shakeLevel = 0f
+        steadyValid = false; shakeEnvelope = 0f; acquireHoldSec = 0f; acquireWindowSec = ACQUIRE_WINDOW_SEC; shakeLevel = 0f
         lastNanos = 0L; samples = 0L
     }
 
@@ -316,7 +318,12 @@ class HeadOrientationTracker(
         // lags two seconds behind and the gap is mistaken for a rough ride when it arrives.
         val refOffLevel = sqrt(refX * refX + refY * refY) /
             sqrt(refX * refX + refY * refY + refZ * refZ).coerceAtLeast(1e-4f)
-        val tauRef = if (refOffLevel > ACQUIRING_SIN) CALM_TAU_SEC else SHAKE_REF_TAU_SEC
+        // Only in the first seconds after a start or re-centre: later, a push above 0.14 g is the
+        // vehicle (take-off roll, hard braking, a gust), and the average must not chase it, or
+        // the roughest air would be the one it cannot see.
+        if (acquireWindowSec > 0f) acquireWindowSec -= dt
+        val acquiring = acquireWindowSec > 0f
+        val tauRef = if (acquiring && refOffLevel > ACQUIRING_SIN) CALM_TAU_SEC else SHAKE_REF_TAU_SEC
         val kRef = (dt / tauRef).coerceAtMost(1f) * admit
         refX += (wx - refX) * kRef; refY += (wy - refY) * kRef; refZ += (wz - refZ) * kRef
 
@@ -333,7 +340,7 @@ class HeadOrientationTracker(
         // While the filter is still finding down, the reading moves because the *estimate* is
         // moving, not because the ride is rough: do not let that charge the envelope, or a calm
         // start-up on a tilted head would be judged rough for seconds afterwards.
-        if (offLevel > ACQUIRING_SIN) acquireHoldSec = ACQUIRE_HOLD_SEC
+        if (acquiring && offLevel > ACQUIRING_SIN) acquireHoldSec = ACQUIRE_HOLD_SEC
         else if (acquireHoldSec > 0f) acquireHoldSec -= dt
         if (acquireHoldSec > 0f) shakeEnvelope = 0f
         val level = if (offLevel > ACQUIRING_SIN) 0f else {
@@ -543,6 +550,8 @@ class HeadOrientationTracker(
         const val ACQUIRING_SIN = 0.14f
         /** How long the filter is left to settle after it last found itself far from level. */
         const val ACQUIRE_HOLD_SEC = 6f
+        /** The start-up window: the hold may be re-armed only this long after a reset. */
+        const val ACQUIRE_WINDOW_SEC = 12f
 
         /** Cap on the learnt gyro bias, rad/s (≈10 deg/s). Far above any real zero-rate offset,
          *  low enough that a pathological accel stream cannot wind the filter up into a spin. */
