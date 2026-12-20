@@ -506,7 +506,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
-        glasses.setListener { _, _ -> updateGlassesMenu() }
+        glasses.setListener { _, _ ->
+            updateGlassesMenu()
+            // xbx a01 / a01+: say how to turn on 3D with the glasses' own button, once per plug-in.
+            com.teleteh.xplayer2.ui.XbxGuide.maybeShowOnConnect(this, glasses)
+        }
         glasses.register()
         // Ask the panel what mode it's ACTUALLY in (not what we last remember sending) — covers
         // app restart and this screen being (re)entered while already connected.
@@ -844,14 +848,16 @@ class MainActivity : AppCompatActivity() {
 
         // Detected glasses we don't drive: RayNeo self-manages 2D/3D via the temple buttons (tell the
         // user how); other brands would need a closed-source SDK we don't bundle.
+        if (glasses.isSelfManaged()) {
+            com.teleteh.xplayer2.ui.XbxGuide.show(this, glasses.modelLabel(), offerHide = false)
+            return
+        }
         if (!glasses.supportsRemoteSwitch()) {
             val brand = glasses.currentBrand()?.name ?: getString(R.string.glasses_fallback_name)
             val model = glasses.currentModel().orEmpty()
-            val message = when {
-                glasses.isSelfManaged() -> getString(R.string.glasses_xbx_manual, "$brand $model".trim())
-                glasses.currentBrand() == GlassesController.Brand.RAYNEO -> getString(R.string.glasses_rayneo_manual)
-                else -> getString(R.string.glasses_brand_unsupported, brand)
-            }
+            val message = if (glasses.currentBrand() == GlassesController.Brand.RAYNEO)
+                getString(R.string.glasses_rayneo_manual)
+            else getString(R.string.glasses_brand_unsupported, brand)
             com.teleteh.xplayer2.ui.Sbs3dDialog.builder(this)
                 .setTitle("$brand $model".trim())
                 .setMessage(message)

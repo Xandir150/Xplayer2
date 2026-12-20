@@ -286,6 +286,12 @@ class GlassesController(private val appContext: Context) {
     /** True for detected glasses that switch 2D/3D only in their own menu (see SupportedDevice). */
     fun isSelfManaged(): Boolean = currentMatched()?.selfManaged == true
 
+    /** USB path of the attached known glasses ("/dev/bus/usb/001/005"); a replug gets a new one. */
+    fun attachedDeviceName(): String? = (device ?: findAttachedGlasses())?.deviceName
+
+    /** "XREAL xbx a01+": brand and model of the attached glasses, or a generic name. */
+    fun modelLabel(): String = currentMatched()?.let { "${it.brand.name} ${it.model}" } ?: "XR"
+
     /** Human-readable model string for the currently attached glasses, or null. */
     fun currentModel(): String? = currentMatched()?.model
 
@@ -1004,6 +1010,17 @@ class GlassesController(private val appContext: Context) {
          */
         fun isSelfManagedModel(brand: Brand, model: String): Boolean =
             SUPPORTED_DEVICES.any { it.brand == brand && it.model == model && it.selfManaged }
+
+        /**
+         * "XREAL xbx a01+" when self-managed glasses are plugged in right now, else null. Needs no
+         * controller instance, like [anyAttached].
+         */
+        fun attachedSelfManagedLabel(context: Context): String? = try {
+            val usb = context.getSystemService(Context.USB_SERVICE) as UsbManager
+            usb.deviceList.values.firstNotNullOfOrNull { d ->
+                SUPPORTED_DEVICES.firstOrNull { it.vid == d.vendorId && it.pid == d.productId && it.selfManaged }
+            }?.let { "${it.brand.name} ${it.model}" }
+        } catch (_: Throwable) { null }
 
         /**
          * Models of the known glasses plugged in right now, keyed by brand. Empty when the USB
