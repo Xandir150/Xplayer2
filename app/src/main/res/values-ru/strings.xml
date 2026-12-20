@@ -195,6 +195,7 @@
     <string name="pclink_input_control">Мышь и клавиатура</string>
     <string name="pclink_input_absolute">Панель — это экран</string>
     <string name="pclink_input_keyboard">Печатать на компьютере</string>
+    <string name="pclink_input_mouse_speed">Скорость мыши</string>
     <string name="pclink_input_hint_ready">Ведите — курсор, касание — щелчок, два пальца — прокрутка</string>
     <string name="pclink_input_hint_absolute">Коснитесь точки на панели — курсор встанет туда</string>
     <string name="pclink_input_hint_captured">Мышь захвачена — «Назад» отпускает</string>

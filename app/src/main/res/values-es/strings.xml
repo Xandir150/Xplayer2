@@ -185,6 +185,7 @@
     <string name="pclink_input_control">Mouse y teclado</string>
     <string name="pclink_input_absolute">El panel táctil es la pantalla</string>
     <string name="pclink_input_keyboard">Escribir en el PC</string>
+    <string name="pclink_input_mouse_speed">Velocidad del mouse</string>
     <string name="pclink_input_hint_ready">Arrastre para mover, toque para hacer clic, dos dedos para desplazarse</string>
     <string name="pclink_input_hint_absolute">Toque un punto del panel táctil para enviar el cursor allí</string>
     <string name="pclink_input_hint_captured">Mouse capturado — Atrás lo libera</string>

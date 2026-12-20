@@ -79,6 +79,9 @@ class PcLinkInputSurface(
 
     private val touchScaler = PcPointerScaler()
     private val mouseScaler = PcPointerScaler()
+
+    /** Gain of a captured mouse, set from the remote's speed slider ([PcMouseSpeed]). */
+    var mouseGain = PcMouseSpeed.gainOf(PcMouseSpeed.DEFAULT_STEP)
     private val touchWheel = PcWheelAccumulator(
         pixelsPerNotch = surface.resources.displayMetrics.density * 48f
     )
@@ -237,7 +240,7 @@ class PcLinkInputSurface(
         when (event.actionMasked) {
             MotionEvent.ACTION_MOVE, MotionEvent.ACTION_HOVER_MOVE -> {
                 val (nx, ny) = mouseScaler.scale(
-                    event.x, event.y, metrics.widthPixels, metrics.heightPixels, MOUSE_GAIN
+                    event.x, event.y, metrics.widthPixels, metrics.heightPixels, mouseGain
                 )
                 s.move(nx, ny)
             }
@@ -335,12 +338,9 @@ class PcLinkInputSurface(
         /**
          * How far the cursor travels for a full sweep of the pad: a little over one desktop width,
          * so the whole screen is reachable in one gesture without the pad feeling twitchy. The
-         * finger has far less room than a mouse, hence the difference from [MOUSE_GAIN].
+         * finger has far less room than a mouse, hence the difference from [mouseGain].
          */
         private const val POINTER_GAIN = 1.6f
-
-        /** A captured mouse crossing the phone's screen crosses the desktop, one for one. */
-        private const val MOUSE_GAIN = 1.0f
     }
 }
 

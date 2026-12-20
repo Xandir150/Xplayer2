@@ -185,6 +185,7 @@
     <string name="pclink_input_control">鼠标和键盘</string>
     <string name="pclink_input_absolute">触控板即屏幕</string>
     <string name="pclink_input_keyboard">在 PC 上打字</string>
+    <string name="pclink_input_mouse_speed">鼠标速度</string>
     <string name="pclink_input_hint_ready">拖动以移动，点按以点击，双指滚动</string>
     <string name="pclink_input_hint_absolute">点按触控板上的位置，光标会移到那里</string>
     <string name="pclink_input_hint_captured">鼠标已捕获 — 返回键可释放</string>

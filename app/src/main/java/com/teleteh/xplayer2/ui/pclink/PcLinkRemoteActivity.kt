@@ -95,6 +95,9 @@ class PcLinkRemoteActivity : AppCompatActivity() {
     private lateinit var swInputAbsolute: com.google.android.material.materialswitch.MaterialSwitch
     private lateinit var btnInputKeyboard: MaterialButton
     private lateinit var tvInputHint: TextView
+    private lateinit var boxMouseSpeed: LinearLayout
+    private lateinit var sbMouseSpeed: SeekBar
+    private lateinit var tvMouseSpeedValue: TextView
     private lateinit var tvSurfaceHint: TextView
 
     private lateinit var inputSurface: PcLinkInputSurface
@@ -132,6 +135,9 @@ class PcLinkRemoteActivity : AppCompatActivity() {
      * is a surprise nobody asked for.
      */
     private var controlOn = false
+
+    /** When "Type on the PC" last asked for the keyboard, uptime ms; MIN_VALUE = not asked. */
+    private var keyboardAskedAtMs = Long.MIN_VALUE
 
     private lateinit var gestures: GestureDetector
     private enum class SwipeAxis { NONE, HORIZONTAL, VERTICAL }
@@ -181,6 +187,9 @@ class PcLinkRemoteActivity : AppCompatActivity() {
         swInputAbsolute = findViewById(R.id.swInputAbsolute)
         btnInputKeyboard = findViewById(R.id.btnInputKeyboard)
         tvInputHint = findViewById(R.id.tvInputHint)
+        boxMouseSpeed = findViewById(R.id.boxMouseSpeed)
+        sbMouseSpeed = findViewById(R.id.sbMouseSpeed)
+        tvMouseSpeedValue = findViewById(R.id.tvMouseSpeedValue)
         tvSurfaceHint = findViewById(R.id.tvSurfaceHint)
         boxMedia = findViewById(R.id.boxMedia)
         boxDepth = findViewById(R.id.boxDepth)
@@ -393,6 +402,39 @@ class PcLinkRemoteActivity : AppCompatActivity() {
         // whole class of "the mouse stopped working after I typed something".
         surface.setOnCapturedPointerListener { _, ev -> inputSurface.onCapturedPointer(ev) }
         textInput.setOnCapturedPointerListener { _, ev -> inputSurface.onCapturedPointer(ev) }
+
+        setupMouseSpeed()
+    }
+
+    /** The speed slider of a captured mouse. Saved for the next session. */
+    private fun setupMouseSpeed() {
+        val step = PcMouseSpeed.clampStep(prefs().getInt(PREF_MOUSE_SPEED_STEP, PcMouseSpeed.DEFAULT_STEP))
+        sbMouseSpeed.max = PcMouseSpeed.MAX_STEP
+        sbMouseSpeed.progress = step
+        applyMouseSpeed(step)
+        sbMouseSpeed.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                haptics.tick()
+                applyMouseSpeed(progress)
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                prefs().edit().putInt(PREF_MOUSE_SPEED_STEP, sbMouseSpeed.progress).apply()
+            }
+        })
+    }
+
+    private fun applyMouseSpeed(step: Int) {
+        inputSurface.mouseGain = PcMouseSpeed.gainOf(step)
+        tvMouseSpeedValue.text = PcMouseSpeed.label(step)
+    }
+
+    /** The slider shows only while it can matter: control on and a real mouse attached. */
+    private fun applyMouseSpeedVisibility() {
+        boxMouseSpeed.visibility = if (controlOn && hasPhysicalMouse()) View.VISIBLE else View.GONE
     }
 
     /**
@@ -424,6 +466,7 @@ class PcLinkRemoteActivity : AppCompatActivity() {
             swInputAbsolute.isChecked = false
             dim.schedule()
         }
+        applyMouseSpeedVisibility()
         applySurfaceHint()
     }
 
@@ -463,11 +506,16 @@ class PcLinkRemoteActivity : AppCompatActivity() {
      */
     private fun syncPointerCapture() {
         val surface = findViewById<View>(R.id.surface)
+        applyMouseSpeedVisibility()
         // Not while the keyboard is up. Capture is requested on a *focused* view, so re-taking it
         // here would pull focus off the text view once a second and shut the IME under the user's
         // fingers. Captured events reach the same handler from either view (see [setupInput]), so
-        // there is nothing to win by fighting for focus.
-        if (textInput.hasFocus()) return
+        // there is nothing to win by fighting for focus. But the text view keeps focus after the
+        // keyboard is closed with the system Back, so focus alone is not the test: the keyboard on
+        // screen is ([PcCaptureRule]).
+        val sinceAsked = if (keyboardAskedAtMs == Long.MIN_VALUE) Long.MAX_VALUE
+        else android.os.SystemClock.uptimeMillis() - keyboardAskedAtMs
+        if (PcCaptureRule.yieldsToKeyboard(textInput.hasFocus(), isImeVisible(), sinceAsked)) return
         val want = controlOn && hasPhysicalMouse()
         if (want && !surface.hasPointerCapture()) {
             capturePointer()
@@ -475,6 +523,11 @@ class PcLinkRemoteActivity : AppCompatActivity() {
             releasePointer()
         }
     }
+
+    /** Whether the soft keyboard is on screen now. */
+    private fun isImeVisible(): Boolean =
+        androidx.core.view.ViewCompat.getRootWindowInsets(window.decorView)
+            ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true
 
     /** Whether a real mouse or trackpad is attached to this phone right now. */
     private fun hasPhysicalMouse(): Boolean = android.view.InputDevice.getDeviceIds().any { id ->
@@ -487,6 +540,7 @@ class PcLinkRemoteActivity : AppCompatActivity() {
     }
 
     private fun showPcKeyboard() {
+        keyboardAskedAtMs = android.os.SystemClock.uptimeMillis()
         textInput.requestFocus()
         getSystemService(android.view.inputmethod.InputMethodManager::class.java)
             ?.showSoftInput(textInput, 0)
@@ -495,6 +549,10 @@ class PcLinkRemoteActivity : AppCompatActivity() {
     private fun hidePcKeyboard() {
         getSystemService(android.view.inputmethod.InputMethodManager::class.java)
             ?.hideSoftInputFromWindow(textInput.windowToken, 0)
+        // The text view keeps focus after the keyboard goes, and a focused text view kept the
+        // mouse uncaptured (see [PcCaptureRule]). Give the focus back to the pad.
+        keyboardAskedAtMs = Long.MIN_VALUE
+        if (textInput.hasFocus()) textInput.clearFocus()
     }
 
     /**
@@ -1196,5 +1254,6 @@ class PcLinkRemoteActivity : AppCompatActivity() {
 
         private const val PREFS = "pc_mirror"
         private const val PREF_DETAILS_OPEN = "details_open"
+        private const val PREF_MOUSE_SPEED_STEP = "mouse_speed_step"
     }
 }
