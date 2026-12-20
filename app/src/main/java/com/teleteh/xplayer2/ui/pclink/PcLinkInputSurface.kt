@@ -79,6 +79,9 @@ class PcLinkInputSurface(
 
     private val touchScaler = PcPointerScaler()
     private val mouseScaler = PcPointerScaler()
+
+    /** Gain of a captured mouse, set from the remote's speed slider ([PcMouseSpeed]). */
+    var mouseGain = PcMouseSpeed.gainOf(PcMouseSpeed.DEFAULT_STEP)
     private val touchWheel = PcWheelAccumulator(
         pixelsPerNotch = surface.resources.displayMetrics.density * 48f
     )
@@ -236,8 +239,17 @@ class PcLinkInputSurface(
         val metrics = surface.resources.displayMetrics
         when (event.actionMasked) {
             MotionEvent.ACTION_MOVE, MotionEvent.ACTION_HOVER_MOVE -> {
+                // A captured event is relative, and the platform can batch several samples into
+                // one event: each historical sample is its own delta. Using only x/y would drop
+                // them, and the cursor would travel less than the hand did.
+                var dx = event.x
+                var dy = event.y
+                for (i in 0 until event.historySize) {
+                    dx += event.getHistoricalX(i)
+                    dy += event.getHistoricalY(i)
+                }
                 val (nx, ny) = mouseScaler.scale(
-                    event.x, event.y, metrics.widthPixels, metrics.heightPixels, MOUSE_GAIN
+                    dx, dy, metrics.widthPixels, metrics.heightPixels, mouseGain
                 )
                 s.move(nx, ny)
             }
@@ -335,12 +347,9 @@ class PcLinkInputSurface(
         /**
          * How far the cursor travels for a full sweep of the pad: a little over one desktop width,
          * so the whole screen is reachable in one gesture without the pad feeling twitchy. The
-         * finger has far less room than a mouse, hence the difference from [MOUSE_GAIN].
+         * finger has far less room than a mouse, hence the difference from [mouseGain].
          */
         private const val POINTER_GAIN = 1.6f
-
-        /** A captured mouse crossing the phone's screen crosses the desktop, one for one. */
-        private const val MOUSE_GAIN = 1.0f
     }
 }
 
@@ -365,6 +374,19 @@ class PcTextInputView(context: Context) : View(context) {
 
     /** A key the IME sends as a key event rather than as text (Enter, Backspace, the arrows). */
     var onKey: (KeyEvent) -> Boolean = { false }
+
+    /**
+     * Back closed the soft keyboard. Seen before the IME handles it on API 29 to 35; with predictive
+     * back (API 36, targetSdk 36) it is not called, and the IME insets tell the remote instead.
+     */
+    var onImeBack: () -> Unit = {}
+
+    override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
+            onImeBack()
+        }
+        return super.onKeyPreIme(keyCode, event)
+    }
 
     init {
         isFocusable = true

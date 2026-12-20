@@ -12,8 +12,8 @@ android {
         applicationId = "com.teleteh.xplayer2"
         minSdk = 29
         targetSdk = 36
-        versionCode = 39
-        versionName = "1.1.3"
+        versionCode = 40
+        versionName = "1.1.4b1"
 
         ndk {
             // ARM-only by policy: every real target (phones, XReal/RayNeo glasses, the XREAL Beam
@@ -83,7 +83,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_11
     }
     androidResources {
-        localeFilters += listOf("en", "ru", "es", "zh")
+        localeFilters += listOf("en", "ru", "es", "zh", "tr")
     }
     externalNativeBuild {
         cmake {

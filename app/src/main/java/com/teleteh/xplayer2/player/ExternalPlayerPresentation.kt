@@ -103,6 +103,11 @@ class ExternalPlayerPresentation(
             }
             // Mirror SBS state defaults: OFF swap, actual SBS set from Activity after show
             glView?.setSwapEyes(false)
+            // The controls and subtitles are ordinary views laid over the picture. When the
+            // picture is pinned in the world they have to go with it, or they float in front of
+            // the viewer while the film stays on the wall. The PlayerView is moved, not its
+            // parent: the parent is what the per-eye mirror redraws and what clips to one eye.
+            glView?.onScreenPose = { pose -> applyScreenPose(pose) }
         }
         glView?.isFocusableInTouchMode = true
         glView?.requestFocus()
@@ -121,6 +126,29 @@ class ExternalPlayerPresentation(
                 insets
             }
         }
+    }
+
+    private fun applyScreenPose(pose: FloatArray?) {
+        val v = playerView ?: return
+        val parent = v.parent as? View ?: return
+        if (pose == null) {
+            v.translationX = 0f; v.translationY = 0f; v.rotation = 0f; v.scaleX = 1f; v.scaleY = 1f
+            return
+        }
+        // NDC is −1..1 across one eye viewport with y up; views measure in pixels with y down.
+        // pose[4] and pose[5] are that viewport's size in panel pixels. The parent is not always
+        // one eye wide (the mirror layout halves it only on an ultrawide panel), so the offset is
+        // taken from the viewport, not from the parent. The GL view and the overlay are both
+        // full-panel views on the same display, so the pixels are the same.
+        // The world turns counter-clockwise on the panel when the head rolls right, and views
+        // rotate clockwise.
+        val eyeW = if (pose.size >= 6) pose[4] else parent.width.toFloat()
+        val eyeH = if (pose.size >= 6) pose[5] else parent.height.toFloat()
+        v.translationX = pose[0] * eyeW / 2f
+        v.translationY = -pose[1] * eyeH / 2f
+        v.rotation = -pose[2]
+        v.scaleX = pose[3]
+        v.scaleY = pose[3]
     }
 
     fun setSbsEnabled(enabled: Boolean) {

@@ -48,6 +48,15 @@
     <string name="remote_3d_mode">3D模式</string>
     <string name="remote_ou_to_sbs">OU→SBS</string>
     <string name="remote_auto">自动</string>
+    <string name="remote_head_lock_off">3DoF 关闭</string>
+    <string name="remote_head_lock_pinned">固定</string>
+    <string name="remote_head_lock_follow">跟随</string>
+    <string name="remote_recenter">居中</string>
+    <string name="remote_screen_size">大小 %1$d%%</string>
+    <string name="remote_screen_smaller">缩小屏幕</string>
+    <string name="remote_screen_larger">放大屏幕</string>
+    <string name="remote_tilt_lock">躺着</string>
+    <string name="remote_curved">曲面</string>
     <string name="remote_shift">偏移</string>
     <string name="swap_eyes_off">交换左右眼画面（关）</string>
     <string name="swap_eyes_on">左右眼画面已交换（开）</string>
@@ -186,6 +195,7 @@
     <string name="pclink_input_control">鼠标和键盘</string>
     <string name="pclink_input_absolute">触控板即屏幕</string>
     <string name="pclink_input_keyboard">在 PC 上打字</string>
+    <string name="pclink_input_mouse_speed">鼠标速度</string>
     <string name="pclink_input_hint_ready">拖动以移动，点按以点击，双指滚动</string>
     <string name="pclink_input_hint_absolute">点按触控板上的位置，光标会移到那里</string>
     <string name="pclink_input_hint_captured">鼠标已捕获 — 返回键可释放</string>
