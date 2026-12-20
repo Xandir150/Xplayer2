@@ -2136,9 +2136,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     private fun preferredAudioLanguages(): Array<String> {
         val locales = resources.configuration.locales
         val tags = (0 until locales.size()).map { locales[it].toLanguageTag() }
-        return PreferredAudio.languages(tags).also {
-            android.util.Log.i("XPlayer2", "Preferred audio languages: ${it.joinToString()}")
-        }
+        return PreferredAudio.languages(tags)
     }
 
     private fun applyTrackSelection(item: TrackMenuItem, trackType: Int) {

@@ -117,6 +117,12 @@ class RemoteLockOverlay(
         nudge()
     }
 
+    /** The window is going away or to the background: drop a half-made unlock and the pending rest. */
+    fun onPause() {
+        cancelHold()
+        handler.removeCallbacks(restRunnable)
+    }
+
     /** Put the black screen and the floor backlight back after the window was paused. */
     fun reapply() {
         if (isLocked) apply()

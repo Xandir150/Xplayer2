@@ -41,7 +41,7 @@ class RemoteControlActivity : AppCompatActivity() {
 
     internal fun syncPlaybackFailure() {
         val player = PlayerActivity.currentInstance
-        if (player?.playbackFailure != null) {
+        if (player?.playbackFailure != null && !lockOverlay.isLocked) {
             dim.cancel()
             dim.wake()
         }
@@ -241,6 +241,11 @@ class RemoteControlActivity : AppCompatActivity() {
             // Back to the lit remote; the idle dim takes over again from here.
             updateButtons()
             dim.schedule()
+        }
+        // Unlocking is a touch-and-hold, and every key is swallowed while locked: without a
+        // touchscreen (a TV or box with a D-pad remote) the lock could never be undone.
+        if (!packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN)) {
+            findViewById<MaterialButton>(R.id.btnLockScreen).visibility = View.GONE
         }
         findViewById<MaterialButton>(R.id.btnLockScreen).setOnClickListener {
             hapticHeavy()
@@ -797,6 +802,8 @@ class RemoteControlActivity : AppCompatActivity() {
         isResumedNow = false
         updatePocketLock()
         handler.removeCallbacks(updateRunnable)
+        // A hold in progress must not finish (and unlock) on a paused window.
+        lockOverlay.onPause()
         // Hands the window back lit, with the system bars visible.
         dim.onPause()
     }
@@ -871,7 +878,11 @@ class RemoteControlActivity : AppCompatActivity() {
         // screen immediately and disarms the timer; resuming re-arms it.
         if (lastKnownPlaying != isPlaying) {
             lastKnownPlaying = isPlaying
-            if (isPlaying) {
+            // Under the lock screen the dim stays out of it: a dim that fired there would leave
+            // its own black overlay up, over a lit backlight, after the unlock.
+            if (lockOverlay.isLocked) {
+                // nothing to arm; unlocking re-arms the dim
+            } else if (isPlaying) {
                 dim.schedule()
             } else {
                 dim.cancel()

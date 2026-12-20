@@ -112,10 +112,13 @@ object DisplayUtils {
                 w = metrics.widthPixels
                 h = metrics.heightPixels
             }
+            val builtIn = isBuiltIn(d)
+            // One line per screen, so a report of "my glasses are not picked" can be read off a log.
+            android.util.Log.i("XPlayer2", "Display ${d.displayId} '${d.name}' ${w}x$h builtIn=$builtIn")
             Candidate(
                 d.displayId, w, h,
                 on = d.isValid && d.state != Display.STATE_OFF,
-                builtIn = isBuiltIn(d),
+                builtIn = builtIn,
             )
         }
         val id = pickExternal(candidates) ?: return null
