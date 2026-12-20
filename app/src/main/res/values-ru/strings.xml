@@ -70,6 +70,7 @@
     <string name="glasses_not_3d_warning">Кажется, очки не в 3D-режиме — ничего не получится. Переключите очки в 3D-режим.</string>
     <string name="glasses_send_failed">Не удалось переключить режим очков</string>
     <string name="glasses_brand_unsupported">Смена режима очков требует проприетарного SDK %1$s, который не включён в поставку. Используйте физическое меню очков.</string>
+    <string name="glasses_self_managed">%1$s переключает 2D/3D в собственном меню: откройте меню очков и выберите 3D (side by side). XPlayer2 не отправляет команды этим очкам, поэтому их меню и звук работают как обычно.</string>
     <string name="glasses_rayneo_manual">RayNeo Air переключает 2D/3D на самих очках: одновременно нажмите кнопку громкости (левая дужка) и кнопку яркости (правая дужка). При отключении 3D выключается автоматически.</string>
     <string name="glasses_not_connected">Поддерживаемые XR-очки не обнаружены. Подключите очки (XREAL Air / Air 2 / Air 2 Pro / Air 2 Ultra / One / One Pro / One S) и разрешите доступ USB.</string>
     <string name="glasses_not_connected_companion">XPlayer2 не может управлять этими очками по USB. Для устройств-компаньонов, например Pocket TV, где очки служат экраном самого устройства, это нормально. Переключайте 2D/3D кнопками на очках. Если экран 32:9, интерфейс показывается рядом для обоих глаз.</string>

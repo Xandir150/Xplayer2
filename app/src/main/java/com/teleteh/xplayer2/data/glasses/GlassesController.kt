@@ -229,6 +229,7 @@ class GlassesController(private val appContext: Context) {
         if (hostDrivesGlasses) return
         val dev = device ?: findAttachedGlasses() ?: return
         val matched = dev.matchedDevice() ?: return
+        if (matched.selfManaged) return
         if (!usbManager.hasPermission(dev)) return
         when (matched.brand) {
             Brand.VITURE -> if (viture?.isReady() != true) {
@@ -265,6 +266,8 @@ class GlassesController(private val appContext: Context) {
         // from the picker), so "present" counts as Connected — we never sit in NeedsPermission and
         // nag, and we never auto-prompt on attach.
         currentBrand() == Brand.RAYNEO -> ConnectionState.Connected
+        // Self-managed glasses are never opened: present counts as Connected (see SupportedDevice).
+        currentMatched()?.selfManaged == true -> ConnectionState.Connected
         connection != null -> ConnectionState.Connected
         device != null -> ConnectionState.NeedsPermission
         else -> ConnectionState.Disconnected
@@ -275,6 +278,9 @@ class GlassesController(private val appContext: Context) {
 
     /** Returns the brand of the currently attached glasses, or null if none. */
     fun currentBrand(): Brand? = currentMatched()?.brand
+
+    /** True for detected glasses that switch 2D/3D only in their own menu (see SupportedDevice). */
+    fun isSelfManaged(): Boolean = currentMatched()?.selfManaged == true
 
     /** Human-readable model string for the currently attached glasses, or null. */
     fun currentModel(): String? = currentMatched()?.model
@@ -290,7 +296,7 @@ class GlassesController(private val appContext: Context) {
      * false there.
      */
     fun supportsRemoteSwitch(): Boolean =
-        currentBrand() == Brand.XREAL ||
+        (currentBrand() == Brand.XREAL && currentMatched()?.selfManaged != true) ||
             (currentBrand() == Brand.VITURE && VitureController.SWITCHING_AVAILABLE) ||
             currentBrand() == Brand.ROKID || rayneoToggleCapable()
 
@@ -483,6 +489,11 @@ class GlassesController(private val appContext: Context) {
             // so init the SDK only once the grant actually exists; the grant broadcast below
             // re-enters here via startViture().
             if (usbManager.hasPermission(dev)) startViture() else requestUsbPermission(dev)
+            notifyState()
+            return
+        }
+        if (matched?.selfManaged == true) {
+            Log.i(TAG, "${matched.brand} ${matched.model} attached — self-managed (no permission, no HID claim)")
             notifyState()
             return
         }
@@ -925,6 +936,11 @@ class GlassesController(private val appContext: Context) {
         // USB interface that takes the toggle command, when the model needs one in particular
         // (the RayNeo GT does: interface 5). Null = the first HID interface.
         val hidInterface: Int? = null,
+        // Detected, but never opened: no USB permission prompt, no HID claim, no MCU command. For
+        // glasses whose MCU protocol is not known (xbx a01 / a01+): claiming their HID interfaces
+        // stops the glasses' own menu, and on the a01+ the sound left the glasses (issue #15). The
+        // user switches 2D/3D in the glasses' menu.
+        val selfManaged: Boolean = false,
     )
 
     companion object {
@@ -998,8 +1014,8 @@ class GlassesController(private val appContext: Context) {
             // xbx a01 / a01+: USB HID like the Air line (XRLinuxDriver uses the HID transport for
             // them). The panel has a 3840x1080 3D mode; the MCU display-mode write is not yet
             // confirmed on real hardware (XRLinuxDriver marks SBS as unsupported for these PIDs).
-            SupportedDevice(0x3318, 0x0440, Brand.XREAL, "xbx a01"),
-            SupportedDevice(0x3318, 0x0442, Brand.XREAL, "xbx a01+"),
+            SupportedDevice(0x3318, 0x0440, Brand.XREAL, "xbx a01", selfManaged = true),
+            SupportedDevice(0x3318, 0x0442, Brand.XREAL, "xbx a01+", selfManaged = true),
 
             // VITURE — 2D/3D switching via the bundled VITURE One SDK (see VitureController).
             SupportedDevice(0x35ca, 0x1011, Brand.VITURE, "One"),

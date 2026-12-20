@@ -847,9 +847,11 @@ class MainActivity : AppCompatActivity() {
         if (!glasses.supportsRemoteSwitch()) {
             val brand = glasses.currentBrand()?.name ?: getString(R.string.glasses_fallback_name)
             val model = glasses.currentModel().orEmpty()
-            val message = if (glasses.currentBrand() == GlassesController.Brand.RAYNEO)
-                getString(R.string.glasses_rayneo_manual)
-            else getString(R.string.glasses_brand_unsupported, brand)
+            val message = when {
+                glasses.isSelfManaged() -> getString(R.string.glasses_self_managed, "$brand $model".trim())
+                glasses.currentBrand() == GlassesController.Brand.RAYNEO -> getString(R.string.glasses_rayneo_manual)
+                else -> getString(R.string.glasses_brand_unsupported, brand)
+            }
             com.teleteh.xplayer2.ui.Sbs3dDialog.builder(this)
                 .setTitle("$brand $model".trim())
                 .setMessage(message)
