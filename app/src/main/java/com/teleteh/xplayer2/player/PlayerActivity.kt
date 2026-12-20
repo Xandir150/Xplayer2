@@ -142,6 +142,14 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // mirror still holds them; it lets go within about a second (issue #17).
         const val PRESENTATION_MAX_RETRIES = 12
         const val PRESENTATION_RETRY_MS = 250L
+        const val HEAD_LOCK_PREFS = "head_lock"
+        const val HEAD_LOCK_MODE_KEY = "mode"
+        const val HEAD_LOCK_SCALE_KEY = "scale"
+        const val HEAD_LOCK_TILT_KEY = "tilt_with_head"
+        const val HEAD_LOCK_CURVED_KEY = "curved"
+        const val HEAD_LOCK_OFF = 0
+        const val HEAD_LOCK_PINNED = 1
+        const val HEAD_LOCK_FOLLOW = 2
         const val IMU_OWNER = "player"
         const val IMU_KEEPALIVE_MS = 2000L
         const val SPATIAL_KEY = "spatial_audio"
@@ -4076,7 +4084,17 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
      * case the desktop renders head-fixed until one exists.
      */
     private fun updatePcLinkImu() {
-        val want = isPcLinkMode && presentation?.isWorldFixedDesktop == true
+        // A film on the glasses with the world-fixed screen switched on needs the same stream.
+        // PC Link keeps its own renderer and its own rule, so the two never apply at once.
+        val film = if (isPcLinkMode) null else presentation?.renderView
+        val headLock = film != null && isHeadLockEnabled()
+        if (headLock) film?.setOrientationProvider { acquiredGlasses?.headOrientationDegrees() }
+        presentation?.renderView?.setSmoothFollow(headLockMode() == HEAD_LOCK_FOLLOW)
+        presentation?.renderView?.setScreenScale(headLockScale())
+        presentation?.renderView?.setRollWithHead(isTiltLockEnabled())
+        presentation?.renderView?.setCurved(isCurvedScreenEnabled())
+        presentation?.renderView?.setWorldFixed(headLock)
+        val want = (isPcLinkMode && presentation?.isWorldFixedDesktop == true) || headLock
         uiHandler.removeCallbacks(imuKeepAlive)
         if (want) uiHandler.postDelayed(imuKeepAlive, IMU_KEEPALIVE_MS)
         if (want == pcImuStreaming) return
@@ -4093,9 +4111,76 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     private val imuKeepAlive = object : Runnable {
         override fun run() {
             if (isFinishing || isDestroyed || !pcImuStreaming) return
+            if (acquiredGlasses == null) {
+                acquiredGlasses = MainActivity.glassesControllerForPlayback?.also { it.register() }
+            }
             acquiredGlasses?.setImuStreaming(true, IMU_OWNER)
             uiHandler.postDelayed(this, IMU_KEEPALIVE_MS)
         }
+    }
+
+    // --- World-fixed screen (3-DoF) for films -----------------------------------------------------
+
+    /**
+     * The user's wish, remembered across films: [HEAD_LOCK_OFF] (the screen rides with the head),
+     * [HEAD_LOCK_PINNED] (it stays where it was put) or [HEAD_LOCK_FOLLOW] (pinned, but it comes
+     * back in front once the head has turned well away). Follow by default — it needs no upkeep,
+     * and without head data none of the three changes anything.
+     */
+    fun headLockMode(): Int =
+        getSharedPreferences(HEAD_LOCK_PREFS, MODE_PRIVATE).getInt(HEAD_LOCK_MODE_KEY, HEAD_LOCK_FOLLOW)
+
+    fun isHeadLockEnabled(): Boolean = headLockMode() != HEAD_LOCK_OFF
+
+    /** Whether the screen is pinned right now — the wish is on and the glasses are reporting. */
+    fun isHeadLockTracking(): Boolean = presentation?.renderView?.isHeadTracking() == true
+
+    /** Remote-control entry point: off → pinned → follow → off. Returns the new mode. */
+    fun cycleHeadLockMode(): Int {
+        val next = (headLockMode() + 1) % 3
+        getSharedPreferences(HEAD_LOCK_PREFS, MODE_PRIVATE).edit().putInt(HEAD_LOCK_MODE_KEY, next).apply()
+        updatePcLinkImu()
+        return next
+    }
+
+    /** Size of the pinned screen, remembered across films ([HeadLockMath.DEFAULT_SCREEN_SCALE]). */
+    fun headLockScale(): Float =
+        getSharedPreferences(HEAD_LOCK_PREFS, MODE_PRIVATE)
+            .getFloat(HEAD_LOCK_SCALE_KEY, HeadLockMath.DEFAULT_SCREEN_SCALE)
+
+    /** Remote-control entry point: one notch larger ([steps] > 0) or smaller. Returns the new size. */
+    fun stepHeadLockScale(steps: Int): Float {
+        val next = HeadLockMath.stepScreenScale(headLockScale(), steps)
+        getSharedPreferences(HEAD_LOCK_PREFS, MODE_PRIVATE).edit().putFloat(HEAD_LOCK_SCALE_KEY, next).apply()
+        presentation?.renderView?.setScreenScale(next)
+        return next
+    }
+
+    /** Tilt lock: the pinned screen leans with the head instead of keeping the room's horizon. */
+    fun isTiltLockEnabled(): Boolean =
+        getSharedPreferences(HEAD_LOCK_PREFS, MODE_PRIVATE).getBoolean(HEAD_LOCK_TILT_KEY, false)
+
+    fun toggleTiltLock(): Boolean {
+        val on = !isTiltLockEnabled()
+        getSharedPreferences(HEAD_LOCK_PREFS, MODE_PRIVATE).edit().putBoolean(HEAD_LOCK_TILT_KEY, on).apply()
+        presentation?.renderView?.setRollWithHead(on)
+        return on
+    }
+
+    /** Curved screen: the pinned screen is wrapped round the viewer instead of lying flat. */
+    fun isCurvedScreenEnabled(): Boolean =
+        getSharedPreferences(HEAD_LOCK_PREFS, MODE_PRIVATE).getBoolean(HEAD_LOCK_CURVED_KEY, false)
+
+    fun toggleCurvedScreen(): Boolean {
+        val on = !isCurvedScreenEnabled()
+        getSharedPreferences(HEAD_LOCK_PREFS, MODE_PRIVATE).edit().putBoolean(HEAD_LOCK_CURVED_KEY, on).apply()
+        presentation?.renderView?.setCurved(on)
+        return on
+    }
+
+    /** Put the pinned screen dead ahead of wherever the user is looking now (yaw drifts). */
+    fun recenterHeadLock() {
+        presentation?.renderView?.recenter()
     }
 
     private val pcLinkListener = object : PcLinkClient.Listener {

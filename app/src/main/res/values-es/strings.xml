@@ -48,6 +48,15 @@
     <string name="remote_3d_mode">Modo 3D</string>
     <string name="remote_ou_to_sbs">OU→SBS</string>
     <string name="remote_auto">Auto</string>
+    <string name="remote_head_lock_off">3DoF desactivado</string>
+    <string name="remote_head_lock_pinned">Fijo</string>
+    <string name="remote_head_lock_follow">Seguir</string>
+    <string name="remote_recenter">Centrar</string>
+    <string name="remote_screen_size">Tamaño %1$d%%</string>
+    <string name="remote_screen_smaller">Pantalla más pequeña</string>
+    <string name="remote_screen_larger">Pantalla más grande</string>
+    <string name="remote_tilt_lock">Acostado</string>
+    <string name="remote_curved">Curva</string>
     <string name="remote_shift">Ajuste</string>
     <string name="swap_eyes_off">Intercambiar las imágenes del ojo izquierdo y el derecho (desactivado)</string>
     <string name="swap_eyes_on">Imágenes del ojo izquierdo y el derecho intercambiadas (activado)</string>
@@ -65,6 +74,7 @@
     <string name="glasses_mode_current">Actual: %1$s — toque para cambiar</string>
     <string name="glasses_mode_2d">2D %1$d Hz</string>
     <string name="glasses_mode_3d_sbs">3D SBS %1$d Hz</string>
+    <string name="glasses_mode_3d_half">3D half-SBS %1$d Hz (1920×1080)</string>
     <!-- VITURE: 2D/3D simples, sin variantes de Hz -->
     <string name="glasses_mode_2d_plain">2D</string>
     <string name="glasses_mode_3d_plain">3D (SBS)</string>

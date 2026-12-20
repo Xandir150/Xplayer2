@@ -192,6 +192,7 @@ object GlassesProtocol {
      */
     fun is3DMode(mode: Int): Boolean {
         return mode in listOf(
+            MCU_DISPLAY_MODE_1920x1080_60_SBS,
             MCU_DISPLAY_MODE_3840x1080_60_SBS,
             MCU_DISPLAY_MODE_3840x1080_72_SBS,
             MCU_DISPLAY_MODE_3840x1080_90_SBS

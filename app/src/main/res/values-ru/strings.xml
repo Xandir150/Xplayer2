@@ -48,6 +48,15 @@
     <string name="remote_3d_mode">3D режим</string>
     <string name="remote_ou_to_sbs">OU→SBS</string>
     <string name="remote_auto">Авто</string>
+    <string name="remote_head_lock_off">3DoF выкл</string>
+    <string name="remote_head_lock_pinned">Закреплён</string>
+    <string name="remote_head_lock_follow">Следует</string>
+    <string name="remote_recenter">Центр</string>
+    <string name="remote_screen_size">Размер %1$d%%</string>
+    <string name="remote_screen_smaller">Уменьшить экран</string>
+    <string name="remote_screen_larger">Увеличить экран</string>
+    <string name="remote_tilt_lock">Лёжа</string>
+    <string name="remote_curved">Изогнутый</string>
     <string name="remote_shift">Сдвиг</string>
     <string name="swap_eyes_off">Поменять местами изображения для левого и правого глаза (выкл.)</string>
     <string name="swap_eyes_on">Изображения для левого и правого глаза поменяны местами (вкл.)</string>
@@ -62,6 +71,7 @@
     <string name="glasses_mode_current">Сейчас: %1$s — нажмите для смены</string>
     <string name="glasses_mode_2d">2D %1$d Гц</string>
     <string name="glasses_mode_3d_sbs">3D SBS %1$d Гц</string>
+    <string name="glasses_mode_3d_half">3D half-SBS %1$d Гц (1920×1080)</string>
     <!-- VITURE: обычные 2D/3D без вариантов по герцовке -->
     <string name="glasses_mode_2d_plain">2D</string>
     <string name="glasses_mode_3d_plain">3D (SBS)</string>
