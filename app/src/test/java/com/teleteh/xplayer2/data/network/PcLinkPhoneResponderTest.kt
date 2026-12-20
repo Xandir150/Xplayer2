@@ -3,11 +3,15 @@ package com.teleteh.xplayer2.data.network
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -26,12 +30,17 @@ import java.util.concurrent.atomic.AtomicInteger
  * Unit tests for [PcLinkPhoneResponder]'s pure parts: which datagrams we answer, exactly what the
  * reply says, and which `pair_invite`s are worth prompting about.
  *
- * The socket loop itself isn't exercised here (binding UDP 48630 in a unit test would be flaky and
- * would fight whatever else is on the machine); [PcLinkPairingClientTest] covers the wire format
- * end of things and the responder's own loop is a thin receive/reply around these functions.
+ * The socket loop is exercised on an ephemeral port only (binding UDP 48630 in a unit test would
+ * fight whatever else is on the machine). Those tests wait on events (the published port, the end
+ * of the listening job), never on a sleep: the responder publishes the port only while the lock is
+ * held, and the lock is released before the job completes.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class PcLinkPhoneResponderTest {
+
+    private companion object {
+        const val AWAIT_MS = 5_000L
+    }
 
     private val clientId = "300c9c9603b92a4b39ed3958bf9240114804db4fd373012c0ca47432d63425ae"
 
@@ -79,9 +88,10 @@ class PcLinkPhoneResponderTest {
             nowMs = { 0L }, lease = lease, listenPort = 0,
             logInfo = { message, error -> problems += "$message ($error)" }, onInvite = {}
         )
+        var job: Job? = null
         try {
-            responder.start(scope)
-            val port = awaitBoundPort(responder, problems)
+            job = responder.start(scope)
+            val port = awaitListening(responder, problems)
             assertTrue("the lock must be held while listening", lease.held)
             assertEquals(1, lease.acquires.get())
 
@@ -102,11 +112,14 @@ class PcLinkPhoneResponderTest {
             }
         } finally {
             responder.stop()
-            scope.cancel()
         }
 
-        awaitUntil("the lock must be released once we stop listening") { !lease.held }
+        // The release is in the listening job's finally, so once the job has completed it has run.
+        awaitCompletion(job, "the listening job did not end after stop()")
+        scope.cancel()
+        assertFalse("the lock must be released once we stop listening", lease.held)
         assertEquals("released exactly once", 1, lease.releases.get())
+        assertEquals("no port is published after stop()", 0, responder.boundPort)
     }
 
     /**
@@ -125,12 +138,13 @@ class PcLinkPhoneResponderTest {
                 logInfo = { _, _ -> }, onInvite = {}
             )
             try {
-                responder.start(scope)
-                // Give the (failing) bind time to happen; nothing should ever be acquired.
-                awaitUntil("responder should have given up") { responder.boundPort == 0 }
-                Thread.sleep(200)
+                // A failed bind makes the listening job return at once, so its completion is the
+                // event to wait for: after it, nothing can acquire the lock any more.
+                val job = responder.start(scope)
+                awaitCompletion(job, "the responder did not give up on a taken port")
                 assertEquals(0, lease.acquires.get())
                 assertFalse(lease.held)
+                assertEquals(0, responder.boundPort)
             } finally {
                 responder.stop()
                 scope.cancel()
@@ -138,21 +152,22 @@ class PcLinkPhoneResponderTest {
         }
     }
 
-    private fun awaitBoundPort(responder: PcLinkPhoneResponder, problems: List<String>): Int {
-        awaitUntil({ "responder never bound a port; reported: $problems" }) { responder.boundPort != 0 }
-        return responder.boundPort
-    }
-
-    private fun awaitUntil(message: String, condition: () -> Boolean) =
-        awaitUntil({ message }, condition)
-
-    private fun awaitUntil(message: () -> String, condition: () -> Boolean) {
-        val deadline = System.currentTimeMillis() + 5_000
-        while (System.currentTimeMillis() < deadline) {
-            if (condition()) return
-            Thread.sleep(10)
+    /** Suspends until the responder publishes its port. The timeout only reports a hang. */
+    private fun awaitListening(responder: PcLinkPhoneResponder, problems: List<String>): Int =
+        try {
+            runBlocking { withTimeout(AWAIT_MS) { responder.awaitListening() } }
+        } catch (_: TimeoutCancellationException) {
+            throw AssertionError("responder never bound a port; reported: $problems")
         }
-        throw AssertionError(message())
+
+    /** Joins [job]. The timeout only reports a hang. */
+    private fun awaitCompletion(job: Job?, message: String) {
+        checkNotNull(job) { "start() returned no job" }
+        try {
+            runBlocking { withTimeout(AWAIT_MS) { job.join() } }
+        } catch (_: TimeoutCancellationException) {
+            throw AssertionError(message)
+        }
     }
 
     // ---- probe recognition ----------------------------------------------------------------------
