@@ -152,6 +152,39 @@ class PcLinkPhoneResponderTest {
         }
     }
 
+    /**
+     * The activity stops and starts the responder on every onStop/onStart. On the fixed discovery
+     * port a new loop that binds before the old one lets go fails and leaves reverse discovery off,
+     * so the new loop must wait for the old one. A fixed port is used here for the same reason.
+     */
+    @Test
+    fun aQuickRestartListensAgainOnTheSamePort() {
+        val lease = FakeLease()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val fixedPort = DatagramSocket(0).use { it.localPort }
+        val problems = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val responder = PcLinkPhoneResponder(
+            context = null, clientName = "Pixel 9 Pro", clientId = clientId,
+            nowMs = { 0L }, lease = lease, listenPort = fixedPort,
+            logInfo = { message, error -> problems += "$message ($error)" }, onInvite = {}
+        )
+        var second: Job? = null
+        try {
+            responder.start(scope)
+            responder.stop()
+            second = responder.start(scope)
+            assertEquals(fixedPort, awaitListening(responder, problems))
+            assertTrue("the restarted loop holds the lock", lease.held)
+            assertEquals("the first loop let go before the second bound", lease.releases.get() + 1, lease.acquires.get())
+            assertTrue("no bind failure: $problems", problems.isEmpty())
+        } finally {
+            responder.stop()
+        }
+        awaitCompletion(second, "the restarted loop did not end after stop()")
+        scope.cancel()
+        assertFalse(lease.held)
+    }
+
     /** Suspends until the responder publishes its port. The timeout only reports a hang. */
     private fun awaitListening(responder: PcLinkPhoneResponder, problems: List<String>): Int =
         try {
