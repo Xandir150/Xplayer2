@@ -139,8 +139,8 @@ class PcLinkRemoteActivity : AppCompatActivity() {
     /** When "Type on the PC" last asked for the keyboard, uptime ms; MIN_VALUE = not asked. */
     private var keyboardAskedAtMs = Long.MIN_VALUE
 
-    /** Whether the keyboard was seen on screen since "Type on the PC" last asked for it. */
-    private var keyboardSeen = false
+    /** When a tick last saw the keyboard on screen since it was asked for; MIN_VALUE = not seen. */
+    private var keyboardLastSeenAtMs = Long.MIN_VALUE
 
     private lateinit var gestures: GestureDetector
     private enum class SwipeAxis { NONE, HORIZONTAL, VERTICAL }
@@ -282,6 +282,27 @@ class PcLinkRemoteActivity : AppCompatActivity() {
                 setControl(false)
                 return@addCallback
             }
+            // The keyboard was closed by its own button, so the text view kept focus and the mouse
+            // is not captured. This Back means "give me the mouse back", not "end the cast". (A Back
+            // that reaches this callback is one the keyboard did not take, so it is not showing.)
+            if (controlOn && textInput.hasFocus() && hasPhysicalMouse()) {
+                haptics.click()
+                dropKeyboardFocus()
+                // Out of touch mode clearFocus hands the focus to the first focusable view, which
+                // can be the text view again. Put it on the pad, as capture does.
+                val surface = findViewById<View>(R.id.surface)
+                surface.isFocusableInTouchMode = true
+                surface.isFocusable = true
+                surface.requestFocus()
+                if (textInput.hasFocus()) {
+                    // Never trap the user: if the focus cannot leave the text view, Back ends the cast.
+                    leave()
+                    return@addCallback
+                }
+                syncPointerCapture()
+                applySurfaceHint()
+                return@addCallback
+            }
             leave()
         }
     }
@@ -383,7 +404,8 @@ class PcLinkRemoteActivity : AppCompatActivity() {
         textInput = PcTextInputView(this).apply {
             onText = { s -> PcLinkSession.input()?.text(s) }
             onKey = { event -> inputSurface.onKey(event) }
-            onImeBack = { dropKeyboardFocus() }
+            // Posted: the IME must still see the Back it is closing on with the text view focused.
+            onImeBack = { post { dropKeyboardFocus() } }
         }
         (surface as ViewGroup).addView(textInput, 1, 1)
 
@@ -519,13 +541,21 @@ class PcLinkRemoteActivity : AppCompatActivity() {
         // keyboard is closed with the system Back, so focus alone is not the test: the keyboard on
         // screen is ([PcCaptureRule]).
         val imeVisible = isImeVisible()
-        if (imeVisible) keyboardSeen = true
-        val sinceAsked = if (keyboardAskedAtMs == Long.MIN_VALUE) Long.MAX_VALUE
-        else android.os.SystemClock.uptimeMillis() - keyboardAskedAtMs
+        val now = android.os.SystemClock.uptimeMillis()
+        if (imeVisible) keyboardLastSeenAtMs = now
+        // Another window has focus (the keyboard picker, a dialog): capture cannot be taken now,
+        // and taking focus off the text view would leave a newly picked keyboard nothing to type
+        // into. Keep the "seen" time fresh, so regaining focus starts a new grace period.
+        if (!hasWindowFocus()) {
+            if (textInput.hasFocus() && keyboardLastSeenAtMs != Long.MIN_VALUE) keyboardLastSeenAtMs = now
+            return
+        }
+        val sinceAsked = if (keyboardAskedAtMs == Long.MIN_VALUE) Long.MAX_VALUE else now - keyboardAskedAtMs
+        val sinceSeen = if (keyboardLastSeenAtMs == Long.MIN_VALUE) Long.MAX_VALUE else now - keyboardLastSeenAtMs
         val yields = PcCaptureRule.yieldsToKeyboard(
             textFocused = textInput.hasFocus(),
             imeVisible = imeVisible,
-            imeSeenSinceAsked = keyboardSeen,
+            msSinceImeLastVisible = sinceSeen,
             msSinceKeyboardAsked = sinceAsked,
             insetsReliable = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R
         )
@@ -555,7 +585,7 @@ class PcLinkRemoteActivity : AppCompatActivity() {
 
     private fun showPcKeyboard() {
         keyboardAskedAtMs = android.os.SystemClock.uptimeMillis()
-        keyboardSeen = false
+        keyboardLastSeenAtMs = Long.MIN_VALUE
         textInput.requestFocus()
         getSystemService(android.view.inputmethod.InputMethodManager::class.java)
             ?.showSoftInput(textInput, 0)
@@ -575,7 +605,7 @@ class PcLinkRemoteActivity : AppCompatActivity() {
      */
     private fun dropKeyboardFocus() {
         keyboardAskedAtMs = Long.MIN_VALUE
-        keyboardSeen = false
+        keyboardLastSeenAtMs = Long.MIN_VALUE
         if (textInput.hasFocus()) textInput.clearFocus()
     }
 

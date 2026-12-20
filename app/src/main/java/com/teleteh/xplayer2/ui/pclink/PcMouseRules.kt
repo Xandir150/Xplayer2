@@ -40,7 +40,10 @@ object PcMouseSpeed {
  *
  * Until the keyboard has been seen on screen, the rule waits up to [KEYBOARD_OPENING_MS] after the
  * request: a cold keyboard start on a slow phone can take seconds, and the one-second tick must not
- * take focus back before the keyboard opens. Once it was seen, only "on screen now" counts.
+ * take focus back before the keyboard opens. Once it was seen, the keyboard must be gone for
+ * [KEYBOARD_GONE_MS] (two ticks) before the mouse is taken back: switching keyboards, or a keyboard
+ * moving between docked, floating and split, can read "not visible" for one tick while the user
+ * types, and taking focus then would close the keyboard.
  *
  * [insetsReliable] is false below API 30. There the IME visibility is only guessed from the bottom
  * inset, and a floating or split keyboard adds none, so "not visible" can be wrong and taking focus
@@ -52,18 +55,24 @@ object PcMouseSpeed {
 object PcCaptureRule {
 
     const val KEYBOARD_OPENING_MS = 5_000L
+    const val KEYBOARD_GONE_MS = 1_500L
 
+    /**
+     * @param msSinceImeLastVisible time since a tick last saw the keyboard on screen after the last
+     *   request for it; [Long.MAX_VALUE] when it was not seen since then.
+     */
     fun yieldsToKeyboard(
         textFocused: Boolean,
         imeVisible: Boolean,
-        imeSeenSinceAsked: Boolean,
+        msSinceImeLastVisible: Long,
         msSinceKeyboardAsked: Long,
         insetsReliable: Boolean
     ): Boolean {
         if (!textFocused) return false
-        if (!insetsReliable) return !(imeSeenSinceAsked && !imeVisible)
         if (imeVisible) return true
-        if (imeSeenSinceAsked) return false
+        val seen = msSinceImeLastVisible != Long.MAX_VALUE
+        if (seen) return msSinceImeLastVisible < KEYBOARD_GONE_MS
+        if (!insetsReliable) return true
         return msSinceKeyboardAsked in 0 until KEYBOARD_OPENING_MS
     }
 }

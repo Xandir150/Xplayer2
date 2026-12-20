@@ -36,10 +36,10 @@ class PcMouseRulesTest {
     private fun yields(
         focused: Boolean = true,
         visible: Boolean = false,
-        seen: Boolean = false,
+        sinceSeen: Long = Long.MAX_VALUE,
         ms: Long = Long.MAX_VALUE,
         reliable: Boolean = true
-    ) = PcCaptureRule.yieldsToKeyboard(focused, visible, seen, ms, reliable)
+    ) = PcCaptureRule.yieldsToKeyboard(focused, visible, sinceSeen, ms, reliable)
 
     @Test
     fun `no focus on the text view - capture goes ahead`() {
@@ -49,7 +49,8 @@ class PcMouseRulesTest {
 
     @Test
     fun `keyboard on screen - capture waits`() {
-        assertTrue(yields(visible = true, seen = true, ms = 60_000))
+        assertTrue(yields(visible = true, sinceSeen = 0, ms = 60_000))
+        assertTrue(yields(visible = true, reliable = false))
     }
 
     @Test
@@ -65,9 +66,14 @@ class PcMouseRulesTest {
     }
 
     @Test
-    fun `keyboard was seen and is closed but the text view kept focus - capture comes back`() {
+    fun `keyboard gone for one tick - capture still waits, it may be switching`() {
+        assertTrue(yields(sinceSeen = 1_000, ms = 30_000))
+    }
+
+    @Test
+    fun `keyboard gone for two ticks but the text view kept focus - capture comes back`() {
         // The bug: after "Type on the PC" the mouse stayed uncaptured for the whole session.
-        assertFalse(yields(seen = true, ms = 800))
+        assertFalse(yields(sinceSeen = 2_000, ms = 30_000))
     }
 
     @Test
@@ -77,16 +83,11 @@ class PcMouseRulesTest {
 
     @Test
     fun `below API 30 a keyboard never seen in the insets keeps the old rule - it may be floating`() {
-        assertTrue(yields(visible = false, seen = false, ms = 60_000, reliable = false))
+        assertTrue(yields(ms = 60_000, reliable = false))
     }
 
     @Test
     fun `below API 30 a docked keyboard that was seen and is gone gives the mouse back`() {
-        assertFalse(yields(visible = false, seen = true, ms = 60_000, reliable = false))
-    }
-
-    @Test
-    fun `below API 30 a keyboard on screen - capture waits`() {
-        assertTrue(yields(visible = true, seen = true, reliable = false))
+        assertFalse(yields(sinceSeen = 2_000, ms = 60_000, reliable = false))
     }
 }
