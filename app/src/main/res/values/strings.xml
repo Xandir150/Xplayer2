@@ -29,10 +29,8 @@
     <string name="volume_boost_with_value">Boost volume: +%1$d dB</string>
 
     <!-- Stereo modes -->
-    <string name="stereo_mode_normal">Stereo mode: Normal</string>
     <string name="sbs_toggle" translatable="false">SBS</string>
     <string name="sbs_toggle_description">Show the interface in both eyes</string>
-    <string name="stereo_mode_sbs">Stereo mode: SBS</string>
 
     <!-- Player controls overlay -->
     <string name="player_more">More playback options</string>
@@ -40,15 +38,12 @@
     <string name="player_ou_to_sbs">OU➤SBS</string>
     <string name="player_auto">Auto</string>
     <string name="player_shift">Shift</string>
-    <string name="player_lazy3d" translatable="false">2D➤L3D</string>
     <string name="player_rewind">Rewind 10s</string>
     <string name="player_play_pause">Play/Pause</string>
     <string name="player_forward">Forward 10s</string>
-    <string name="player_stop_playback">Stop Playback</string>
 
     <!-- Remote control -->
     <string name="remote_now_playing">Now Playing</string>
-    <string name="remote_3d_mode">3D Mode</string>
     <string name="remote_ou_to_sbs">OU→SBS</string>
     <string name="remote_auto">Auto</string>
     <string name="remote_head_lock_off">3DoF off</string>
@@ -69,7 +64,6 @@
     <string name="swap_eyes_off">Swap left and right eye images (off)</string>
     <string name="swap_eyes_on">Left and right eye images swapped (on)</string>
     <string name="remote_lazy3d">2D→3D</string>
-    <string name="remote_lazy3d_starting">2D→3D — starting…</string>
     <string name="remote_audio_track">Audio Track</string>
     <string name="remote_stop_playback">Stop Playback</string>
 
@@ -82,7 +76,6 @@
     <!-- VITURE: plain 2D/3D (no Hz variants) -->
     <string name="glasses_mode_2d_plain">2D</string>
     <string name="glasses_mode_3d_plain">3D (SBS)</string>
-    <string name="glasses_disabled_while_playing">Pause playback to change glasses mode</string>
     <string name="glasses_needs_permission">USB permission required for glasses</string>
     <string name="glasses_not_3d_warning">Your glasses don\'t seem to be in 3D mode — the picture won\'t look right. Switch the glasses to 3D (SBS) mode.</string>
     <string name="glasses_send_failed">Failed to switch glasses mode</string>
@@ -104,7 +97,6 @@
     <string name="depth_model_download">Download</string>
     <string name="lazy3d_downloading">Downloading 2D→3D depth model (~65 MB)…</string>
     <string name="lazy3d_downloaded">2D→3D depth model ready</string>
-    <string name="lazy3d_download_failed">Failed to download 2D→3D depth model</string>
     <string name="lazy3d_download_failed_host">Couldn\'t download the 3D model from %1$s — check your connection</string>
     <!-- Lazy 3D startup outcomes: English-only by the owner's decision (2026-09-02), so translatable=false rather than a comment nobody reads -->
     <string name="lazy3d_slow_cpu" translatable="false">2D→3D has no GPU support on this device — it may run slowly.</string>
@@ -116,9 +108,8 @@
     <string name="lazy3d_thermal_paused">2D→3D depth updates paused to cool the device down</string>
 
     <!-- Depth model picker: TEMPORARY beta A/B dialog (PlayerActivity/RemoteControlActivity) for
-         choosing which Lazy-3D depth model to use; see dialog_depth_model.xml and DepthModelManager. -->
+         choosing which Lazy-3D depth model to use; see DepthModelManager. -->
     <string name="depth_model_picker_title">2D→3D — depth model</string>
-    <string name="depth_model_picker_subtitle">Beta test — pick one to compare</string>
     <string name="depth_model_label_midas">MiDaS small — fast (current default)</string>
     <string name="depth_model_label_v_model">V-Model — our DA-V2 distillation (beta)</string>
 
@@ -159,7 +150,6 @@
     <string name="pclink_ended_for_playback">PC Link disconnected</string>
 
     <!-- The PC-Mirror tab: the way in when nothing is streaming. -->
-    <string name="pclink_find_pc">Find your PC</string>
     <string name="pclink_add_pc">Add computer</string>
     <string name="pclink_disconnect">Disconnect</string>
     <string name="pclink_state_connecting">Connecting…</string>
@@ -353,7 +343,6 @@
     <string name="vk_club_search_hint">Search by title</string>
 
     <!-- Remote redesign section captions -->
-    <string name="remote_now_playing_label">Now playing</string>
     <string name="remote_section_display">Display</string>
     <string name="remote_section_audio">Audio &amp; subtitles</string>
     <!-- Touchpad idle hint. Three short lines: glanceable through the goggles' passthrough. -->

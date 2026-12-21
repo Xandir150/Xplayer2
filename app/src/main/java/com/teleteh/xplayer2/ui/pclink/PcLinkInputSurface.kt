@@ -74,8 +74,8 @@ class PcLinkInputSurface(
     var absoluteTaps = false
 
     private val touchSlop = ViewConfiguration.get(surface.context).scaledTouchSlop
-    private val tapTimeoutMs = ViewConfiguration.getTapTimeout().toLong()
     private val longPressTimeoutMs = ViewConfiguration.getLongPressTimeout().toLong()
+    private val tapRule = PcTapRule(longPressTimeoutMs)
 
     private val touchScaler = PcPointerScaler()
     private val mouseScaler = PcPointerScaler()
@@ -97,6 +97,7 @@ class PcLinkInputSurface(
     private var holdingLeft = false
 
     private val longPress = Runnable {
+        tapRule.rejectTap()
         val s = sender() ?: return@Runnable
         // A long press starts a drag rather than clicking: press and hold, and the release comes
         // with the finger lifting. This is the one gesture that leaves a button down between
@@ -124,6 +125,7 @@ class PcLinkInputSurface(
                 movedBeyondSlop = false
                 maxPointers = 1
                 holdingLeft = false
+                tapRule.down()
                 touchScaler.reset()
                 touchWheel.reset()
                 surface.postDelayed(longPress, longPressTimeoutMs)
@@ -151,6 +153,7 @@ class PcLinkInputSurface(
                     (abs(x - downX) > touchSlop || abs(y - downY) > touchSlop)
                 ) {
                     movedBeyondSlop = true
+                    tapRule.rejectTap()
                     if (!holdingLeft) cancelLongPress()
                 }
                 if (!movedBeyondSlop) return true
@@ -174,7 +177,7 @@ class PcLinkInputSurface(
                 cancelLongPress()
                 if (holdingLeft) {
                     releaseHeldLeft(s)
-                } else if (!movedBeyondSlop && event.eventTime - downAtMs <= tapTimeoutMs) {
+                } else if (tapRule.isTap(maxPointers, event.eventTime - downAtMs)) {
                     tap(s, if (maxPointers >= 2) PcLinkInputProtocol.BUTTON_RIGHT else PcLinkInputProtocol.BUTTON_LEFT)
                 }
                 resetGesture()
@@ -335,6 +338,7 @@ class PcLinkInputSurface(
     }
 
     private fun resetGesture() {
+        tapRule.rejectTap()
         movedBeyondSlop = false
         maxPointers = 0
         touchScaler.reset()

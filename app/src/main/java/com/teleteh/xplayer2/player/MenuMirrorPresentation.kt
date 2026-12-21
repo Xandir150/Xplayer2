@@ -67,13 +67,14 @@ class MenuMirrorPresentation(
     // --- Status bar (gesture flash + temp/battery) ---
     private var hudImu: TextView? = null
     private var hudStatus: TextView? = null
-    private var battPct = -1
-    private var battFrame = 0
+    private var hudTicks = 0
+    private var shownGesture: String? = null
+    private var shownStatus: String? = null
     @Volatile private var gestureLabel = ""   // last fired head-gesture, flashed briefly in the bar
     private var gestureLabelAt = 0L
     private val hudHandler = Handler(Looper.getMainLooper())
     private val hudTick = object : Runnable {
-        override fun run() { updateHud(); hudHandler.postDelayed(this, 50) }
+        override fun run() { updateHud(); hudHandler.postDelayed(this, HUD_TICK_MS) }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -138,16 +139,31 @@ class MenuMirrorPresentation(
 
     // --- HUD ---
 
+    /**
+     * Runs 20 times a second so a gesture shows up at once. Setting a text lays the view out and
+     * redraws both eyes even when the text is the same, so each view is touched only on a change,
+     * and the temperature and battery are read once a second.
+     */
     private fun updateHud() {
         val hud = hudImu ?: return
         val now = System.nanoTime()
         val showing = gestureLabel.isNotEmpty() && now - gestureLabelAt < 1_200_000_000L
-        hud.text = if (showing) gestureLabel else ""
-        hudStatus?.text = statusText(imuProvider?.invoke()?.getOrNull(6))
+        val gesture = if (showing) gestureLabel else ""
+        if (gesture != shownGesture) {
+            shownGesture = gesture
+            hud.text = gesture
+        }
+        if (hudTicks++ % STATUS_EVERY_TICKS == 0) {
+            val status = statusText(imuProvider?.invoke()?.getOrNull(6))
+            if (status != shownStatus) {
+                shownStatus = status
+                hudStatus?.text = status
+            }
+        }
     }
 
     private fun statusText(tempRaw: Float?): String {
-        if (battFrame++ % 20 == 0) battPct = readBattery()
+        val battPct = readBattery()
         val t = tempRaw?.let { "🌡 ${"%.0f".format(it / 132.48f + 25f)}°" } ?: "🌡 —"
         val b = if (battPct >= 0) "🔋 $battPct%" else "🔋 —"
         return "$t  $b"
@@ -241,6 +257,11 @@ class MenuMirrorPresentation(
     private fun chipBackground(ctx: Context): GradientDrawable = GradientDrawable().apply {
         cornerRadius = dp(ctx, 12).toFloat()
         setColor(0xFF2196F3.toInt()) // Material blue, matching the phone's stereo chip
+    }
+
+    private companion object {
+        const val HUD_TICK_MS = 50L
+        const val STATUS_EVERY_TICKS = 20
     }
 
     private fun dp(ctx: Context, v: Int): Int =

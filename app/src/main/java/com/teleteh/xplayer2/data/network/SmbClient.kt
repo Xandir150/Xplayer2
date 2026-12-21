@@ -26,27 +26,34 @@ class SmbClient(context: Context) {
     fun list(uri: String): List<SmbEntry> {
         val host = SmbStorage.hostOf(uri) ?: throw IllegalArgumentException("No host in $uri")
         try {
-            val dir = open(uri.withTrailingSlash())
-            return dir.listFiles().orEmpty()
-                .filter { !it.name.startsWith(".") && !it.name.endsWith("$/") }
-                .map { f ->
-                    val isDir = f.isDirectory
-                    SmbEntry(
-                        name = f.name.trimEnd('/'),
-                        uri = plainUri(f),
-                        isDirectory = isDir,
-                        size = if (isDir) 0 else runCatching { f.length() }.getOrDefault(0)
-                    )
-                }
-                .sortedWith(compareByDescending<SmbEntry> { it.isDirectory }.thenBy { it.name.lowercase() })
+            return withFile(uri.withTrailingSlash()) { dir ->
+                dir.listFiles().orEmpty()
+                    .filter { !it.name.startsWith(".") && !it.name.endsWith("$/") }
+                    .map { f ->
+                        val isDir = f.isDirectory
+                        SmbEntry(
+                            name = f.name.trimEnd('/'),
+                            uri = plainUri(f),
+                            isDirectory = isDir,
+                            size = if (isDir) 0 else runCatching { f.length() }.getOrDefault(0)
+                        )
+                    }
+                    .sortedWith(compareByDescending<SmbEntry> { it.isDirectory }.thenBy { it.name.lowercase() })
+            }
         } catch (e: SmbAuthException) {
             throw SmbLoginRequired(host, e)
         }
     }
 
-    fun open(uri: String): SmbFile {
+    /**
+     * Runs [block] on the file at [uri] over the shared connection to its server. Creating the file
+     * object sends nothing, so all network calls that open it belong inside [block]: a stale
+     * connection only shows there. [block] runs a second time in that case, so when it throws it
+     * must first close what it opened.
+     */
+    fun <T> withFile(uri: String, block: (SmbFile) -> T): T {
         val host = SmbStorage.hostOf(uri) ?: throw IllegalArgumentException("No host in $uri")
-        return SmbFile(uri, context(storage.credentialsFor(host)))
+        return contexts.use(host, storage.credentialsFor(host)) { context -> block(SmbFile(uri, context)) }
     }
 
     private fun plainUri(f: SmbFile): String {
@@ -66,7 +73,10 @@ class SmbClient(context: Context) {
             "vob", "iso", "3gp", "ogv", "mp3", "flac", "m4a", "aac", "ogg", "opus", "wav"
         )
 
-        fun context(c: SmbCredentials): CIFSContext {
+        // Shared by all clients: the browser and every player build their own SmbClient.
+        private val contexts = SmbContextCache<CIFSContext>(create = ::newContext)
+
+        private fun newContext(c: SmbCredentials): CIFSContext {
             val props = Properties().apply {
                 setProperty("jcifs.smb.client.minVersion", "SMB1")
                 setProperty("jcifs.smb.client.maxVersion", "SMB311")
@@ -78,6 +88,9 @@ class SmbClient(context: Context) {
                 setProperty("jcifs.smb.client.snd_buf_size", "1048576")
             }
             val base = BaseContext(PropertyConfiguration(props))
+            // jcifs registers every context as a shutdown hook, which would keep a dropped context
+            // in memory for the life of the process. Android kills the process without running hooks.
+            Runtime.getRuntime().removeShutdownHook(base)
             return if (c.isGuest) base.withGuestCrendentials()
             else base.withCredentials(NtlmPasswordAuthenticator(c.domain, c.user, c.password))
         }

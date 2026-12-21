@@ -118,9 +118,20 @@ class MainActivity : AppCompatActivity() {
     private var yawFireNs = 0L
     private var rollDir = 0
     private var rollFireNs = 0L
+    private var imuAskIn = IMU_ASK_TICKS
+    private var imuAskEvery = IMU_ASK_TICKS
     private val gestureTick = object : Runnable {
         override fun run() {
             if (menuPresentation == null) return
+            // "Still wanted", every 2 s: the stream can die on its own (a mode switch re-enumerates
+            // the glasses), and only a new request starts it again. Free while it runs. Glasses that
+            // never send anything are asked less and less often: each try is a sweep of USB commands.
+            if (--imuAskIn <= 0) {
+                imuAskEvery = if (glasses.latestImuDebug() != null) IMU_ASK_TICKS
+                    else (imuAskEvery * 2).coerceAtMost(IMU_ASK_MAX_TICKS)
+                imuAskIn = imuAskEvery
+                glasses.setImuStreaming(true)
+            }
             val imu = glasses.latestImuDebug()
             if (imu != null && imu.size >= 3) {
                 val now = System.nanoTime()
@@ -556,7 +567,12 @@ class MainActivity : AppCompatActivity() {
     private fun reconcileGlassesMenu() {
         val ext = DisplayUtils.findUltraWideExternalDisplay(this)
         if (ext == null) { dismissGlassesMenu(); return }
-        if (menuPresentation?.display?.displayId == ext.displayId) { refreshGlassesMenu(); return }
+        // `isShowing`: the system cancels a presentation whose display went away or changed shape, and
+        // the display can come back under the same id.
+        if (menuPresentation?.isShowing == true && menuPresentation?.display?.displayId == ext.displayId) {
+            refreshGlassesMenu()
+            return
+        }
         dismissGlassesMenu()
         try {
             MenuMirrorPresentation(this, ext) { glasses.latestImuDebug() }
@@ -743,6 +759,8 @@ class MainActivity : AppCompatActivity() {
     private fun startGestureLoop() {
         gestureHandler.removeCallbacks(gestureTick)
         pitchDir = 0; yawDir = 0; rollDir = 0; pitchFireNs = 0L; yawFireNs = 0L; rollFireNs = 0L
+        imuAskEvery = IMU_ASK_TICKS
+        imuAskIn = IMU_ASK_TICKS
         glasses.setImuStreaming(true)   // start the IMU only while the head-gesture menu is shown
         gestureHandler.post(gestureTick)
     }
@@ -927,23 +945,16 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    /**
-     * A native method that is implemented by the 'xplayer2' native library,
-     * which is packaged with this application.
-     */
-    external fun stringFromJNI(): String
-
     companion object {
-        // Used to load the 'xplayer2' library on application startup.
-        init {
-            System.loadLibrary("xplayer2")
-        }
-
         /** Which page to land on — see [selectTabFromIntent]. */
         const val EXTRA_TAB = "com.teleteh.xplayer2.extra.TAB"
 
         /** PC Link's own page, third in [com.teleteh.xplayer2.ui.MainPagerAdapter]. */
         const val TAB_PC_MIRROR = MainPages.PC_MIRROR
+
+        /** How often the menu asks for the IMU again, in 50 ms gesture ticks: 2 s, up to 30 s. */
+        private const val IMU_ASK_TICKS = 40
+        private const val IMU_ASK_MAX_TICKS = 600
 
         /**
          * Exposed for [com.teleteh.xplayer2.player.PlayerActivity] / RemoteControlActivity so

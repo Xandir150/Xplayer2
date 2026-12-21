@@ -5,8 +5,8 @@
     android:layout_height="match_parent"
     android:layout_gravity="end|center_vertical"
     android:paddingEnd="12dp"
-    android:buttonTint="@android:color/white"
-    android:textColor="@android:color/white"
+    android:buttonTint="?attr/colorOnPrimary"
+    android:textColor="?attr/colorOnPrimary"
     android:text="@string/sbs_toggle"
     android:contentDescription="@string/sbs_toggle_description"
     android:focusable="true" />

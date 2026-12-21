@@ -6,6 +6,7 @@ import android.net.Uri
 import android.content.pm.ActivityInfo
 import android.os.Bundle
 import android.text.InputType
+import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -39,6 +40,7 @@ import com.teleteh.xplayer2.player.PlayerActivity
 import com.teleteh.xplayer2.ui.Sbs3dDialog
 import com.teleteh.xplayer2.ui.SbsMirrorLayout
 import com.teleteh.xplayer2.ui.util.DisplayUtils
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
@@ -90,7 +92,7 @@ class PcConnectActivity : AppCompatActivity() {
     private var connecting = false
     private var probing = false
 
-    /** Null until the identity has been loaded off the main thread; rows still connect meanwhile. */
+    /** Null until loaded off the main thread; a PC picked before that waits in [pendingServer]. */
     private var store: PcLinkPairingStore? = null
     private var identity: PcLinkPairingCrypto.Identity? = null
     private var responder: PcLinkPhoneResponder? = null
@@ -113,6 +115,13 @@ class PcConnectActivity : AppCompatActivity() {
      * finished loading — the prompt is worthless without a key to pair with.
      */
     private var pendingRepair: PairingTarget? = null
+
+    /**
+     * The PC the user picked before the identity was ready. [loadIdentity] continues with it; a
+     * different pick replaces it, and leaving the screen drops it.
+     */
+    private var pendingServer: PcLinkServer? = null
+    private var identityLoad: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -169,11 +178,16 @@ class PcConnectActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
-        syncResponder()
+        // Null until the identity has loaded; [loadIdentity] starts it then.
+        responder?.start(lifecycleScope)
     }
 
     override fun onStop() {
         super.onStop()
+        if (pendingServer != null) {
+            pendingServer = null
+            hideOverlay()
+        }
         // repeatOnLifecycle has already parked the loop; this also closes the socket of the pass
         // that was in flight, instead of letting it broadcast out the rest of its window.
         discoverySource.stop()
@@ -200,16 +214,40 @@ class PcConnectActivity : AppCompatActivity() {
      * SharedPreferences and, on first run, generates a keypair and an AndroidKeyStore key.
      */
     private fun loadIdentity() {
-        lifecycleScope.launch {
-            val loaded = withContext(Dispatchers.IO) {
-                val store = PcLinkPairingStore(applicationContext)
-                Triple(store, store.identity(), store.getAll())
+        if (identityLoad?.isActive == true) return
+        identityLoad = lifecycleScope.launch {
+            val loaded = try {
+                withContext(Dispatchers.IO) {
+                    val store = PcLinkPairingStore(applicationContext)
+                    Triple(store, store.identity(), store.getAll())
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Nothing can be paired without a key. The next tap on a PC tries again.
+                Log.w(TAG, "Could not load the pairing identity", e)
+                if (pendingServer != null) {
+                    pendingServer = null
+                    hideOverlay()
+                    toast(R.string.pclink_pair_failed)
+                }
+                return@launch
             }
             store = loaded.first
             identity = loaded.second
             applyPairings(loaded.third)
-            syncResponder()
-            consumePendingRepair()
+            // Back was pressed meanwhile: the pick goes with the screen.
+            if (isFinishing) return@launch
+            startResponder(loaded.second)
+            val picked = pendingServer
+            pendingServer = null
+            if (picked != null) {
+                // What the user tapped wins over a re-pair the player asked for.
+                pendingRepair = null
+                connectTo(picked)
+            } else {
+                consumePendingRepair()
+            }
         }
     }
 
@@ -268,17 +306,20 @@ class PcConnectActivity : AppCompatActivity() {
         )
     }
 
-    /** Starts/stops the reverse-discovery responder to match the screen's state and readiness. */
-    private fun syncResponder() {
-        val id = identity ?: return
-        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
-        val existing = responder ?: PcLinkPhoneResponder(
+    /**
+     * Builds the reverse-discovery responder and starts it if the screen is showing; otherwise the
+     * next onStart does. Built here and not in onStart, because everything an invite can lead to
+     * (up to restarting discovery) hangs off its callback, and lint reads that as onStart itself
+     * calling repeatOnLifecycle.
+     */
+    private fun startResponder(identity: PcLinkPairingCrypto.Identity) {
+        val created = responder ?: PcLinkPhoneResponder(
             context = this,
             clientName = PcLinkPairingClient.defaultClientName(),
-            clientId = id.fingerprint,
+            clientId = identity.fingerprint,
             onInvite = { onPairInvite(it) }
         ).also { responder = it }
-        existing.start(lifecycleScope)
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) created.start(lifecycleScope)
     }
 
     private fun applyPairings(pairings: List<PcLinkPairing>) {
@@ -361,6 +402,7 @@ class PcConnectActivity : AppCompatActivity() {
      */
     private fun probeAndConnect(host: String, unreachableMessage: Int) {
         probing = true
+        pendingServer = null
         btnRefresh.isEnabled = false
         showOverlay(R.string.pclink_connecting)
         probeSource.probeHost(host) { server ->
@@ -409,7 +451,11 @@ class PcConnectActivity : AppCompatActivity() {
     }
 
     private fun updateEmptyState() {
-        tvEmpty.visibility = if (!connecting && !probing && listState.isEmpty()) View.VISIBLE else View.GONE
+        tvEmpty.visibility = if (!connecting && !probing && pendingServer == null && listState.isEmpty()) {
+            View.VISIBLE
+        } else {
+            View.GONE
+        }
     }
 
     private fun showOverlay(messageRes: Int) {
@@ -457,18 +503,20 @@ class PcConnectActivity : AppCompatActivity() {
      */
     private fun connectTo(server: PcLinkServer) {
         if (connecting) return
+        pendingServer = null
         if (!requireGlasses()) {
             hideOverlay()
             return
         }
         val identity = identity
         if (identity == null) {
-            // The identity is still loading (first launch, generating a keypair). It's a moment,
-            // and the row stays tappable rather than us pairing with no key. The overlay comes
-            // down with it: on the tab's one-tap path there is no list underneath to tap again,
-            // and a spinner over nothing is how a screen looks hung.
-            hideOverlay()
-            Toast.makeText(this, R.string.pclink_connecting, Toast.LENGTH_SHORT).show()
+            // The identity is still loading (first launch, generating a keypair). It's a moment, so
+            // keep the pick and the spinner, and let [loadIdentity] come back here when it is done.
+            // It also takes the spinner down if the load fails; a load that already failed is
+            // started again.
+            pendingServer = server
+            showOverlay(R.string.pclink_connecting)
+            loadIdentity()
             return
         }
         claimScreenForSession()
@@ -694,6 +742,10 @@ class PcConnectActivity : AppCompatActivity() {
             if (probed != null) {
                 startPlayer(probed, serverId, serverName)
             } else {
+                // Two strings the app already has: the pairing is done, only the PC didn't answer.
+                val message = getString(R.string.pclink_paired_badge) + " · " +
+                    getString(R.string.pclink_paired_unreachable)
+                Toast.makeText(this, message, Toast.LENGTH_LONG).show()
                 connecting = false
                 hideOverlay()
                 refreshPairings()
@@ -853,6 +905,8 @@ class PcConnectActivity : AppCompatActivity() {
     }
 
     companion object {
+        private const val TAG = "PcConnectActivity"
+
         /** The landing page section that links both desktop builds. */
         private const val DESKTOP_APP_URL = "https://xplayer2.app/#pclink"
         /**

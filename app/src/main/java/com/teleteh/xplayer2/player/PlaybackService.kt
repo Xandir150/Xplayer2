@@ -111,7 +111,13 @@ class PlaybackService : Service() {
             .build()
 
         // Re-issues the placeholder notification from onStartCommand, now with the MediaSession.
-        promoteToForeground(buildNotification(title))
+        // The bind can connect after the app has left the foreground, where Android 12+ refuses this.
+        // The film plays on either way; only the notification is missing.
+        try {
+            promoteToForeground(buildNotification(title))
+        } catch (e: IllegalStateException) {
+            android.util.Log.w("PlaybackService", "Cannot start foreground for playback", e)
+        }
     }
 
     fun updateNotification(title: String?) {

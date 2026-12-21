@@ -31,6 +31,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  * Fusion is [HeadOrientationTracker]'s job, not this class's. Stop the reader via [stop] before the
  * underlying device or connection is closed; the thread joins on stop.
+ *
+ * One instance is good for one run: after [stop], or once the stream has died ([hasEnded]), create
+ * a new reader.
  */
 class XrealImuReader(
     private val device: UsbDevice,
@@ -67,10 +70,23 @@ class XrealImuReader(
 
     private val running = AtomicBoolean(false)
 
-    /** Set by [stop] so a [start] still calibrating (up to ~2 s) does not go live afterwards. */
+    /**
+     * Set by [requestStop] so a [start] still calibrating (up to ~2 s) does not go live afterwards.
+     * Never cleared: a stop that lands before [start] has even run must still count.
+     */
     @Volatile
     private var stopRequested = false
+
+    /** Set when the read loop has finished, for whatever reason. */
+    @Volatile
+    private var ended = false
+
+    /** Keeps [stop] from overlapping a [start] on another thread. Guards the two fields below. */
+    private val lifecycleLock = Any()
     private var readerThread: Thread? = null
+
+    /** We switched the stream on and have not switched it off, even if the read loop has died. */
+    private var streamEnabled = false
     private var commandEndpoint: UsbEndpoint? = null
     private var commandInterfaceIndex: Int = -1
 
@@ -86,13 +102,22 @@ class XrealImuReader(
     fun isRunning(): Boolean = running.get()
 
     /**
+     * True once the read loop has finished, so no more samples will come. Unlike `!isRunning()`,
+     * this is false for a reader that is still starting.
+     */
+    fun hasEnded(): Boolean = ended
+
+    /**
      * Locate the IMU endpoints, read calibration, send the start-stream command, and spawn the
      * reader thread. Returns false if no IMU endpoint was found or the device rejected the start
-     * command. Blocking USB I/O — call off the main thread.
+     * command, or if a stop was requested, before or during the call. Blocking USB I/O — call off
+     * the main thread.
      */
-    fun start(listener: Listener): Boolean {
+    fun start(listener: Listener): Boolean = synchronized(lifecycleLock) { startLocked(listener) }
+
+    private fun startLocked(listener: Listener): Boolean {
         if (running.get()) return true
-        stopRequested = false
+        if (stopRequested || ended) return false
         val (intf, endpoint) = findImuEndpoint() ?: run {
             Log.w(TAG, "No IMU IN endpoint (HID + addr 0x84) on device ${device.deviceName}")
             return false
@@ -106,14 +131,18 @@ class XrealImuReader(
         // both reference drivers use, because command replies and sensor reports share one endpoint.
         sendImuStreamControl(enable = false)
         calibration = readCalibration(endpoint) ?: XrealImuCalibration.IDENTITY
+        if (stopRequested) {
+            // The stream is still off from the line above, so there is nothing to undo.
+            Log.i(TAG, "IMU start cancelled by stop()")
+            return false
+        }
 
         if (!sendImuStreamControl(enable = true)) {
             Log.w(TAG, "IMU start command rejected by glasses; reader not started")
             return false
         }
         if (stopRequested) {
-            // stop() arrived while we were calibrating; it saw `running == false` and did nothing,
-            // so nobody else will halt the stream we just switched on.
+            // The request arrived while the start command was on its way: undo it here.
             try { sendImuStreamControl(enable = false) } catch (_: Throwable) { }
             Log.i(TAG, "IMU start cancelled by stop()")
             return false
@@ -123,39 +152,63 @@ class XrealImuReader(
             "IMU stream starting on interface ${intf.id} endpoint 0x${endpoint.address.toString(16)}, " +
                 "calibration=$calibration",
         )
+        streamEnabled = true
         running.set(true)
         readerThread = Thread({ runReadLoop(endpoint, listener) }, "XrealImuReader").also { it.start() }
         return true
     }
 
     /**
+     * Ask the reader to finish, without waiting and without USB traffic, so it is safe on the main
+     * thread. The glasses keep streaming until [stop] follows.
+     */
+    fun requestStop() {
+        stopRequested = true
+        running.set(false)
+    }
+
+    /**
      * Stop the reader and tell the glasses to halt the IMU stream. Safe to call multiple times.
+     * Waits for a [start] in progress and for the reader thread — call off the main thread.
      */
     fun stop() {
-        stopRequested = true
-        if (!running.compareAndSet(true, false)) return
-        try { readerThread?.join(500) } catch (_: InterruptedException) { }
-        readerThread = null
-        // Politely tell the glasses to stop pushing packets. If the command fails (e.g. cable
-        // already unplugged) we don't care — the reader thread is already shut down.
-        try { sendImuStreamControl(enable = false) } catch (_: Throwable) { }
-        Log.i(TAG, "IMU stream stopped")
+        requestStop()
+        synchronized(lifecycleLock) {
+            try { readerThread?.join(500) } catch (_: InterruptedException) { }
+            readerThread = null
+            // Not tied to `running`: a loop that died on its own leaves the glasses streaming.
+            if (!streamEnabled) return
+            streamEnabled = false
+            // Politely tell the glasses to stop pushing packets. If the command fails (e.g. cable
+            // already unplugged) we don't care — the reader thread is already shut down.
+            try { sendImuStreamControl(enable = false) } catch (_: Throwable) { }
+            Log.i(TAG, "IMU stream stopped")
+        }
     }
 
     private fun runReadLoop(endpoint: UsbEndpoint, listener: Listener) {
         val buffer = ByteArray(readBufferSize(endpoint))
         val sample = XrealImuSample()
         val cal = calibration
-        while (running.get()) {
+        val failures = ImuReadFailurePolicy()
+        while (running.get() && !stopRequested) {
             try {
                 // 200ms timeout matches android-nreal — IMU pushes packets periodically so a
                 // short timeout just spins the CPU, while a longer one delays stop().
-                val read = connection.bulkTransfer(endpoint, buffer, buffer.size, 200)
+                val readStart = System.nanoTime()
+                val read = connection.bulkTransfer(endpoint, buffer, buffer.size, READ_TIMEOUT_MS)
                 if (read < 0) {
-                    // Endpoint went away (usually device disconnect). Bail out.
-                    break
+                    // A timeout or a disconnect: Android does not say which.
+                    val waitMs = failures.onFailure((System.nanoTime() - readStart) / 1_000_000L)
+                    if (waitMs == ImuReadFailurePolicy.GIVE_UP) {
+                        Log.w(TAG, "IMU stream went silent; reader ends")
+                        break
+                    }
+                    if (waitMs > 0L) Thread.sleep(waitMs)
+                    continue
                 }
                 if (read == 0) continue
+                failures.onData()
                 if (!XrealImuPacket.parseInto(buffer, read, System.nanoTime(), sample)) continue
                 cal.applyTo(sample)
                 listener.onSampleFull(sample)
@@ -164,6 +217,9 @@ class XrealImuReader(
                 break
             }
         }
+        // Whoever owns this reader has to see that it is dead, or it would never be replaced.
+        running.set(false)
+        ended = true
     }
 
     /**
@@ -229,7 +285,7 @@ class XrealImuReader(
         if (!sendImuCommand(XrealImuPacket.buildCommand(msgId, size = commandSize(endpoint)))) return null
         val buffer = ByteArray(readBufferSize(endpoint))
         var attempts = 0
-        while (attempts++ < MAX_RESPONSE_READS && System.nanoTime() <= deadline) {
+        while (!stopRequested && attempts++ < MAX_RESPONSE_READS && System.nanoTime() <= deadline) {
             val read = connection.bulkTransfer(endpoint, buffer, buffer.size, COMMAND_TIMEOUT_MS)
             if (read < 0) return null
             if (read == 0) continue
@@ -348,6 +404,9 @@ class XrealImuReader(
 
         /** Air 2 Ultra's IMU interface; the rest of the family is 64. */
         private const val MAX_PAYLOAD_SIZE = 512
+
+        /** Per-read timeout of the stream loop. */
+        private const val READ_TIMEOUT_MS = 200
 
         /** Per-read timeout while waiting for a command reply. */
         private const val COMMAND_TIMEOUT_MS = 250

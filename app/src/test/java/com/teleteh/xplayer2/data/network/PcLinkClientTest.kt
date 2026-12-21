@@ -253,6 +253,35 @@ class PcLinkClientTest {
     }
 
     @Test
+    fun `the buffer keeps its size between ordinary frames`() {
+        val parser = PcVideoFrameParser()
+        val frame = PcLinkProtocol.encodeFrame(0, 1L, ByteArray(300_000))
+
+        parser.feed(frame)
+        assertEquals(1, drain(parser).size)
+        val grown = parser.capacity
+        assertTrue(grown >= frame.size)
+
+        // The next feed is the one that finds the buffer empty.
+        parser.feed(frame, 0, 1000)
+        assertEquals(grown, parser.capacity)
+    }
+
+    @Test
+    fun `a huge frame does not keep its memory`() {
+        val parser = PcVideoFrameParser()
+        val huge = ByteArray(3_000_000) { it.toByte() }
+
+        parser.feed(PcLinkProtocol.encodeFrame(0, 1L, huge))
+        assertArrayEquals(huge, drain(parser).single().payload)
+
+        val next = PcLinkProtocol.encodeFrame(PcLinkProtocol.FLAG_IDR, 2L, bytes(1, 2, 3))
+        parser.feed(next)
+        assertEquals(1024 * 1024, parser.capacity)
+        assertArrayEquals(bytes(1, 2, 3), drain(parser).single().payload)
+    }
+
+    @Test
     fun `a payload containing the magic is not mistaken for a frame boundary`() {
         // The magic legitimately occurs inside Annex-B data; only framing decides where a frame is.
         val payload = concat(bytes(0x58, 0x50, 0x56, 0x31), ByteArray(12) { 0x11 })

@@ -13,6 +13,7 @@ import android.view.Surface
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
+import java.nio.IntBuffer
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.microedition.khronos.egl.EGL10
 import javax.microedition.khronos.egl.EGLConfig
@@ -471,7 +472,10 @@ class OuToSbsGlView @JvmOverloads constructor(
         private var readbackTextureId: Int = 0
         private val readbackBuffer: ByteBuffer = ByteBuffer
             .allocateDirect(READBACK_SIZE * READBACK_SIZE * 4)
-            .order(ByteOrder.nativeOrder())
+            // Fixed, not native: GL writes R, G, B, A as bytes, and [ReadbackPixels] relies on how
+            // those four read back as one int.
+            .order(ByteOrder.LITTLE_ENDIAN)
+        private val readbackInts: IntBuffer = readbackBuffer.asIntBuffer()
         private val readbackPixels: IntArray = IntArray(READBACK_SIZE * READBACK_SIZE)
         private val depthReadbackGate = DepthReadbackGate()
         private val decoderFrameAvailable = AtomicBoolean(false)
@@ -797,14 +801,7 @@ class OuToSbsGlView @JvmOverloads constructor(
                 0, 0, READBACK_SIZE, READBACK_SIZE,
                 GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, readbackBuffer
             )
-            readbackBuffer.rewind()
-            for (i in readbackPixels.indices) {
-                val r = readbackBuffer.get().toInt() and 0xFF
-                val g = readbackBuffer.get().toInt() and 0xFF
-                val b = readbackBuffer.get().toInt() and 0xFF
-                val a = readbackBuffer.get().toInt() and 0xFF
-                readbackPixels[i] = (a shl 24) or (r shl 16) or (g shl 8) or b
-            }
+            ReadbackPixels.rgbaToArgb(readbackInts, readbackPixels)
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
             // Restore the on-screen viewport clobbered by the FBO render above.
             GLES20.glViewport(savedViewport[0], savedViewport[1], savedViewport[2], savedViewport[3])

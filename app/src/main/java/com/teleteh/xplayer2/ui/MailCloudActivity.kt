@@ -22,6 +22,7 @@ import com.google.android.material.appbar.MaterialToolbar
 import com.teleteh.xplayer2.R
 import com.teleteh.xplayer2.data.network.WebSourceStore
 import com.teleteh.xplayer2.data.network.WebSourceType
+import com.teleteh.xplayer2.player.InternalLaunch
 import com.teleteh.xplayer2.player.PlayerActivity
 import com.teleteh.xplayer2.util.MailCloudApi
 import kotlinx.coroutines.launch
@@ -132,6 +133,7 @@ class MailCloudActivity : AppCompatActivity() {
                 return@launch
             }
             startActivity(Intent(this@MailCloudActivity, PlayerActivity::class.java).apply {
+                InternalLaunch.mark(this)   // the player takes the recents key only from us
                 action = Intent.ACTION_VIEW
                 data = Uri.parse(href)
                 putExtra(PlayerActivity.EXTRA_TITLE, name)

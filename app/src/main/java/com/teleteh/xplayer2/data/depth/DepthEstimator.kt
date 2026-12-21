@@ -103,6 +103,10 @@ class DepthEstimator(
     @Volatile var backend: String? = null
         private set
 
+    /** The last failed load ran out of memory, so the model file itself is not to blame. */
+    @Volatile var initRanOutOfMemory = false
+        private set
+
     /** True once a TFLite [Interpreter] is ready to accept frames. */
     fun isReady(): Boolean = interpreter != null
 
@@ -116,6 +120,7 @@ class DepthEstimator(
 
     private fun initModel(context: Context): Boolean {
         if (interpreter != null) return true
+        initRanOutOfMemory = false
         val mgr = DepthModelManager(context)   // resolves the active (user-selected) model
         val buffer = loadModelAsset(context, mgr.model.filename)
             ?: loadModelFile(mgr.cachedFile)
@@ -195,6 +200,7 @@ class DepthEstimator(
             true
         } catch (e: Throwable) {
             Log.w(TAG, "Lazy 3D: delegate init failed (${e.message}); trying next")
+            initRanOutOfMemory = e.isOutOfMemory()
             try { interpreter?.close() } catch (_: Throwable) {}
             interpreter = null
             try { gpuDelegate?.close() } catch (_: Throwable) {}
@@ -381,6 +387,9 @@ class DepthEstimator(
         }
     }
 
+    /** A failed `map()` reports it as the cause of an IOException. */
+    private fun Throwable.isOutOfMemory() = this is OutOfMemoryError || cause is OutOfMemoryError
+
     private fun loadModelFile(file: java.io.File): MappedByteBuffer? {
         return try {
             if (!file.exists() || file.length() < 1_000_000) {
@@ -392,6 +401,7 @@ class DepthEstimator(
             }
         } catch (e: Throwable) {
             Log.w(TAG, "Lazy 3D: failed to map cached model ${file.path}: ${e.message}")
+            initRanOutOfMemory = e.isOutOfMemory()
             null
         }
     }

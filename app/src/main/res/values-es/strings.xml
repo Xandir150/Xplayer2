@@ -28,9 +28,7 @@
     <string name="volume_boost_with_value">Amplificación: +%1$d dB</string>
 
     <!-- Stereo modes -->
-    <string name="stereo_mode_normal">Modo estéreo: Normal</string>
     <string name="sbs_toggle_description">Mostrar la interfaz en ambos ojos</string>
-    <string name="stereo_mode_sbs">Modo estéreo: SBS</string>
 
     <!-- Player controls overlay -->
     <string name="player_more">Más opciones de reproducción</string>
@@ -41,11 +39,9 @@
     <string name="player_rewind">Retroceder 10s</string>
     <string name="player_play_pause">Reproducir/Pausar</string>
     <string name="player_forward">Avanzar 10s</string>
-    <string name="player_stop_playback">Detener</string>
 
     <!-- Remote control -->
     <string name="remote_now_playing">Reproduciendo</string>
-    <string name="remote_3d_mode">Modo 3D</string>
     <string name="remote_ou_to_sbs">OU→SBS</string>
     <string name="remote_auto">Auto</string>
     <string name="remote_head_lock_off">3DoF desactivado</string>
@@ -65,7 +61,6 @@
     <string name="swap_eyes_off">Intercambiar las imágenes del ojo izquierdo y el derecho (desactivado)</string>
     <string name="swap_eyes_on">Imágenes del ojo izquierdo y el derecho intercambiadas (activado)</string>
     <string name="remote_lazy3d">2D→3D</string>
-    <string name="remote_lazy3d_starting">2D→3D — iniciando…</string>
     <string name="remote_audio_track">Pista de audio</string>
     <string name="remote_stop_playback">Detener</string>
     <string name="remote_touchpad_hint">Toque — pausa / play\nDesliza ⇆ — ±10 s\nDesliza ⇅ — volumen\nLa pantalla se apaga sola — toca para despertar</string>
@@ -81,7 +76,6 @@
     <!-- VITURE: 2D/3D simples, sin variantes de Hz -->
     <string name="glasses_mode_2d_plain">2D</string>
     <string name="glasses_mode_3d_plain">3D (SBS)</string>
-    <string name="glasses_disabled_while_playing">Pausa la reproducción para cambiar el modo de las gafas</string>
     <string name="glasses_needs_permission">Se requiere permiso USB para las gafas</string>
     <string name="glasses_not_3d_warning">Parece que las gafas no están en modo 3D — la imagen no se verá bien. Cambie las gafas al modo 3D (SBS).</string>
     <string name="glasses_send_failed">Error al cambiar el modo de las gafas</string>
@@ -91,6 +85,7 @@
     <string name="glasses_xbx_manual">XPlayer2 no puede activar el 3D en estas gafas. Usa el botón X de las gafas.\n\n1. Para activar el 3D, mantén pulsado X durante 1 segundo aproximadamente. Una pulsación corta abre el menú de las gafas. Las gafas pasan a 3D de ancho completo (3840 × 1080) y XPlayer2 muestra las películas 3D y Lazy 3D a resolución completa.\n2. En 3D, una pulsación corta de X cambia a medio ancho, que XPlayer2 no admite (la imagen se ve mal). Pulsa X brevemente otra vez para volver al ancho completo.\n3. Para volver a 2D, mantén pulsado X otra vez. El 3D también se desactiva al desconectar las gafas.\n4. Si la imagen se queda en negro después del paso 1, este teléfono no puede enviar 3840 × 1080. Mantén pulsado X para volver a 2D o desconecta las gafas.\n\nSonido: las gafas envían el sonido por el cable. Si sale del teléfono, abre «Salida multimedia» (o «Salida de audio») en el teléfono y elige «Dispositivo de pantalla».</string>
     <string name="glasses_rayneo_manual">RayNeo Air cambia 2D/3D en las propias gafas: pulsa a la vez el botón de Volumen (patilla izquierda) y el de Brillo (patilla derecha). El 3D se desactiva al desconectar.</string>
     <string name="glasses_not_connected">No se detectaron gafas XR en USB. Conecte las gafas (XREAL Air / Air 2 / Air 2 Pro / Air 2 Ultra / One / One Pro / One S) y conceda permiso USB.</string>
+    <string name="glasses_not_connected_companion">XPlayer2 no puede controlar estas gafas por USB. Es normal en dispositivos complementarios como Pocket TV, donde las gafas son la pantalla del dispositivo. Cambie entre 2D y 3D con los botones de las gafas. Cuando la pantalla es 32:9, la interfaz se muestra en paralelo para ambos ojos.</string>
     <!-- Título del diálogo cuando las gafas conectadas no informan marca ni modelo (MainActivity) -->
     <string name="glasses_fallback_name">Gafas</string>
 
@@ -99,7 +94,6 @@
     <string name="depth_model_download">Descargar</string>
     <string name="lazy3d_downloading">Descargando modelo 2D→3D (~65 MB)…</string>
     <string name="lazy3d_downloaded">Modelo 2D→3D listo</string>
-    <string name="lazy3d_download_failed">Error al descargar el modelo 2D→3D</string>
     <string name="lazy3d_download_failed_host">No se pudo descargar el modelo 3D desde %1$s — compruebe su conexión</string>
     <!-- Lazy 3D: motivos por los que no pudo iniciarse -->
     <!-- Lazy 3D: limitación térmica (DepthThermalGovernor) -->
@@ -107,9 +101,8 @@
     <string name="lazy3d_thermal_paused">Actualización de profundidad 2D→3D en pausa para que el dispositivo se enfríe</string>
 
     <!-- Depth model picker: diálogo TEMPORAL de prueba beta A/B para elegir el modelo de
-         profundidad de Lazy 3D; ver dialog_depth_model.xml y DepthModelManager. -->
+         profundidad de Lazy 3D; ver DepthModelManager. -->
     <string name="depth_model_picker_title">2D→3D — modelo de profundidad</string>
-    <string name="depth_model_picker_subtitle">Prueba beta — elija uno para comparar</string>
     <string name="depth_model_label_midas">MiDaS small — rápido (predeterminado actual)</string>
     <string name="depth_model_label_v_model">V-Model — nuestra destilación de DA-V2 (beta)</string>
 
@@ -119,6 +112,11 @@
     <string name="network_add_share">Agregar recurso compartido</string>
     <string name="network_smb_name">Nombre</string>
     <string name="network_smb_uri">SMB URI (p. ej. smb://servidor/recurso)</string>
+    <string name="network_smb_user">Usuario (vacío = invitado)</string>
+    <string name="network_smb_password">Contraseña</string>
+    <string name="network_smb_domain">Dominio (opcional)</string>
+    <string name="smb_login_title">Iniciar sesión en %s</string>
+    <string name="smb_open_failed">No se puede abrir el recurso compartido: %s</string>
     <string name="network_enter_url_error">Introduzca una URL primero</string>
     <string name="network_url_invalid">URL no válida</string>
     <string name="network_open_failed">No se pudo abrir: %1$s</string>
@@ -145,7 +143,6 @@
     <string name="pclink_ended_for_playback">PC Link desconectado</string>
 
     <!-- La pestaña PC-Mirror: la entrada cuando no hay nada transmitiéndose. -->
-    <string name="pclink_find_pc">Buscar su PC</string>
     <string name="pclink_add_pc">Añadir ordenador</string>
     <string name="pclink_disconnect">Desconectar</string>
     <string name="pclink_state_connecting">Conectando…</string>
@@ -305,7 +302,6 @@
     <string name="vk_club_search_hint">Buscar por título</string>
 
     <!-- Remote redesign section captions -->
-    <string name="remote_now_playing_label">Reproduciendo ahora</string>
     <string name="remote_section_display">Imagen</string>
     <string name="remote_section_audio">Audio y subtítulos</string>
 

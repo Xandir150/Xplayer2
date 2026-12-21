@@ -27,8 +27,8 @@
     <string name="volume_boost_with_value">Ses yükseltme: +%1$d dB</string>
 
     <!-- Stereo modes -->
-    <string name="stereo_mode_normal">Stereo modu: Normal</string>
-    <string name="stereo_mode_sbs">Stereo modu: SBS</string>
+    <string name="sbs_toggle_description">Arayüzü iki gözde de göster</string>
+    <string name="player_more">Diğer oynatma seçenekleri</string>
 
     <!-- Player controls overlay -->
     <string name="player_back">Geri</string>
@@ -38,11 +38,9 @@
     <string name="player_rewind">10 sn geri</string>
     <string name="player_play_pause">Oynat/Duraklat</string>
     <string name="player_forward">10 sn ileri</string>
-    <string name="player_stop_playback">Oynatmayı durdur</string>
 
     <!-- Remote control -->
     <string name="remote_now_playing">Şimdi oynatılıyor</string>
-    <string name="remote_3d_mode">3D modu</string>
     <string name="remote_ou_to_sbs">OU→SBS</string>
     <string name="remote_auto">Otomatik</string>
     <string name="remote_head_lock_off">3DoF kapalı</string>
@@ -62,7 +60,6 @@
     <string name="swap_eyes_off">Sol ve sağ göz görüntülerini değiştir (kapalı)</string>
     <string name="swap_eyes_on">Sol ve sağ göz görüntüleri değiştirildi (açık)</string>
     <string name="remote_lazy3d">2D→3D</string>
-    <string name="remote_lazy3d_starting">2D→3D — başlatılıyor…</string>
     <string name="remote_audio_track">Ses parçası</string>
     <string name="remote_stop_playback">Oynatmayı durdur</string>
 
@@ -74,7 +71,6 @@
     <string name="glasses_mode_3d_sbs">3D SBS %1$dHz</string>
     <string name="glasses_mode_2d_plain">2D</string>
     <string name="glasses_mode_3d_plain">3D (SBS)</string>
-    <string name="glasses_disabled_while_playing">Gözlük modunu değiştirmek için oynatmayı duraklatın</string>
     <string name="glasses_needs_permission">Gözlük için USB izni gerekiyor</string>
     <string name="glasses_not_3d_warning">Gözlüğünüz 3D modunda görünmüyor — görüntü doğru görünmeyecek. Gözlüğü 3D (SBS) moduna alın.</string>
     <string name="glasses_send_failed">Gözlük modu değiştirilemedi</string>
@@ -91,14 +87,12 @@
     <!-- Lazy 3D -->
     <string name="lazy3d_downloading">2D→3D derinlik modeli indiriliyor (~65 MB)…</string>
     <string name="lazy3d_downloaded">2D→3D derinlik modeli hazır</string>
-    <string name="lazy3d_download_failed">2D→3D derinlik modeli indirilemedi</string>
     <string name="lazy3d_download_failed_host">3D modeli %1$s adresinden indirilemedi — bağlantınızı kontrol edin</string>
     <string name="lazy3d_thermal_reduced">2D→3D kalitesi düşürüldü — cihaz ısınıyor</string>
     <string name="lazy3d_thermal_paused">Cihazı soğutmak için 2D→3D derinlik güncellemeleri duraklatıldı</string>
 
     <!-- Depth model picker -->
     <string name="depth_model_picker_title">2D→3D — derinlik modeli</string>
-    <string name="depth_model_picker_subtitle">Beta testi — karşılaştırmak için birini seçin</string>
     <string name="depth_model_label_midas">MiDaS small — hızlı (geçerli varsayılan)</string>
     <string name="depth_model_label_v_model">V-Model — DA-V2 damıtmamız (beta)</string>
 
@@ -137,7 +131,6 @@
     <string name="pclink_audio_muted">Ses: bilgisayar</string>
     <string name="pclink_ended_for_playback">PC Link bağlantısı kesildi</string>
 
-    <string name="pclink_find_pc">PC\'nizi bulun</string>
     <string name="pclink_add_pc">Bilgisayar ekle</string>
     <string name="pclink_disconnect">Bağlantıyı kes</string>
     <string name="pclink_state_connecting">Bağlanıyor…</string>
@@ -303,7 +296,6 @@
     <string name="vk_club_search_hint">Başlığa göre ara</string>
 
     <!-- Remote redesign section captions -->
-    <string name="remote_now_playing_label">Şimdi oynatılıyor</string>
     <string name="remote_section_display">Görüntü</string>
     <string name="remote_section_audio">Ses &amp; altyazı</string>
     <string name="remote_touchpad_hint">Dokunun — oynat / duraklat\nKaydırın ⇆ — ±10 sn\nKaydırın ⇅ — ses\nEkran kendiliğinden kararır — uyandırmak için dokunun</string>
