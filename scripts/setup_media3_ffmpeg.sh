@@ -13,7 +13,8 @@ set -euo pipefail
 #   FFMPEG_SRC_DIR: external/ffmpeg
 #
 # What it does:
-# 1) Clones AndroidX Media3 (release branch) into external/media3 if missing
+# 1) Clones AndroidX Media3 into external/media3 if missing, and checks out the tag that matches
+#    `media3` in gradle/libs.versions.toml (the decoder must match the Maven artifacts)
 # 2) Clones FFmpeg 6.0 into external/ffmpeg if missing
 # 3) Links FFmpeg src into Media3 decoder_ffmpeg module jni directory
 # 4) Runs Media3 build_ffmpeg.sh for all ABIs to produce binaries
@@ -84,18 +85,33 @@ echo "ANDROID_ABI=${ANDROID_ABI}"
 echo "HOST_PLATFORM=${HOST_PLATFORM}"
 echo "DECODERS=${ENABLED_DECODERS[*]}"
 
-# 1) Clone Media3 (release)
-if [[ ! -d "${MEDIA3_DIR}" ]]; then
+# 1) Clone Media3 and check out the tag matching the version catalog
+MEDIA3_VERSION="$(sed -n 's/^media3 *= *"\([^"]*\)".*/\1/p' "${ROOT_DIR}/gradle/libs.versions.toml")"
+if [[ -z "${MEDIA3_VERSION}" ]]; then
+  echo "ERROR: media3 version not found in gradle/libs.versions.toml" >&2
+  exit 2
+fi
+# An uninitialised submodule is an empty directory, so test for .git rather than for the directory.
+if [[ ! -e "${MEDIA3_DIR}/.git" ]]; then
   echo "Cloning AndroidX Media3 into ${MEDIA3_DIR}..."
   mkdir -p "${ROOT_DIR}/external"
   git clone https://github.com/androidx/media.git "${MEDIA3_DIR}"
-  (cd "${MEDIA3_DIR}" && git checkout release)
 else
   echo "Media3 already present at ${MEDIA3_DIR}"
 fi
+if ! git -C "${MEDIA3_DIR}" rev-parse -q --verify "refs/tags/${MEDIA3_VERSION}" >/dev/null; then
+  # The submodule is a shallow clone, so fetch just the tag that is needed.
+  git -C "${MEDIA3_DIR}" fetch --depth 1 origin "refs/tags/${MEDIA3_VERSION}:refs/tags/${MEDIA3_VERSION}"
+fi
+echo "Checking out Media3 ${MEDIA3_VERSION}..."
+if ! git -C "${MEDIA3_DIR}" checkout "refs/tags/${MEDIA3_VERSION}"; then
+  echo "ERROR: checkout failed. Step 3.5 below patches files in ${MEDIA3_DIR}, and git keeps them" >&2
+  echo "       when the version changes. Look at 'git status' there, discard the patches and rerun." >&2
+  exit 1
+fi
 
 # 2) Clone FFmpeg 6.0
-if [[ ! -d "${FFMPEG_SRC_DIR}" ]]; then
+if [[ ! -e "${FFMPEG_SRC_DIR}/.git" ]]; then
   echo "Cloning FFmpeg 6.0 into ${FFMPEG_SRC_DIR}..."
   mkdir -p "${ROOT_DIR}/external"
   # Use GitHub mirror for reliability
@@ -147,4 +163,4 @@ pushd "${JNI_DIR}" >/dev/null
     "${ENABLED_DECODERS[@]}"
 popd >/dev/null
 
-echo "Done. Now you can build the app: ./gradlew assembleDebug -x test"
+echo "Done. Now you can build the app: ./gradlew :app:assemblePlayDebug"

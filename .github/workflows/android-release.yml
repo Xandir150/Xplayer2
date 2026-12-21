@@ -17,10 +17,10 @@ jobs:
         # No submodules: media3 comes from Google Maven and the FFmpeg decoder AAR + libffmpegJNI.so
         # are committed prebuilt (BUILDING.md), so the release build never touches external/media3
         # or external/ffmpeg. Cloning them (FFmpeg alone is huge) only slowed CI down.
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
       - name: Set up JDK
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: 'temurin'
           java-version: '21'
@@ -33,7 +33,7 @@ jobs:
         run: rm -f gradle/gradle-daemon-jvm.properties
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
 
       - name: Accept licenses
         run: yes | sdkmanager --licenses
@@ -52,6 +52,11 @@ jobs:
           mkdir -p app/libs
           cp aar/VITURE-SDK-1.0.7.aar app/libs/
 
+      - name: Unit tests
+        # Before the keystore is decoded: a failing test stops the release, and test code never
+        # runs while the signing key is on disk.
+        run: ./gradlew :app:testFullDebugUnitTest --no-daemon --stacktrace
+
       - name: Decode keystore
         shell: bash
         env:
@@ -67,6 +72,10 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: ./gradlew :app:assembleFullRelease --no-daemon --stacktrace
 
+      - name: Delete keystore
+        if: always()
+        run: rm -f "$GITHUB_WORKSPACE/keystore.jks"
+
       - name: Rename APK
         # A manual run on a branch such as "claude/foo" gives a ref name with "/". A file name and
         # an artifact name cannot contain "/", so replace it with "-".
@@ -77,14 +86,14 @@ jobs:
           mv app/build/outputs/apk/full/release/app-full-release.apk "app/build/outputs/apk/full/release/XPlayer2-${TAG}.apk"
 
       - name: Upload APK artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: XPlayer2-${{ env.APK_TAG }}
           path: app/build/outputs/apk/full/release/XPlayer2-*.apk
 
       - name: Attach APK to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3
         with:
           files: app/build/outputs/apk/full/release/XPlayer2-*.apk
           tag_name: ${{ github.ref_name }}

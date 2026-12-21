@@ -19,3 +19,7 @@ app/release/*
 # VITURE SDK is fetched at build time (CI / local), never committed — no redistribution.
 /app/libs/*.aar
 /viture_sdk.tar.xz
+# Signing keys and build logs are never committed.
+*.jks
+*.keystore
+build_log.txt

@@ -5,8 +5,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## What this is
 
 XPlayer2 — an Android video player app (`com.teleteh.xplayer2`) that turns XR glasses (XREAL/RayNeo/VITURE,
-plus generic USB-C DisplayPort dongles) into a personal 3D cinema. Kotlin, View-based UI (no Compose in
-app code despite the Compose plugin being applied), Media3/ExoPlayer for playback, TensorFlow Lite for
+plus generic USB-C DisplayPort dongles) into a personal 3D cinema. Kotlin, View-based UI (no
+Compose), Media3/ExoPlayer for playback, TensorFlow Lite for
 on-device 2D→3D depth conversion ("Lazy 3D"), OpenGL for stereo rendering.
 
 ## Build commands
@@ -15,9 +15,14 @@ on-device 2D→3D depth conversion ("Lazy 3D"), OpenGL for stereo rendering.
 ./gradlew :app:assembleFullRelease   # GitHub/sideload build, VITURE SDK included (what CI builds)
 ./gradlew :app:bundlePlayRelease     # Google Play AAB, VITURE excluded (16 KB page-size compliant)
 ./gradlew :app:assembleFullDebug     # local debug build (pick playDebug/fullDebug variant in Android Studio)
-./gradlew test                       # JVM unit tests (app/src/test)
+./gradlew testPlayDebugUnitTest      # JVM unit tests (app/src/test), no VITURE AAR needed
+./gradlew :app:assemblePlayDebug     # debug build that needs no VITURE AAR
+./gradlew test                       # JVM unit tests for every variant
 ./gradlew connectedAndroidTest       # instrumented tests (app/src/androidTest), needs a device/emulator
 ```
+
+`./gradlew test` and everything in the `full` flavour need the VITURE AAR in `app/libs/`. For local
+checks without it, use `testPlayDebugUnitTest` and `:app:assemblePlayDebug`.
 
 There is no lint/format step wired into CI beyond the Gradle build itself.
 
@@ -68,7 +73,7 @@ external display (the glasses, presented as a secondary `Display`).
 
 - `PlayerActivity` (`player/`) — the real player: owns the Media3 `ExoPlayer`, format/track selection,
   SBS/OU detection, subtitle handling, resume position, and orchestrates everything below. Large/central
-  file (~2600 lines) — most player-facing changes touch this.
+  file (~4600 lines) — most player-facing changes touch this.
 - `ExternalPlayerPresentation` — an Android `Presentation` shown on the glasses' `Display` that hosts the
   actual `PlayerView`/video surface.
 - `RemoteControlActivity` — the phone-side UI once video is playing on the glasses (play/pause/seek/etc.
@@ -84,21 +89,33 @@ external display (the glasses, presented as a secondary `Display`).
 ### Glasses integration (`data/glasses/`)
 
 - `GlassesController` — USB HID glue: detects/connects to XR glasses (VID/PID list mirrored from
-  wheaney/XRLinuxDriver covers most brands), but the actual "set 2D/3D display mode" command is only
-  implemented for XREAL (`GlassesProtocol`, ported from xspace/nrealAirLinuxDriver).
+  wheaney/XRLinuxDriver covers most brands). The "set 2D/3D display mode" command exists for XREAL
+  (`GlassesProtocol`, ported from xspace/nrealAirLinuxDriver; not for self-managed models), Rokid, the
+  RayNeo models that have a HID toggle, and VITURE (`full` flavour only). `supportsRemoteSwitch()` is
+  the source of truth.
 - `XrealImuReader` — reads the raw gyro stream off XREAL glasses over USB HID (reverse-engineered
   packet format).
-- `HeadOrientationTracker` — integrates `XrealImuReader`'s gyro deltas into yaw/pitch/roll for head-based
-  UI interactions (e.g. the head-as-D-pad menu navigation, screensaver head-pointer). Not a real 6-DoF
-  pose — gyro-only with a slow zero-rate-bias correction for drift.
+- `HeadOrientationTracker` — Mahony filter over gyro and accelerometer (quaternion state): pitch and
+  roll are corrected toward gravity, yaw can still drift (magnetometer correction is off by default).
+  Used for head-locked viewing and the PC Link virtual screen. Not a 6-DoF pose. The head-as-D-pad
+  menu navigation in `MainActivity` works from raw gyro rates instead.
 - `VitureController` — VITURE-brand glasses SDK wrapper; real implementation in `full` flavor only, no-op
   in `play` (see flavors above).
 
+### XREAL One control (`data/glasses/XrealOne*`, `ui/glasses/`)
+
+XREAL One-series glasses (One, One Pro, 1S) appear as a USB network adapter and serve a TCP control
+port at a fixed link-local address; `XrealOneNetwork` binds the socket to that network.
+`XrealOneProtocol` is the wire format (reverse-engineered, not verified on real hardware, so every
+reply is validated), `XrealOneLink` the connection, `XrealOneController` the state shown by the
+Glasses tab (`GlassesControlFragment`). The tab appears only when the glasses answer on that port.
+
 ### Lazy 3D — on-device 2D→3D conversion (`data/depth/`)
 
-- `DepthModelManager` — resolves/downloads the TFLite depth model. Supports **more than one model**
-  (user-selectable, for A/B testing quality/perf) — resolution order is bundled asset → cached download
-  → fetch from a GitHub-release URL, validated by size + TFLite magic bytes, single-flighted.
+- `DepthModelManager` — resolves/downloads the TFLite depth model. Resolution order is bundled asset →
+  cached download → fetch from a GitHub-release URL, validated by size + TFLite magic bytes,
+  single-flighted. The `DepthModel` enum can hold several models, but only one (`MIDAS`) is selectable
+  now, so the user gets no model choice; `V_MODEL` is kept dormant.
 - `DepthEstimator` — wraps the TFLite interpreter (NNAPI/GPU delegate) for a MiDaS-family monocular
   depth model; fixed verified I/O shape, output normalized to inverse-depth 0..1.
 - `DepthFrameWorker` — single-thread worker owning a `DepthEstimator`, fed via a **latest-only slot**
@@ -115,13 +132,35 @@ and Share-target intents from VK/OK/Yandex Disk/etc. (`VkClubActivity`, `YaDiskA
 Chrome-UA spoof) to extract the actual playable stream. `MailCloudActivity`/`MailCloudApi` similarly
 handle mail.ru cloud links.
 
+### PC Link (desktop streaming)
+
+Shows a PC's screen in the glasses; the PC runs the companion XPlayer Link server.
+
+- `ui/pclink/PcMirrorFragment` (PC-Mirror tab) and `ui/network/PcConnectActivity` — paired PCs,
+  discovery (`PcLinkDiscovery`), manual IP, pairing with a 6-digit code (`PairingSession`,
+  `PcLinkPairingClient`, `PcLinkPairingStore`).
+- `data/network/PcLinkClient` — control and video connections; `PcLinkEnvelope` encrypts the control
+  channel; `PcLinkInput*` sends mouse/keyboard input; `PcLinkDepth` carries the 3D settings.
+- `player/` — the session lives in `PlayerActivity`: `PcStreamDecoder`, `PcAudioPlayer` with
+  `PcAudioJitterBuffer`, `VirtualDesktopGlView` (world-fixed virtual monitor); `PcLinkSession` exposes
+  its figures to other screens.
+- `ui/pclink/PcLinkRemoteActivity` — the phone as remote, touchpad and keyboard.
+- The wire protocol is defined by the server's `protocol.md`; the fixtures in `app/src/test/resources/`
+  are copies of its test vectors, so do not edit them alone.
+
 ### Native code
 
-`app/src/main/cpp/native-lib.cpp` is a placeholder ("Hello from C++" JNI stub) — not load-bearing;
-FFmpeg's native decoding comes from the prebuilt `.so`, not this CMake target.
+The app builds no native code of its own (no CMake/NDK step). The only native library in the tree is
+the prebuilt `libffmpegJNI.so`.
 
 ## CI / release
 
-`.github/workflows/android-release.yml` triggers on `v*` tags: downloads the VITURE SDK, builds
-`:app:assembleFullRelease`, and attaches the APK to the GitHub Release. It does not touch the Play
-Store flavor/build — that's built and uploaded locally.
+`.github/workflows/android-ci.yml` runs on pull requests and pushes to `main`: `testPlayDebugUnitTest`
+and `:app:assemblePlayDebug`, with no secrets.
+
+`.github/workflows/android-release.yml` triggers on `v*` tags (or by hand): downloads the VITURE SDK,
+runs `:app:testFullDebugUnitTest`, builds `:app:assembleFullRelease`, and attaches the APK to the
+GitHub Release (tags only). It does not touch the Play Store flavor/build — that's built and uploaded
+locally.
+
+Actions are pinned to commit SHAs, with the tag in a comment; update both together.
