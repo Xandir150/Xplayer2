@@ -179,7 +179,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // Single tuning knob: higher = more "pop" but a wider disocclusion smear at object
         // edges; lower = gentler 3D with cleaner edges. iw3 default-ish is ~0.02; we run a bit
         // softer for comfort on a synthesised (mono-depth) pair. The least the viewer can choose.
-        const val LAZY3D_DIVERGENCE = 0.017f
+        const val LAZY3D_DIVERGENCE = 0.015f
         private const val LAZY3D_PREFS = "lazy3d"
         private const val LAZY3D_STRENGTH_KEY = "strength_percent"
         // Default loudness boost (millibels; +6 dB) for new ONLINE clips — online streams are often

@@ -393,7 +393,7 @@ class OuToSbsGlView @JvmOverloads constructor(
         val duplicateMonoToSbs = AtomicBoolean(false)
         val oneEyeOnly = AtomicBoolean(false)
         val lazy3dStereoEnabled = AtomicBoolean(false)
-        @Volatile var stereoDivergence: Float = 0.017f   // fallback; PlayerActivity sets LAZY3D_DIVERGENCE
+        @Volatile var stereoDivergence: Float = 0.015f   // fallback; PlayerActivity sets LAZY3D_DIVERGENCE
         @Volatile var stereoConvergence: Float = 0.5f
         @Volatile var frameReadbackListener: ((IntArray, Int, Int, Long) -> Unit)? = null
         // Current depth-readback pacing; the thermal governor raises it (up to MAX_VALUE =

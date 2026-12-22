@@ -4,8 +4,8 @@ package com.teleteh.xplayer2.player
 internal object Lazy3dStrength {
     /** The default is the end stop: "less" pressed a few times always leads back to it. */
     const val MIN = 100
-    /** Twice the default: already more than a film made in 3D, and torn edges begin to show. */
-    const val MAX = 200
+    /** Already more than a film made in 3D, and torn edges begin to show. */
+    const val MAX = 225
     private const val STEP = 25
 
     fun sane(value: Int): Int = value.coerceIn(MIN, MAX)
