@@ -1,4 +1,4 @@
-# XPlayer2 1.1.4b1
+# XPlayer2: next release
 
 ## 3D
 
