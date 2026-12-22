@@ -1132,16 +1132,13 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         if (share != null) {
             // The failed player's factory may contain expired headers or a separate signed audio
             // track. Rebuild through the normal extraction path, retaining the durable history key.
-            releaseLoudnessEnhancer()
-            playerView.player = null
-            presentation?.setPlayer(null)
-            glView?.setOnSurfaceReadyListener { glSurface = it }
-            player?.clearVideoSurface()
-            player?.release()
-            player = null
-            trackSelector = null
+            releaseFailedPlayer()
             resolvedStreamUri = null
             openPlaybackUri(share, intent = null, refreshLink = true)
+        } else if (failure.cause == PlaybackFailure.INCOMPLETE) {
+            // The download may have ended since: a new player looks for the index again.
+            releaseFailedPlayer()
+            initializePlayer()
         } else {
             // SMB and direct URLs keep their media item. onStop may already have released it.
             val exo = player
@@ -1153,6 +1150,17 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 exo.play()
             }
         }
+    }
+
+    private fun releaseFailedPlayer() {
+        releaseLoudnessEnhancer()
+        playerView.player = null
+        presentation?.setPlayer(null)
+        glView?.setOnSurfaceReadyListener { glSurface = it }
+        player?.clearVideoSurface()
+        player?.release()
+        player = null
+        trackSelector = null
     }
 
     private fun hideSystemBars() {

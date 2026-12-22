@@ -467,6 +467,8 @@ class OuToSbsGlView @JvmOverloads constructor(
         // Single-channel depth texture (re-uploaded each new inference, default 256x256).
         private var depthTextureId: Int = 0
         private var depthReady = false
+        /** 2D→3D is on, but both eyes get one picture and no depth is asked for. GL thread. */
+        private var depthPaused = false
         private var depthTexWidth: Int = 0
         private var depthTexHeight: Int = 0
         @Volatile private var pendingDepthBytes: ByteArray? = null
@@ -907,8 +909,17 @@ class OuToSbsGlView @JvmOverloads constructor(
                 // edge-snap thus uses the freshest pixels; on fast motion the ~1-frame guide/depth
                 // offset can slightly mis-snap edges — an accepted real-time trade-off (conservative
                 // disparity + the forgiving luma-range weight keep it minor).
-                // One picture for both eyes needs no depth.
-                if (!oneEyeOnly.get()) maybeReadbackFrame(newDecoderFrame)
+                // One picture for both eyes needs no depth. Back to a pair, the last map is of
+                // another scene, and a paused film has no new frame to ask for one.
+                val pair = !oneEyeOnly.get()
+                val pairAgain = pair && depthPaused
+                depthPaused = !pair
+                if (pairAgain) {
+                    pendingDepthBytes = null
+                    depthReady = false
+                    depthReadbackGate.reset()
+                }
+                if (pair) maybeReadbackFrame(newDecoderFrame || pairAgain)
                 if (consumePendingDepth()) {
                     refineDepth()
                     depthReady = true
