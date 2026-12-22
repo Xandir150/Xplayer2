@@ -151,6 +151,7 @@
     <string name="pclink_disconnect">Desconectar</string>
     <string name="pclink_state_connecting">Conectando…</string>
     <string name="pclink_state_streaming">Transmitiendo a las gafas</string>
+    <string name="pclink_state_streaming_clear">Transmitiendo a las gafas, sin cifrar</string>
     <string name="pclink_state_reconnecting">Reconectando…</string>
     <string name="pclink_state_failed">Desconectado</string>
 

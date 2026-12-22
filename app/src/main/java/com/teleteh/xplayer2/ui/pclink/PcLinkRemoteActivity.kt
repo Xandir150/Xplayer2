@@ -1031,14 +1031,7 @@ class PcLinkRemoteActivity : AppCompatActivity() {
 
     private fun applyStats(stats: PcLinkSession.Stats) {
         tvTitle.text = stats.serverName
-        tvLinkState.setText(
-            when (stats.link) {
-                PcLinkSession.Link.CONNECTING -> R.string.pclink_state_connecting
-                PcLinkSession.Link.STREAMING -> R.string.pclink_state_streaming
-                PcLinkSession.Link.RECONNECTING -> R.string.pclink_state_reconnecting
-                PcLinkSession.Link.FAILED -> R.string.pclink_state_failed
-            }
-        )
+        tvLinkState.text = getString(stats.stateText).replaceFirstChar { it.titlecase() }
         // The dim policy is only consulted when the timer is armed, and every arming point on this
         // screen is a user action or onResume — which lands while the link is still CONNECTING. So
         // the tick that already runs once a second is what tells the timer the answer changed.

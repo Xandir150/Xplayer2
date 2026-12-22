@@ -48,7 +48,7 @@
                 android:layout_height="wrap_content"
                 android:textSize="12sp"
                 android:textColor="?android:attr/textColorSecondary"
-                android:maxLines="1"
+                android:maxLines="4"
                 android:ellipsize="end" />
 
             <com.google.android.material.button.MaterialButton

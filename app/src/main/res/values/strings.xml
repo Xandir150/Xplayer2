@@ -158,6 +158,7 @@
     <string name="pclink_disconnect">Disconnect</string>
     <string name="pclink_state_connecting">Connecting…</string>
     <string name="pclink_state_streaming">Streaming to the glasses</string>
+    <string name="pclink_state_streaming_clear">Streaming to the glasses, not encrypted</string>
     <string name="pclink_state_reconnecting">Reconnecting…</string>
     <string name="pclink_state_failed">Disconnected</string>
 

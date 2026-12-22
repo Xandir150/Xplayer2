@@ -139,6 +139,7 @@
     <string name="pclink_disconnect">Bağlantıyı kes</string>
     <string name="pclink_state_connecting">Bağlanıyor…</string>
     <string name="pclink_state_streaming">Gözlüğe yayınlanıyor</string>
+    <string name="pclink_state_streaming_clear">Gözlüğe yayınlanıyor, şifresiz</string>
     <string name="pclink_state_reconnecting">Yeniden bağlanıyor…</string>
     <string name="pclink_state_failed">Bağlantı kesildi</string>
 

@@ -358,6 +358,62 @@ class PcLinkClientAuthTest {
         assertEquals(PcLinkEnvelope.MEDIA, pinned.first().encryption)
     }
 
+    /**
+     * §3.5: it starts again by itself with a new session, never with a lower offer, waits longer each
+     * time, and in the end stops and tells the user. The same on a pairing that has no record of 3.
+     */
+    @Test
+    fun `gives up when the seal keeps breaking and never offers less`() {
+        val pc = start(ScriptedPc(AuthReply.PROVE_V3))
+        val listener = RecordingListener()
+        val skippedMs = AtomicLong()
+        // Each session lasts five seconds: more than an ordinary drop needs to start afresh.
+        listener.onStreaming = { skippedMs.addAndGet(5_000L) }
+        client(pc, listener, PcLinkAuth(clientIdentity, listOf(storedPairing)), skippedMs).connect(scope)
+        assertTrue("it never stopped", listener.authFailed.await(30, TimeUnit.SECONDS))
+
+        assertEquals(PairingFailure.AUTH_FAILED, listener.authFailure())
+        val waits = listener.states.filterIsInstance<PcLinkState.Reconnecting>().map { it.retryInMs }
+        assertEquals(listOf(500L, 1000L, 2000L), waits)
+        assertEquals(PcLinkClient.MAX_SEALED_FAILURES, pc.controlConnections.get())
+        assertEquals(List(PcLinkClient.MAX_SEALED_FAILURES) { PcLinkEnvelope.MEDIA }, pc.offers.toList())
+        assertEquals("only the good frames of each session", 2 * PcLinkClient.MAX_SEALED_FAILURES, listener.frames.size)
+    }
+
+    /** One broken seal in a long session is not a series, and neither is one after a long absence. */
+    @Test
+    fun `a broken seal after a long session is the first one again`() {
+        val pc = start(ScriptedPc(AuthReply.PROVE_V3))
+        val listener = RecordingListener()
+        val skippedMs = AtomicLong()
+        listener.onStreaming = { skippedMs.addAndGet(PcLinkClient.SEALED_GOOD_SESSION_MS) }
+        val client = client(pc, listener, PcLinkAuth(clientIdentity, listOf(storedPairing)), skippedMs)
+        client.connect(scope)
+        val sessions = PcLinkClient.MAX_SEALED_FAILURES + 2
+        val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(20)
+        while (pc.controlConnections.get() < sessions && System.nanoTime() < until) Thread.sleep(20)
+        client.close()
+
+        assertTrue("stopped after ${pc.controlConnections.get()}", pc.controlConnections.get() >= sessions)
+        assertTrue(listener.states.toList().filterIsInstance<PcLinkState.Reconnecting>().all { it.retryInMs == 500L })
+    }
+
+    /** The window of [PcLinkClient.MAX_RETRY_WINDOW_MS] starts anew with every session that worked. */
+    @Test
+    fun `an absence before a good session does not count against a broken seal`() {
+        val pc = start(ScriptedPc(AuthReply.PROVE_V3))
+        val listener = RecordingListener()
+        val skippedMs = AtomicLong()
+        // Good sessions, but short of the "long" one that would clear everything.
+        listener.onStreaming = { skippedMs.addAndGet(PcLinkClient.SEALED_GOOD_SESSION_MS - 60_000L) }
+        val client = client(pc, listener, PcLinkAuth(clientIdentity, listOf(storedPairing)), skippedMs)
+        client.connect(scope)
+        assertTrue(listener.reconnecting.await(15, TimeUnit.SECONDS))
+        skippedMs.addAndGet(PcLinkClient.MAX_RETRY_WINDOW_MS)
+        assertTrue("gave up on the second one", listener.retriedTwice.await(15, TimeUnit.SECONDS))
+        client.close()
+    }
+
     /** A PC that sealed its frames before and is back at version 2 is served, and that can be told. */
     @Test
     fun `an older PC after a newer one streams unsealed and says so`() {
@@ -429,7 +485,12 @@ class PcLinkClientAuthTest {
         return pc
     }
 
-    private fun client(pc: ScriptedPc, listener: PcLinkClient.Listener, auth: PcLinkAuth?) =
+    private fun client(
+        pc: ScriptedPc,
+        listener: PcLinkClient.Listener,
+        auth: PcLinkAuth?,
+        skippedMs: AtomicLong = AtomicLong()
+    ) =
         PcLinkClient(
             context = null,
             host = "127.0.0.1",
@@ -440,7 +501,7 @@ class PcLinkClientAuthTest {
             codecs = codecs,
             // SystemClock throws against the stubbed android.jar; this is the same monotonic
             // millisecond clock PairingSession defaults to, which is what the FSM's timers need.
-            nowMs = { System.nanoTime() / 1_000_000 },
+            nowMs = { System.nanoTime() / 1_000_000 + skippedMs.get() },
             authProvider = { auth }
         )
 
@@ -545,6 +606,9 @@ class PcLinkClientAuthTest {
         /** Set once this PC has engaged the §2.18.4 envelope; seals everything it sends after that. */
         @Volatile private var sealer: PcLinkSealer? = null
 
+        /** What each connection offered. */
+        val offers: MutableList<Int> = Collections.synchronizedList(ArrayList())
+
         /** What this PC selects: [PcLinkEnvelope.AEAD] on the v2 replies, 1 (i.e. absent) otherwise. */
         private val selects: Int
             get() = if (reply == AuthReply.PROVE_V3) PcLinkEnvelope.MEDIA else if (reply == AuthReply.PROVE_V2 || reply == AuthReply.SPLICE_PLAINTEXT) {
@@ -602,6 +666,7 @@ class PcLinkClientAuthTest {
                 val socket = try { controlServer.accept() } catch (_: Exception) { return }
                 sockets += socket
                 controlConnections.incrementAndGet()
+                sealer = null
                 try {
                     socket.soTimeout = 15_000
                     val reader = socket.getInputStream().bufferedReader(Charsets.UTF_8)
@@ -620,6 +685,11 @@ class PcLinkClientAuthTest {
         }
 
         private fun acceptVideo() {
+            // A sealed session is ended by the client and started again; the others have one connection.
+            do serveVideo() while (reply == AuthReply.PROVE_V3 && !videoServer.isClosed)
+        }
+
+        private fun serveVideo() {
             val socket = try { videoServer.accept() } catch (_: Exception) { return }
             sockets += socket
             try {
@@ -628,7 +698,11 @@ class PcLinkClientAuthTest {
                 DataInputStream(socket.getInputStream()).readFully(buf)
                 preambleBytes = buf
                 preamble.countDown()
-                if (reply == AuthReply.PROVE_V3) socket.getOutputStream().write(sealedFrames(buf))
+                if (reply == AuthReply.PROVE_V3) {
+                    socket.getOutputStream().write(sealedFrames(buf))
+                    socket.getInputStream().read() // until the client has had enough
+                    return
+                }
                 // Hold the connection open: an EOF here would restart the whole session.
                 Thread.sleep(15_000)
             } catch (_: Exception) {
@@ -654,6 +728,7 @@ class PcLinkClientAuthTest {
                     challengePairingVersion = message.optInt("pairingVersion", -1)
                     challengeNonce = message.optString("nonce")
                     challengeEncryption = message.optInt("encryption", PcLinkEnvelope.PLAINTEXT)
+                    offers += challengeEncryption
                     val clientNonce = Hex.decode(challengeNonce!!)!!
                     when (reply) {
                         AuthReply.UNKNOWN_CLIENT -> {

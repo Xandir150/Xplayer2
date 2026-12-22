@@ -16,21 +16,23 @@ import java.io.IOException
  * does not open. [key] belongs to one connection ([PcLinkSessionKeys.mediaKey]).
  *
  * Unlike [PcVideoFrameParser] there is no resync: another magic, a length that cannot be, or a tag
- * that does not verify ends the connection. [nextFrame] throws, and keeps throwing the same error.
+ * that does not verify ends the connection, and so does a frame after number 2^53 - 1. [nextFrame] throws, and keeps throwing the same error.
  * Nothing of a frame is handed out before its tag verified.
  */
 class PcSealedFrameParser(
     private val key: ByteArray,
-    private val maxPayloadLen: Int = PcLinkProtocol.MAX_PAYLOAD_LEN
+    private val maxPayloadLen: Int = PcLinkProtocol.MAX_PAYLOAD_LEN,
+    /** The number of the next frame. A connection always starts at 0; only a test starts later. */
+    private var frameNumber: Long = 0L
 ) : PcFrameParser() {
 
-    private var frameNumber = 0L
     private var failure: PcSealedFrameException? = null
 
     override fun nextFrame(): PcVideoFrame? {
         failure?.let { throw it }
         val avail = size - pos
         if (avail < PcLinkProtocol.SEALED_MAGIC.size) return null
+        if (frameNumber > PcLinkEnvelope.MAX_COUNTER) throw die("counter", "a frame after the last number")
         if (!startsWith(PcLinkProtocol.SEALED_MAGIC, pos)) throw die("magic", "a frame that is not sealed")
         if (avail < PcLinkProtocol.HEADER_LEN) return null
 
@@ -58,7 +60,7 @@ class PcSealedFrameParser(
 }
 
 /**
- * Why a sealed video connection ended; [code] is the name the test vectors use. An [IOException],
+ * Why a sealed video connection ended; [code] is the name the test vectors use, where they have one. An [IOException],
  * so that it takes the same way out of the session as a dropped socket.
  */
 class PcSealedFrameException(val code: String, detail: String) : IOException("$detail on the video connection")

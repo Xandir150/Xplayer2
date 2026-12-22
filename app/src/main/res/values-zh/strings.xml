@@ -151,6 +151,7 @@
     <string name="pclink_disconnect">断开连接</string>
     <string name="pclink_state_connecting">正在连接…</string>
     <string name="pclink_state_streaming">正在串流到眼镜</string>
+    <string name="pclink_state_streaming_clear">正在串流到眼镜，未加密</string>
     <string name="pclink_state_reconnecting">正在重新连接…</string>
     <string name="pclink_state_failed">已断开</string>
 

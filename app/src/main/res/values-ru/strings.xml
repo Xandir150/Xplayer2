@@ -146,6 +146,7 @@
     <string name="pclink_disconnect">Отключиться</string>
     <string name="pclink_state_connecting">Подключение…</string>
     <string name="pclink_state_streaming">Трансляция в очки</string>
+    <string name="pclink_state_streaming_clear">Трансляция в очки, без шифрования</string>
     <string name="pclink_state_reconnecting">Переподключение…</string>
     <string name="pclink_state_failed">Отключено</string>
 

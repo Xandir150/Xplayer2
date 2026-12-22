@@ -1,5 +1,7 @@
 package com.teleteh.xplayer2.player
 
+import com.teleteh.xplayer2.R
+
 /**
  * How the running PC Link session is doing, for everyone who is not the player.
  *
@@ -94,8 +96,23 @@ object PcLinkSession {
          */
         val pcStats: com.teleteh.xplayer2.data.network.PcStreamStats? = null,
         /** Whether picture and sound arrive encrypted; null while the link has not settled it. */
-        val mediaEncrypted: Boolean? = null
-    )
+        val mediaEncrypted: Boolean? = null,
+        /** True when they do not, although this PC encrypted them before. */
+        val mediaDowngraded: Boolean = false,
+        /** Why the link was given up for good, as a string resource, when there is more to say than that. */
+        val refusal: Int? = null
+    ) {
+        /** The state line, the same on every screen that has one. */
+        val stateText: Int
+            get() = when (link) {
+                Link.CONNECTING -> R.string.pclink_state_connecting
+                Link.STREAMING ->
+                    if (mediaDowngraded) R.string.pclink_state_streaming_clear
+                    else R.string.pclink_state_streaming
+                Link.RECONNECTING -> R.string.pclink_state_reconnecting
+                Link.FAILED -> refusal ?: R.string.pclink_state_failed
+            }
+    }
 
     /**
      * Whoever is running a session. [PlayerActivity] is the only real implementation; the interface

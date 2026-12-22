@@ -855,7 +855,8 @@ sealed class PcLinkState {
     /**
      * The PC refused our stored pairing. Terminal *without* retrying: another TCP connection would
      * present the same key and be refused the same way, and each attempt spends the server's
-     * per-IP auth budget (design §8.5).
+     * per-IP auth budget (design §8.5). Also the end of a sealed video connection that would not
+     * verify time after time, as [PairingFailure.AUTH_FAILED].
      *
      * [reason] is what the UI must branch on, and only two branches matter:
      * [PairingFailure.UNKNOWN_TO_PC] may offer a fresh ceremony behind an explicit tap, everything
@@ -1206,6 +1207,10 @@ class PcLinkClient(
      * coming, and surface a terminal error once they have been continuous for
      * [MAX_RETRY_WINDOW_MS]. A session that actually streamed resets both the backoff and the
      * window, so a PC that drops once an hour never accumulates its way to "failed".
+     *
+     * A sealed connection that did not verify starts again the same way, with a whole new session and
+     * so a new key, and with the version always offered. When that keeps happening it is not the
+     * network (§3.5), and the client stops after [MAX_SEALED_FAILURES].
      */
     private suspend fun runSessions() {
         watchAudioRoute()
@@ -1219,9 +1224,11 @@ class PcLinkClient(
     private suspend fun runSessionsLoop() {
         var attempt = 0
         var failingSince = 0L
+        var sealedFailures = 0
         while (currentCoroutineContext().isActive) {
             emitState(PcLinkState.Connecting)
             var reason = "disconnected"
+            var sealBroken = false
             try {
                 runSession()
             } catch (ce: CancellationException) {
@@ -1233,19 +1240,25 @@ class PcLinkClient(
                 return
             } catch (t: Throwable) {
                 reason = t.message ?: t.javaClass.simpleName
+                sealBroken = t is PcSealedFrameException
             } finally {
                 closeSockets()
             }
             if (!currentCoroutineContext().isActive) return
+            val streamedMs = if (sessionStreamed) nowMs() - sessionStartMs else 0L
+            if (streamedMs >= SEALED_GOOD_SESSION_MS) sealedFailures = 0
+            if (sealBroken && ++sealedFailures >= MAX_SEALED_FAILURES) {
+                emitState(PcLinkState.AuthFailed(PairingFailure.AUTH_FAILED))
+                return
+            }
 
             // "It worked" means frames actually arrived AND the session lasted: a server that
             // accepts the video connection and drops it a moment later (spent token, another
             // client holding the stream) must still back off and in the end reach the error
-            // state instead of retrying twice a second forever.
-            if (sessionStreamed && nowMs() - sessionStartMs >= MIN_GOOD_SESSION_MS) {
-                attempt = 0
-                failingSince = 0L
-            }
+            // state instead of retrying twice a second forever. After a broken seal the wait before the
+            // next attempt goes on growing, unless the session was a long one.
+            if (streamedMs >= MIN_GOOD_SESSION_MS) failingSince = 0L
+            if (streamedMs >= if (sealBroken) SEALED_GOOD_SESSION_MS else MIN_GOOD_SESSION_MS) attempt = 0
             if (failingSince == 0L) failingSince = nowMs()
             if (nowMs() - failingSince >= MAX_RETRY_WINDOW_MS) {
                 emitState(PcLinkState.Failed(reason))
@@ -1944,6 +1957,12 @@ class PcLinkClient(
 
         /** Shorter than this (even with frames) counts as a failure, not a working session. */
         const val MIN_GOOD_SESSION_MS = 3000L
+
+        /** Sessions ended by a frame that did not verify, with no good one between, before giving up. */
+        const val MAX_SEALED_FAILURES = 4
+
+        /** After a session this long, the next broken seal counts as the first. */
+        const val SEALED_GOOD_SESSION_MS = 10 * 60_000L
 
         private const val CONTROL_READ_TIMEOUT_MS = 1000
         private const val VIDEO_READ_TIMEOUT_MS = 1000

@@ -82,7 +82,7 @@
                     android:layout_height="wrap_content"
                     android:textColor="@color/rc_secondary"
                     android:textSize="13sp"
-                    android:maxLines="1"
+                    android:maxLines="4"
                     android:ellipsize="end"
                     android:text="@string/pclink_state_connecting" />
 

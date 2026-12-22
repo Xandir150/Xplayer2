@@ -149,14 +149,7 @@ class PcMirrorFragment : Fragment() {
         boxIdle.visibility = if (stats == null) View.VISIBLE else View.GONE
         if (stats == null) return
         tvServerName.text = stats.serverName
-        tvLinkState.setText(
-            when (stats.link) {
-                PcLinkSession.Link.CONNECTING -> R.string.pclink_state_connecting
-                PcLinkSession.Link.STREAMING -> R.string.pclink_state_streaming
-                PcLinkSession.Link.RECONNECTING -> R.string.pclink_state_reconnecting
-                PcLinkSession.Link.FAILED -> R.string.pclink_state_failed
-            }
-        )
+        tvLinkState.text = getString(stats.stateText).replaceFirstChar { it.titlecase() }
     }
 
     // --- the computers we know --------------------------------------------------------------

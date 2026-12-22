@@ -3779,6 +3779,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     /** The client ran out of time to retry. Not set when the PC refused us: that needs the user. */
     private var pcLinkGaveUp = false
 
+    /** What the PC Link screens say in place of "Disconnected": this one may be behind them. */
+    private var pcLinkRefusal: Int? = null
+
     /** Opens the link again after the client gave up on it. */
     internal fun reconnectPcLink() {
         if (isPcLinkMode && pcLinkGaveUp) connectPcLink()
@@ -3789,6 +3792,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         val host = pcLinkHost ?: return
         if (pcLinkClient != null) return
         pcLinkGaveUp = false
+        pcLinkRefusal = null
         pcLatencyFloorUs = Long.MAX_VALUE
         pcLatencyUs = 0L
         val decoder = PcStreamDecoder(pcDecoderListener)
@@ -4287,7 +4291,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             // in it changes (§2.20.2), so it is read fresh rather than remembered.
             depth = client?.depthState,
             pcStats = client?.pcStats,
-            mediaEncrypted = client?.mediaEncrypted
+            mediaEncrypted = client?.mediaEncrypted,
+            mediaDowngraded = client?.mediaDowngraded == true,
+            refusal = pcLinkRefusal
         )
     }
 
@@ -4452,7 +4458,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         presentation?.renderView?.recenter()
     }
 
-    /** Said once per screen, not on every reconnect. */
+    /** The message is shown once per screen; the status line says it for as long as it lasts (§2.18.7). */
     private var pcDowngradeShown = false
 
     private val pcLinkListener = object : PcLinkClient.Listener {
@@ -4480,7 +4486,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                         pcDowngradeShown = true
                         Toast.makeText(this@PlayerActivity, R.string.pclink_media_downgraded, Toast.LENGTH_LONG).show()
                     }
-                    setPcLinkStatus(pcLinkServerName, dim = true)
+                    setPcLinkStatus(pcLinkStreamingStatus(), dim = true)
                 }
                 is PcLinkState.Reconnecting -> {
                     pcLinkLink = PcLinkSession.Link.RECONNECTING
@@ -4588,6 +4594,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             PairingFailure.ENCRYPTION_REQUIRED -> R.string.pclink_stream_encryption_required
             else -> R.string.pclink_stream_auth_error
         }
+        pcLinkRefusal = message
         setPcLinkStatus("$pcLinkServerName — ${getString(message)}", dim = false)
     }
 
@@ -4652,7 +4659,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 pcDecoderErrorShown = false
                 runOnUiThread {
                     if (isPcLinkMode && pcLinkLink == PcLinkSession.Link.STREAMING) {
-                        setPcLinkStatus(pcLinkServerName, dim = true)
+                        setPcLinkStatus(pcLinkStreamingStatus(), dim = true)
                     }
                 }
             }
@@ -4697,7 +4704,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 recenterPcLink()
                 setPcLinkStatus(getString(R.string.pclink_recentered), dim = false)
                 uiHandler.postDelayed({
-                    if (isPcLinkMode && pcLinkClient != null) setPcLinkStatus(pcLinkServerName, dim = true)
+                    if (isPcLinkMode && pcLinkClient != null) setPcLinkStatus(pcLinkStreamingStatus(), dim = true)
                 }, 1200L)
                 true
             }
@@ -4756,6 +4763,11 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         pcDebugView = debug
         updatePcLinkAudioButton()
     }
+
+    /** The status line while everything is fine: the PC, and that its picture lost the encryption. */
+    private fun pcLinkStreamingStatus(): String =
+        if (pcLinkLink != PcLinkSession.Link.STREAMING || pcLinkClient?.mediaDowngraded != true) pcLinkServerName
+        else "$pcLinkServerName — ${getString(R.string.pclink_state_streaming_clear)}"
 
     private fun setPcLinkStatus(text: String, dim: Boolean) {
         val view = pcStatusView ?: return

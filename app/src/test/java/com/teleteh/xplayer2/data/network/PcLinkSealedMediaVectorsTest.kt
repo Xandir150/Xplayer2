@@ -118,4 +118,26 @@ class PcLinkSealedMediaVectorsTest {
         assertArrayEquals(sent, PcLinkVersionMarker.mark(random, PcLinkEnvelope.MEDIA))
         assertArrayEquals("no marker below version 3", random, PcLinkVersionMarker.mark(random, PcLinkEnvelope.AEAD))
     }
+
+    /** §3.5: number 2^53 - 1 is the last one of a connection, and nothing after it is even looked at. */
+    @Test
+    fun acceptsNoFrameAfterTheLastNumber() {
+        val key = ByteArray(32) { it.toByte() }
+        fun wire(number: Long): ByteArray {
+            val header = PcLinkProtocol.encodeFrame(0, 7L, ByteArray(3 + 16)).copyOf(PcLinkProtocol.HEADER_LEN)
+            PcLinkProtocol.SEALED_MAGIC.copyInto(header)
+            val cipher = javax.crypto.Cipher.getInstance("ChaCha20-Poly1305")
+            cipher.init(
+                javax.crypto.Cipher.ENCRYPT_MODE, javax.crypto.spec.SecretKeySpec(key, "ChaCha20"),
+                javax.crypto.spec.IvParameterSpec(PcLinkEnvelope.nonceFor(number))
+            )
+            cipher.updateAAD(header)
+            return header + cipher.doFinal(byteArrayOf(1, 2, 3))
+        }
+        val last = (1L shl 53) - 1
+        val parser = PcSealedFrameParser(key, frameNumber = last)
+        val (got, error) = read(parser, wire(last) + wire(last + 1), 1)
+        assertEquals(1, got.size)
+        assertEquals("counter", error?.code)
+    }
 }
