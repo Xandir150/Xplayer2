@@ -20,6 +20,7 @@
     <string name="quality">Качество</string>
     <string name="subtitle_off">Выкл</string>
     <string name="subtitle_none">Субтитры недоступны</string>
+    <string name="subtitle_forced">Форсированные</string>
 
     <!-- Volume boost -->
     <string name="volume_boost_off">Усиление: выкл</string>
@@ -321,7 +322,7 @@
     <string name="dlna_device_fallback">DLNA-устройство</string>
 
     <!-- Recent subtitle -->
-    <string name="recent_position_prefix">Позиция: </string>
+    <string name="recent_position_prefix">"Позиция: "</string>
     <string name="recent_deleted">Удалено</string>
     <string name="recent_delete_confirm">Убрать из недавних?</string>
     <string name="undo">Отменить</string>

@@ -132,6 +132,7 @@ class RecentFragment : Fragment(R.layout.fragment_recent) {
         loadData()
         if (withUndo) {
             Snackbar.make(recycler, R.string.recent_deleted, Snackbar.LENGTH_LONG)
+                .setAnchorView(requireActivity().findViewById<View>(com.teleteh.xplayer2.R.id.bottomNav)?.takeIf { it.isShown })
                 .setAction(R.string.undo) {
                     RecentStore(requireContext()).upsert(entry)
                     loadData()

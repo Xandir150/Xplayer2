@@ -20,6 +20,7 @@
     <string name="quality">画质</string>
     <string name="subtitle_off">关闭</string>
     <string name="subtitle_none">无可用字幕</string>
+    <string name="subtitle_forced">强制</string>
 
     <!-- Volume boost -->
     <string name="volume_boost_off">音量增强：关闭</string>

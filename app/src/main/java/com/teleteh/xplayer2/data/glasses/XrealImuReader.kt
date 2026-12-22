@@ -129,21 +129,31 @@ class XrealImuReader(
 
         // Quiesce the stream, grab the calibration blob, then turn the stream back on — the order
         // both reference drivers use, because command replies and sensor reports share one endpoint.
+        // The glasses drop a command that comes before they have answered the last one: the length
+        // query sent right behind "stop" got no answer, and every film ran without calibration.
+        // Replies nobody read (to the last stop) come out first, or one of them would pass for the
+        // answer to this one.
+        val deadline = System.nanoTime() + CALIBRATION_BUDGET_MS * 1_000_000L
+        drain(endpoint)
         sendImuStreamControl(enable = false)
-        calibration = readCalibration(endpoint) ?: XrealImuCalibration.IDENTITY
+        drain(endpoint)
+        calibration = readCalibration(endpoint, deadline) ?: XrealImuCalibration.IDENTITY
         if (stopRequested) {
             // The stream is still off from the line above, so there is nothing to undo.
             Log.i(TAG, "IMU start cancelled by stop()")
             return false
         }
 
+        // From here on [stop] has a stream to switch off, whatever happens to this start.
+        streamEnabled = true
         if (!sendImuStreamControl(enable = true)) {
+            streamEnabled = false
             Log.w(TAG, "IMU start command rejected by glasses; reader not started")
             return false
         }
         if (stopRequested) {
-            // The request arrived while the start command was on its way: undo it here.
-            try { sendImuStreamControl(enable = false) } catch (_: Throwable) { }
+            // The request arrived while the start command was on its way: [stop], waiting for this
+            // lock, undoes it.
             Log.i(TAG, "IMU start cancelled by stop()")
             return false
         }
@@ -152,7 +162,6 @@ class XrealImuReader(
             "IMU stream starting on interface ${intf.id} endpoint 0x${endpoint.address.toString(16)}, " +
                 "calibration=$calibration",
         )
-        streamEnabled = true
         running.set(true)
         readerThread = Thread({ runReadLoop(endpoint, listener) }, "XrealImuReader").also { it.start() }
         return true
@@ -230,12 +239,15 @@ class XrealImuReader(
      * The whole thing is under a wall-clock budget: the per-read timeouts alone could otherwise add
      * up to tens of seconds on an unresponsive device, and the user is waiting on head tracking.
      */
-    private fun readCalibration(endpoint: UsbEndpoint): XrealImuCalibration? {
-        val deadline = System.nanoTime() + CALIBRATION_BUDGET_MS * 1_000_000L
+    private fun readCalibration(endpoint: UsbEndpoint, deadline: Long): XrealImuCalibration? {
         try {
-            val lengthBytes = runCommand(endpoint, XrealImuPacket.MSG_GET_CAL_DATA_LENGTH, deadline)
+            var lengthBytes = runCommand(endpoint, XrealImuPacket.MSG_GET_CAL_DATA_LENGTH, deadline)
+            if (lengthBytes == null) {
+                drain(endpoint)
+                lengthBytes = runCommand(endpoint, XrealImuPacket.MSG_GET_CAL_DATA_LENGTH, deadline)
+            }
             if (lengthBytes == null || lengthBytes.size < 4) {
-                Log.i(TAG, "No factory IMU calibration (length query unanswered); using identity")
+                Log.w(TAG, "No factory IMU calibration (length query unanswered); using identity")
                 return null
             }
             val length = (lengthBytes[0].toLong() and 0xFF) or
@@ -247,9 +259,12 @@ class XrealImuReader(
                 return null
             }
 
-            val blob = StringBuilder(length.toInt())
+            // The blob is 39 kB on an Air 2 Pro, five seconds of 56-byte segments, and nearly all
+            // of it describes the displays. The sensor comes first: stop as soon as it is complete.
+            val blob = StringBuilder()
             var received = 0
-            while (received < length) {
+            var sensor: String? = null
+            while (received < length && sensor == null) {
                 if (System.nanoTime() > deadline) {
                     Log.w(TAG, "IMU calibration read timed out at $received/$length bytes; using identity")
                     return null
@@ -262,9 +277,12 @@ class XrealImuReader(
                 val take = minOf(chunk.size.toLong(), length - received).toInt()
                 blob.append(String(chunk, 0, take, Charsets.UTF_8))
                 received += take
+                if ('}' in blob.substring(blob.length - minOf(take, blob.length))) {
+                    sensor = XrealImuCalibration.sensorSection(blob)
+                }
             }
 
-            val parsed = XrealImuCalibration.parse(blob.toString())
+            val parsed = XrealImuCalibration.parse(sensor ?: blob.toString())
             if (parsed == null) {
                 Log.w(TAG, "IMU calibration blob unparseable ($received bytes); using identity")
                 return null
@@ -277,15 +295,50 @@ class XrealImuReader(
         }
     }
 
+    /** How the glasses take commands: known once one of the two ways got an answer. */
+    private enum class Route { ENDPOINT, SET_REPORT }
+    private var route: Route? = null
+
     /**
      * Send a command and wait for the reply carrying the same message ID, skipping any sensor
      * reports that were already in flight. Returns the reply payload, or null on timeout.
+     *
+     * One way at a time: the same command over both would be two commands, and the second would
+     * arrive before the first is answered.
      */
     private fun runCommand(endpoint: UsbEndpoint, msgId: Int, deadline: Long): ByteArray? {
-        if (!sendImuCommand(XrealImuPacket.buildCommand(msgId, size = commandSize(endpoint)))) return null
+        val packet = XrealImuPacket.buildCommand(msgId, size = commandSize(endpoint))
+        for (way in route?.let { listOf(it) } ?: Route.entries) {
+            if (stopRequested || System.nanoTime() > deadline) return null
+            val sent = when (way) {
+                Route.ENDPOINT -> commandEndpoint?.let { ep ->
+                    try { connection.bulkTransfer(ep, packet, packet.size, 1000) } catch (_: Throwable) { -1 }
+                } == packet.size
+                Route.SET_REPORT -> commandInterfaceIndex >= 0 && sendSetReport(commandInterfaceIndex, packet)
+            }
+            if (!sent) continue
+            awaitReply(endpoint, msgId, deadline)?.let {
+                route = way
+                return it
+            }
+        }
+        return null
+    }
+
+    /** Reads until the glasses have nothing more to say, so the next command is not dropped. */
+    private fun drain(endpoint: UsbEndpoint) {
+        val buffer = ByteArray(readBufferSize(endpoint))
+        var reads = 0
+        while (!stopRequested && reads++ < MAX_RESPONSE_READS) {
+            if (connection.bulkTransfer(endpoint, buffer, buffer.size, DRAIN_TIMEOUT_MS) < 0) return
+        }
+    }
+
+    private fun awaitReply(endpoint: UsbEndpoint, msgId: Int, deadline: Long): ByteArray? {
         val buffer = ByteArray(readBufferSize(endpoint))
         var attempts = 0
-        while (!stopRequested && attempts++ < MAX_RESPONSE_READS && System.nanoTime() <= deadline) {
+        // At least one read, however late it is: an answer left behind costs the next command.
+        while (!stopRequested && attempts++ < MAX_RESPONSE_READS && (attempts == 1 || System.nanoTime() <= deadline)) {
             val read = connection.bulkTransfer(endpoint, buffer, buffer.size, COMMAND_TIMEOUT_MS)
             if (read < 0) return null
             if (read == 0) continue
@@ -410,6 +463,9 @@ class XrealImuReader(
 
         /** Per-read timeout while waiting for a command reply. */
         private const val COMMAND_TIMEOUT_MS = 250
+
+        /** Silence that means nothing more is on its way; an answer takes a few milliseconds. */
+        private const val DRAIN_TIMEOUT_MS = 30
 
         /** Reply reads per command before giving up — matches both reference drivers. */
         private const val MAX_RESPONSE_READS = 64

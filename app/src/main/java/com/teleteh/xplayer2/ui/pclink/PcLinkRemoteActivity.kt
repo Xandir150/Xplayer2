@@ -21,6 +21,7 @@ import android.widget.SeekBar
 import android.widget.TextView
 import androidx.activity.addCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
 import com.google.android.material.button.MaterialButton
 import com.teleteh.xplayer2.MainActivity
 import com.teleteh.xplayer2.R
@@ -162,6 +163,13 @@ class PcLinkRemoteActivity : AppCompatActivity() {
             sample()
             handler.postDelayed(this, SAMPLE_INTERVAL_MS)
         }
+    }
+
+    override fun attachBaseContext(newBase: android.content.Context) {
+        // The remote is dark in either theme, so its icons, sliders and menus have to be too. Set
+        // any later, this would build the screen twice.
+        delegate.localNightMode = AppCompatDelegate.MODE_NIGHT_YES
+        super.attachBaseContext(newBase)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

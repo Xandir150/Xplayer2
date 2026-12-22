@@ -178,4 +178,17 @@ class XrealImuCalibrationTest {
         assertTrue(cal!!.isFactory)
         assertFalse(cal.hasMagCalibration)
     }
+
+    @Test
+    fun `the sensor part is taken from a blob that is still being read`() {
+        val blob = """{"FSN": "X", "IMU": {"device_1": {"note": "a } \" b", "gyro_bias": [0.01, 0.0, 0.0],
+            "accel_bias": [0.0, 0.0, 0.0]}, "num_of_imus": 1}, "RGB_camera": {"num""".trimIndent()
+        val end = blob.indexOf(", \"RGB_camera")
+        assertNull(XrealImuCalibration.sensorSection(blob.substring(0, end - 1)))
+        assertNull(XrealImuCalibration.sensorSection(""))
+        assertNull(XrealImuCalibration.sensorSection("{\"a\": \"IMU\"}, {}"))
+        val section = XrealImuCalibration.sensorSection(blob)
+        assertNotNull(section)
+        assertEquals(0.573f, XrealImuCalibration.parse(section)!!.gyroBiasDegSec[0], 0.001f)
+    }
 }

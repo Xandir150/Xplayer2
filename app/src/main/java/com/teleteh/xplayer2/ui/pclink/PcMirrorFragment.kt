@@ -306,6 +306,7 @@ class PcMirrorFragment : Fragment() {
             loadPairings()
             if (!withUndo || forgotten == null) return@launch
             Snackbar.make(recycler, getString(R.string.pclink_forgotten, pairing.name), Snackbar.LENGTH_LONG)
+                .setAnchorView(requireActivity().findViewById<View>(R.id.bottomNav)?.takeIf { it.isShown })
                 .setAction(R.string.undo) {
                     lifecycleScope.launch {
                         withContext(Dispatchers.IO) { store.restore(pairing.serverId, forgotten) }

@@ -83,7 +83,11 @@ import com.teleteh.xplayer2.data.RecentEntry
 import com.teleteh.xplayer2.data.RecentStore
 import com.teleteh.xplayer2.data.TitleProbe
 import com.teleteh.xplayer2.data.displayName
+import com.teleteh.xplayer2.data.MatroskaTitle
+import com.teleteh.xplayer2.data.fileNameFromDisposition
 import com.teleteh.xplayer2.data.needsDisplayName
+import com.teleteh.xplayer2.data.needsTagTitle
+import com.teleteh.xplayer2.data.usefulTitle
 import androidx.appcompat.app.AlertDialog
 import com.teleteh.xplayer2.data.depth.DepthEstimator
 import com.teleteh.xplayer2.data.depth.DepthFrameWorker
@@ -157,6 +161,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         const val SPATIAL_KEY = "spatial_audio"
         const val EXTRA_START_POSITION_MS = "start_position_ms"
         const val EXTRA_TITLE = "title"
+
+        /** How far into a file its title is looked for: it comes before the film itself. */
+        private const val TITLE_HEAD_BYTES = 256 * 1024
+        private const val TITLE_READ_BYTES = 16 * 1024
         // Durable identity for the Recent list when the played URI is ephemeral (e.g. a Yandex Disk
         // signed download href that expires). Recents are keyed/restored by this instead.
         const val EXTRA_RECENT_URI = "recent_uri"
@@ -489,6 +497,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     private var isExtractingStream: Boolean = false
     private var extractionJob: Job? = null
     private var sourceGeneration = 0L
+    /** This source got as far as a picture or sound. */
+    private var sourceOpened = false
     private var resumePlayWhenReady = true
     private var pausedForLifecycle = false
     private var resumePositionMs: Long? = null
@@ -797,6 +807,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // ExoPlayer + LoudnessEnhancer alive while a new one starts has been observed to lock
         // the USB audio device on XREAL Air goggles (no audio in any app until uninstall).
         saveProgress()
+        sourceOpened = false
         // Detach depth from both render targets before either can receive the next movie.
         stopLazy3d()
         sourceGeneration++
@@ -1014,7 +1025,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                         // Primary URL is always the highest variant; default selection = index 0.
                         streamVariants = extracted.variants
                         selectedVariantIndex = 0
-                        if (!extracted.title.isNullOrBlank()) {
+                        // The name we were given comes first: a page may only know its author.
+                        if (!extracted.title.isNullOrBlank() &&
+                            needsDisplayName(intent?.getStringExtra(EXTRA_TITLE), sourceUri?.lastPathSegment)
+                        ) {
                             currentResolvedTitle = extracted.title
                         }
                         initializePlayer()
@@ -1288,6 +1302,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                     .build()
             )
         }
+        // Until this one has opened the film it knows no length, and must not save that.
+        sourceOpened = false
         player = playerBuilder.build().also { exo ->
                 // YouTube must adapt to bandwidth on Wi-Fi too; the glasses need at most 1080p.
                 val ffmpegAvailableForPrefs = try { FfmpegLibrary.isAvailable() } catch (_: Throwable) { false }
@@ -1336,7 +1352,12 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                     .build()
                 exo.setAudioAttributes(exoAttrs, true)
                 // Preserve resolved web titles in MediaSession metadata as well as the player UI.
-                val providedTitle = intent?.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() }
+                // A name found in the file itself stays when the player is built again after a pause
+                // in the background: the one we were given may be just "24.mkv".
+                val foundTitle = currentResolvedTitle
+                    ?.takeUnless { needsDisplayName(it, sourceUri?.lastPathSegment) }
+                val providedTitle = foundTitle
+                    ?: intent?.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() }
                     ?: extractedTitle
                 val meta = if (!providedTitle.isNullOrBlank()) {
                     currentResolvedTitle = providedTitle
@@ -1440,8 +1461,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                         setPlaybackFailure(PendingPlaybackFailure(cause, exo.currentPosition.coerceAtLeast(0L), isLocalUri))
                     }
                     override fun onPlaybackStateChanged(playbackState: Int) {
-                        if (player === exo && playbackState == Player.STATE_READY && playbackFailure != null) {
-                            setPlaybackFailure(null)
+                        if (player === exo && playbackState == Player.STATE_READY) {
+                            sourceOpened = true
+                            if (playbackFailure != null) setPlaybackFailure(null)
                         }
                         if (player === exo && playbackState == Player.STATE_ENDED) saveProgress()
                     }
@@ -1997,20 +2019,28 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     private fun buildTrackMenuItems(trackType: Int): List<TrackMenuItem> {
         val items = mutableListOf<TrackMenuItem>()
         when (trackType) {
-            C.TRACK_TYPE_AUDIO -> items += TrackMenuItem("Auto", isAuto = true, isOff = false, group = null, trackIndexInGroup = null)
+            C.TRACK_TYPE_AUDIO -> items += TrackMenuItem(getString(R.string.player_auto), isAuto = true, isOff = false, group = null, trackIndexInGroup = null)
             C.TRACK_TYPE_TEXT -> items += TrackMenuItem(getString(R.string.subtitle_off), isAuto = false, isOff = true, group = null, trackIndexInGroup = null)
         }
         val tracks = player?.currentTracks ?: return items
         val nameProvider = DefaultTrackNameProvider(resources)
+        val names = mutableListOf<TrackNames.Track>()
+        val first = items.size
         for (i in 0 until tracks.groups.size) {
             val g = tracks.groups[i]
             if (g.type != trackType) continue
             for (j in 0 until g.length) {
                 if (!g.isTrackSupported(j)) continue
                 val f = g.getTrackFormat(j)
-                val pretty = nameProvider.getTrackName(f)
-                items += TrackMenuItem(pretty, isAuto = false, isOff = false, group = g, trackIndexInGroup = j)
+                names += TrackNames.Track(
+                    nameProvider.getTrackName(f), f.label,
+                    forced = f.selectionFlags and C.SELECTION_FLAG_FORCED != 0,
+                )
+                items += TrackMenuItem("", isAuto = false, isOff = false, group = g, trackIndexInGroup = j)
             }
+        }
+        TrackNames.distinct(names, getString(R.string.subtitle_forced)).forEachIndexed { i, name ->
+            items[first + i] = items[first + i].copy(label = name)
         }
         return items
     }
@@ -2613,7 +2643,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // had a panel"), and hanging it off which callback fired meant the same ending was silent
         // when a display event got there before the deadline.
         if (isPcLinkMode && !pcLinkSawPanel) {
-            Toast.makeText(this, R.string.pclink_needs_glasses_body, Toast.LENGTH_LONG).show()
+            Toast.makeText(this, R.string.pclink_needs_glasses_title, Toast.LENGTH_LONG).show()
         }
         saveProgress()
         // The glasses are the whole point of a cast: with them gone there is nobody to show the
@@ -2655,6 +2685,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // yadi.sk/i/… link), since the actual play URI (a signed href) is ephemeral.
         val keyUri = recentKeyUri ?: uri
         val exo = player ?: return
+        // A link that never opened is not a film to go on with, and one that did last time keeps
+        // its place.
+        if (!sourceOpened) return
         val progress = exo.progressForResume()
         val duration = exo.duration.takeIf { it > 0 } ?: 0L
         // Prefer Media3 metadata title if available; fallback to display name/lastPath
@@ -2963,8 +2996,12 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 if (!probe.matches(sourceGeneration, sourceUri?.toString())) return@launch
                 if (needsDisplayName(currentResolvedTitle, uri.lastPathSegment)) applyTitle(name)
             }
+            // A name from the library, a drive or a DLNA server is better than the file's own tag,
+            // which is often the name of the release. The tag is for a link like ".../24.mkv".
+            if (!needsDisplayName(currentResolvedTitle, uri.lastPathSegment)) return@launch
+            if (!needsTagTitle(uri.scheme, uri.lastPathSegment)) return@launch
             val title = withContext(Dispatchers.IO) {
-                runCatching {
+                val tag = runCatching {
                     val retriever = MediaMetadataRetriever()
                     try {
                         retriever.setDataSource(context, uri)
@@ -2973,10 +3010,33 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                         retriever.release()
                     }
                 }.getOrNull()
+                usefulTitle(tag) ?: titleFromFileHead(uri)
             }
-            applyTitle(title)
+            if (needsDisplayName(currentResolvedTitle, uri.lastPathSegment)) applyTitle(title)
         }
     }
+
+    /** The title inside a Matroska file, else the file name the server gives. Blocking. */
+    private fun titleFromFileHead(uri: Uri): String? = runCatching {
+        val source = mediaDataSourceFactory().createDataSource()
+        try {
+            source.open(androidx.media3.datasource.DataSpec.Builder().setUri(uri).setLength(TITLE_HEAD_BYTES.toLong()).build())
+            val head = ByteArray(TITLE_HEAD_BYTES)
+            var length = 0
+            var found = MatroskaTitle.Result(null, more = true)
+            while (found.more && length < head.size) {
+                val n = source.read(head, length, minOf(head.size - length, TITLE_READ_BYTES))
+                if (n == C.RESULT_END_OF_INPUT) break
+                length += n
+                found = MatroskaTitle.find(head, length)
+            }
+            usefulTitle(found.title) ?: source.responseHeaders.entries
+                .firstOrNull { it.key.equals("Content-Disposition", ignoreCase = true) }
+                ?.value?.firstNotNullOfOrNull(::fileNameFromDisposition)
+        } finally {
+            source.close()
+        }
+    }.getOrNull()
 
     /** Use the window that received the tap or D-pad press, including the foreground remote. */
     internal fun showStereoMenu(host: Activity) {
@@ -3570,7 +3630,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         4 -> "32:9"
         5 -> "1:1"
         6 -> "2.39:1"
-        else -> "Auto"
+        else -> getString(R.string.remote_auto)
     }
 
     /**
@@ -3579,7 +3639,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
      */
     fun getAudioTracks(): List<Pair<String, Int>> {
         val result = mutableListOf<Pair<String, Int>>()
-        result.add("Auto" to -1)
+        result.add(getString(R.string.player_auto) to -1)
         
         val items = buildAudioMenuItems()
         items.forEachIndexed { index, item ->

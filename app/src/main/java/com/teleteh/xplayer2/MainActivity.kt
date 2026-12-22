@@ -436,11 +436,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupEdgeToEdge() {
-        // Keep the keyboard out of both panes. The navigation view consumes its own bar inset.
+        // Keep the keyboard out of both panes, and give the page the room of the bottom bar while
+        // the user types: on a phone the keyboard leaves little of it.
         ViewCompat.setOnApplyWindowInsetsListener(binding.foldBrowser) { view, insets ->
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            view.updatePadding(left = bars.left, right = bars.right, bottom = (ime - bars.bottom).coerceAtLeast(0))
+            val keyboard = (ime - bars.bottom).coerceAtLeast(0)
+            view.updatePadding(left = bars.left, right = bars.right, bottom = keyboard)
+            if (useBottomNav) binding.bottomNav.visibility = if (keyboard > 0) View.GONE else View.VISIBLE
+            insets
+        }
+        // Material's own listener also counts the keyboard, which the parent has already left room
+        // for. Twice the keyboard pushed the bar to the top and the page, with the field the user
+        // was typing in, out of the screen.
+        ViewCompat.setOnApplyWindowInsetsListener(binding.bottomNav) { view, insets ->
+            view.updatePadding(bottom = insets.getInsets(WindowInsetsCompat.Type.systemBars()).bottom)
             insets
         }
         // AppBarLayout handles status bar insets automatically when fitsSystemWindows=true
@@ -743,9 +753,22 @@ class MainActivity : AppCompatActivity() {
         return null
     }
 
+    /**
+     * Whether the user is already on a control of the current page. Display events come at any
+     * moment (a phone changes its refresh rate when the keyboard opens), and moving the focus then
+     * took it out of the link field: the typed text went nowhere.
+     */
+    private fun pageHasFocusedControl(): Boolean {
+        val page = currentFragmentView() ?: return false
+        // The list itself can hold the focus; that is not a row to start from.
+        val focused = page.findFocus() ?: return false
+        return focused !is RecyclerView && focused.isShown
+    }
+
     /** Focus the first row on the phone when entering a section so head-D-pad has a starting point. */
     private fun ensureGlassesRowFocused() {
         if (menuPresentation == null) return
+        if (pageHasFocusedControl()) return
         val rv = currentFragmentView()?.let {
             val open = it.findViewById<View>(R.id.btnRecentOpen)
             if (open?.isShown == true) {
@@ -755,7 +778,7 @@ class MainActivity : AppCompatActivity() {
             it.findViewById<RecyclerView?>(R.id.rvRecent) ?: it.findViewById<RecyclerView?>(R.id.rvNetwork)
         } ?: return
         rv.post {
-            if (rv.focusedChild == null) {
+            if (!pageHasFocusedControl()) {
                 (rv.findViewHolderForAdapterPosition(0)?.itemView ?: rv.getChildAt(0))?.requestFocus()
             }
         }
@@ -976,6 +999,7 @@ class MainActivity : AppCompatActivity() {
                 // doc) — dismiss the picker right away and let the Toast land whenever the result
                 // callback fires, instead of blocking this click handler on the USB round-trip.
                 glasses.setDisplayMode(mode) { ok ->
+                    if (isFinishing || isDestroyed) return@setDisplayMode
                     if (ok) {
                         Toast.makeText(this, label, Toast.LENGTH_SHORT).show()
                         // The write can silently fail to take on the panel — re-query the ACTUAL mode
@@ -990,7 +1014,10 @@ class MainActivity : AppCompatActivity() {
                     } else if (glasses.currentBrand() == GlassesController.Brand.RAYNEO) {
                         // USB toggle unavailable (e.g. Android won't surface the HID interface while DP
                         // video is active) — fall back to the physical temple-button way, which always works.
-                        Toast.makeText(this, R.string.glasses_rayneo_manual, Toast.LENGTH_LONG).show()
+                        com.teleteh.xplayer2.ui.Sbs3dDialog.builder(this)
+                            .setMessage(R.string.glasses_rayneo_manual)
+                            .setPositiveButton(android.R.string.ok, null)
+                            .show()
                     } else {
                         Toast.makeText(this, R.string.glasses_send_failed, Toast.LENGTH_SHORT).show()
                     }

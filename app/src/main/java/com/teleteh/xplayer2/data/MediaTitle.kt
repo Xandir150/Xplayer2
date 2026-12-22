@@ -10,6 +10,15 @@ import kotlinx.coroutines.withContext
 internal fun needsDisplayName(title: String?, lastSegment: String?): Boolean =
     title.isNullOrBlank() || title == lastSegment || title.startsWith("msf:") || title.startsWith("content:")
 
+/**
+ * Whether to look for a title inside the file. The name of a file on a drive is what its owner
+ * called it; a link often ends in "24.mkv", but may carry a real name too.
+ */
+internal fun needsTagTitle(scheme: String?, lastSegment: String?): Boolean = when (scheme?.lowercase()) {
+    "smb", "file" -> false
+    else -> lastSegment.orEmpty().substringBeforeLast('.').split(Regex("[^\\p{L}]+")).count { it.length >= 3 } < 2
+}
+
 internal suspend fun ContentResolver.displayName(uri: Uri): String? {
     if (uri.scheme != ContentResolver.SCHEME_CONTENT) return null
     return withContext(Dispatchers.IO) {
