@@ -22,6 +22,7 @@ import android.widget.ViewFlipper
 import kotlin.math.abs
 import androidx.activity.addCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.graphics.toColorInt
 import androidx.media3.common.util.UnstableApi
 import com.google.android.material.button.MaterialButton
@@ -140,6 +141,13 @@ class RemoteControlActivity : AppCompatActivity() {
     // Tracks play/pause transitions so we only act (arm/disarm the dim timer, wake the screen)
     // on a change, not on every 500 ms poll tick — see updatePlayPauseButton().
     private var lastKnownPlaying: Boolean? = null
+
+    override fun attachBaseContext(newBase: android.content.Context) {
+        // The remote is dark in either theme, so its icons, sliders and menus have to be too. Set
+        // any later, this would build the screen twice.
+        delegate.localNightMode = AppCompatDelegate.MODE_NIGHT_YES
+        super.attachBaseContext(newBase)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -261,8 +269,18 @@ class RemoteControlActivity : AppCompatActivity() {
             getSharedPreferences(POCKET_PREFS, MODE_PRIVATE).edit().putBoolean(POCKET_KEY, on).apply()
             updatePocketLock()
             updateButtons()
-            if (on) {
-                android.widget.Toast.makeText(this, R.string.remote_pocket_hint, android.widget.Toast.LENGTH_LONG).show()
+            // A toast shows two lines, and this is four. Once is enough.
+            val prefs = getSharedPreferences(POCKET_PREFS, MODE_PRIVATE)
+            if (on && !prefs.getBoolean(POCKET_EXPLAINED_KEY, false)) {
+                androidx.appcompat.app.AlertDialog.Builder(this)
+                    .setTitle(R.string.remote_pocket_mode)
+                    .setMessage(R.string.remote_pocket_hint)
+                    .setPositiveButton(android.R.string.ok) { _, _ ->
+                        prefs.edit().putBoolean(POCKET_EXPLAINED_KEY, true).apply()
+                    }
+                    .setOnDismissListener { dim.schedule() }
+                    .show()
+                dim.cancel() // not while it is being read
             }
         }
 
@@ -828,6 +846,7 @@ class RemoteControlActivity : AppCompatActivity() {
     companion object {
         private const val POCKET_PREFS = "remote"
         private const val POCKET_KEY = "pocket_mode"
+        private const val POCKET_EXPLAINED_KEY = "explained"
         /** Live remote-control instance, so PlayerActivity can dismiss it when the goggles come
          *  off and playback moves back to the phone screen. */
         @Volatile

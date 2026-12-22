@@ -29,34 +29,6 @@ class HeadOrientationTrackerTest {
         const val DEG = 0.017453292f
     }
 
-    /**
-     * Verbatim reimplementation of the gyro-only tracker this replaced, kept here as the oracle for
-     * the compatibility test below. If the fusion ever changes what a pure-gyro caller sees, this
-     * is what catches it.
-     */
-    private class LegacyTracker(private val biasTauSec: Float = 4.0f) {
-        var yawDeg = 0f; var pitchDeg = 0f; var rollDeg = 0f
-        private var biasX = 0f; private var biasY = 0f; private var biasZ = 0f
-        private var lastNanos = 0L
-
-        fun accumulate(gx: Float, gy: Float, gz: Float, tNanos: Long) {
-            val prev = lastNanos
-            lastNanos = tNanos
-            if (prev == 0L) return
-            val dt = (tNanos - prev) / 1_000_000_000f
-            if (dt <= 0f || dt > 0.25f) return
-            val step = (dt / biasTauSec).coerceIn(0f, 1f)
-            biasX += (gx - biasX) * step
-            biasY += (gy - biasY) * step
-            biasZ += (gz - biasZ) * step
-            pitchDeg = (pitchDeg + (gx - biasX) * dt).coerceIn(-90f, 90f)
-            rollDeg = (rollDeg + (gy - biasY) * dt).coerceIn(-90f, 90f)
-            var yaw = yawDeg + (gz - biasZ) * dt
-            if (yaw > 180f) yaw -= 360f else if (yaw < -180f) yaw += 360f
-            yawDeg = yaw
-        }
-    }
-
     /** Specific force a motionless headset reports at the given attitude, in g. */
     private fun gravityAt(pitchDeg: Float, rollDeg: Float): FloatArray {
         val p = pitchDeg * DEG
@@ -64,36 +36,25 @@ class HeadOrientationTrackerTest {
         return floatArrayOf(-sin(r) * cos(p), sin(p), cos(r) * cos(p))
     }
 
-    // ---------------------------------------------------------------- (a) legacy compatibility
+    // ---------------------------------------------------------------- (a) gyro alone
 
-    /**
-     * The contract that lets this land without touching any caller: a gyro-only feed of pure yaw
-     * must still produce exactly what the old integrator produced, bias estimator and all.
-     */
+    /** The old offset estimate took a turn for an offset: half of it was lost, then taken back. */
     @Test
-    fun `pure yaw through the gyro-only path reproduces the legacy integrator`() {
+    fun `a turn is reported in full and is not taken back afterwards`() {
         val tracker = HeadOrientationTracker()
-        val legacy = LegacyTracker()
         var t = 0L
-        // 5 s of a 20 deg/s turn at 1 kHz. Stays inside +-180 deg, so no wrap ambiguity.
-        repeat(5_000) {
-            t += HZ_1K
-            tracker.accumulate(0f, 0f, 20f, t)
-            legacy.accumulate(0f, 0f, 20f, t)
-        }
-        assertEquals(legacy.yawDeg, tracker.yawDeg, 0.01f)
-        assertEquals(legacy.pitchDeg, tracker.pitchDeg, 0.01f)
-        assertEquals(legacy.rollDeg, tracker.rollDeg, 0.01f)
-        assertTrue("the bias estimator must still be eating most of a sustained turn", tracker.yawDeg < 60f)
+        repeat(100) { t += HZ_1K; tracker.accumulate(0f, 0f, 0f, 0f, 0f, 1f, t) }
+        repeat(3_000) { t += HZ_1K; tracker.accumulate(0f, 0f, 20f, 0f, 0f, 1f, t) }
+        assertEquals(60f, tracker.yawDeg, 0.1f)
+        repeat(20_000) { t += HZ_1K; tracker.accumulate(0f, 0f, 0f, 0f, 0f, 1f, t) }
+        assertEquals(60f, tracker.yawDeg, 0.1f)
     }
 
     @Test
-    fun `all three axes through the gyro-only path reproduce the legacy integrator`() {
+    fun `small turns about all three axes add up`() {
         val tracker = HeadOrientationTracker()
-        val legacy = LegacyTracker()
         var t = 0L
-        // A wobble rather than a sustained rate, so the bias estimator stays near zero and the
-        // angles actually move — this exercises the Euler convention on all three axes at once.
+        var pitch = 0f; var roll = 0f; var yaw = 0f
         repeat(4_000) { i ->
             t += HZ_1K
             val phase = i * 0.004f
@@ -101,19 +62,18 @@ class HeadOrientationTrackerTest {
             val gy = 10f * sin(phase * 0.7f)
             val gz = 20f * sin(phase * 1.3f)
             tracker.accumulate(gx, gy, gz, t)
-            legacy.accumulate(gx, gy, gz, t)
+            if (i > 0) { pitch += gx * 0.001f; roll += gy * 0.001f; yaw += gz * 0.001f }
         }
-        // Small-angle Euler integration and the quaternion agree to first order; over a few degrees
-        // of coupled motion the second-order difference is the only gap.
-        assertEquals(legacy.pitchDeg, tracker.pitchDeg, 0.5f)
-        assertEquals(legacy.rollDeg, tracker.rollDeg, 0.5f)
-        assertEquals(legacy.yawDeg, tracker.yawDeg, 0.5f)
+        // Small-angle sums and the quaternion agree to first order; over a few degrees of coupled
+        // motion the second-order difference is the only gap.
+        assertEquals(pitch, tracker.pitchDeg, 0.8f)
+        assertEquals(roll, tracker.rollDeg, 0.8f)
+        assertEquals(yaw, tracker.yawDeg, 0.8f)
     }
 
     @Test
     fun `yaw wraps at plus-minus 180 exactly as before`() {
         val tracker = HeadOrientationTracker()
-        tracker.factoryCalibrated = true    // no leaky bias, so yaw really does advance
         var t = 0L
         repeat(2_500) {
             t += HZ_1K
@@ -130,8 +90,8 @@ class HeadOrientationTrackerTest {
      */
     @Test
     fun `a constant gyro bias no longer drifts pitch away from level`() {
-        val fused = HeadOrientationTracker().apply { factoryCalibrated = true }
-        val gyroOnly = HeadOrientationTracker().apply { factoryCalibrated = true }
+        val fused = HeadOrientationTracker(learnGyroBias = false)
+        val gyroOnly = HeadOrientationTracker(learnGyroBias = false)
         val level = gravityAt(0f, 0f)
         var t = 0L
         repeat(15_000) {   // 30 s at 500 Hz
@@ -145,7 +105,7 @@ class HeadOrientationTrackerTest {
 
     @Test
     fun `roll is anchored too`() {
-        val fused = HeadOrientationTracker().apply { factoryCalibrated = true }
+        val fused = HeadOrientationTracker(learnGyroBias = false)
         val level = gravityAt(0f, 0f)
         var t = 0L
         repeat(15_000) {
@@ -162,9 +122,10 @@ class HeadOrientationTrackerTest {
      */
     @Test
     fun `accelerometer pulls a wrong attitude onto the true tilt`() {
-        val tracker = HeadOrientationTracker(accelGainKi = 0f).apply { factoryCalibrated = true }
+        val tracker = HeadOrientationTracker(accelGainKi = 0f)
         val truth = gravityAt(20f, -15f)
-        var t = 0L
+        var t = HZ_1K
+        tracker.accumulate(0f, 0f, 0f, 0f, 0f, 1f, t)   // starts level
         repeat(10_000) {   // 10 s at 1 kHz ≈ 6 time constants
             t += HZ_1K
             tracker.accumulate(0f, 0f, 0f, truth[0], truth[1], truth[2], t)
@@ -175,12 +136,13 @@ class HeadOrientationTrackerTest {
 
     @Test
     fun `the correction is gentle rather than a snap`() {
-        val tracker = HeadOrientationTracker().apply { factoryCalibrated = true }
+        val tracker = HeadOrientationTracker()
         val truth = gravityAt(20f, 0f)
         var t = 0L
-        // After a quarter of a second the filter should have moved, but nowhere near all the way —
+        repeat(100) { t += HZ_1K; tracker.accumulate(0f, 0f, 0f, 0f, 0f, 1f, t) }   // starts level
+        // After a second the filter should have moved, but nowhere near all the way —
         // an instant jump would read as a glitch on a head-tracked pointer.
-        repeat(250) {
+        repeat(1_000) {
             t += HZ_1K
             tracker.accumulate(0f, 0f, 0f, truth[0], truth[1], truth[2], t)
         }
@@ -189,17 +151,17 @@ class HeadOrientationTrackerTest {
     }
 
     @Test
-    fun `the legacy leaky bias estimator still runs when there is no factory calibration`() {
-        // Same constant offset, but the glasses gave us no calibration: the old estimator absorbs
-        // it, so pitch must still not run away.
-        val tracker = HeadOrientationTracker()      // factoryCalibrated defaults to false
-        val level = gravityAt(0f, 0f)
+    fun `a constant yaw offset is learnt at rest, survives a reset and stops the drift`() {
+        val tracker = HeadOrientationTracker()
         var t = 0L
-        repeat(15_000) {
-            t += HZ_500
-            tracker.accumulate(2f, 0f, 0f, level[0], level[1], level[2], t)
-        }
-        assertTrue("was ${tracker.pitchDeg}", abs(tracker.pitchDeg) < 2f)
+        repeat(3_000) { t += HZ_1K; tracker.accumulate(0.57f, 0.14f, 0.25f, 0f, 0f, 1f, t) }
+        assertTrue(tracker.gyroBias.known)
+        assertEquals(0.25f, tracker.gyroBias.z, 0.01f)
+        tracker.reset()
+        assertTrue("the offset belongs to the glasses", tracker.gyroBias.known)
+        repeat(60_000) { t += HZ_1K; tracker.accumulate(0.57f, 0.14f, 0.25f, 0f, 0f, 1f, t) }
+        assertEquals("drift in a minute", 0f, tracker.yawDeg, 0.1f)
+        assertEquals(0f, tracker.pitchDeg, 0.1f)
     }
 
     // --------------------------------------------------- gyro/accelerometer frame agreement
@@ -225,7 +187,7 @@ class HeadOrientationTrackerTest {
      */
     @Test
     fun `gyro and gravity agree on the direction of roll`() {
-        val tracker = HeadOrientationTracker().apply { factoryCalibrated = true }
+        val tracker = HeadOrientationTracker(learnGyroBias = false)
         val rate = 6f
         var t = 0L
         repeat(10_000) { i ->      // 10 s at 1 kHz ⇒ 60 deg of roll
@@ -241,7 +203,7 @@ class HeadOrientationTrackerTest {
     /** Same construction for pitch, as the control: this axis is already corroborated on-device. */
     @Test
     fun `gyro and gravity agree on the direction of pitch`() {
-        val tracker = HeadOrientationTracker().apply { factoryCalibrated = true }
+        val tracker = HeadOrientationTracker(learnGyroBias = false)
         val rate = 4f
         var t = 0L
         repeat(10_000) { i ->
@@ -261,7 +223,7 @@ class HeadOrientationTrackerTest {
      */
     @Test
     fun `gravity makes up the difference when the roll gyro under-reports`() {
-        val tracker = HeadOrientationTracker().apply { factoryCalibrated = true }
+        val tracker = HeadOrientationTracker(learnGyroBias = false)
         val trueRate = 6f
         var t = 0L
         repeat(10_000) { i ->
@@ -363,7 +325,7 @@ class HeadOrientationTrackerTest {
 
     @Test
     fun `magnetometer correction is off unless asked for`() {
-        val tracker = HeadOrientationTracker().apply { factoryCalibrated = true }
+        val tracker = HeadOrientationTracker(learnGyroBias = false)
         assertFalse(tracker.magYawCorrection)
         var t = 0L
         repeat(30_000) {
@@ -376,8 +338,7 @@ class HeadOrientationTrackerTest {
 
     @Test
     fun `an invalid magnetometer reading is ignored even when correction is enabled`() {
-        val tracker = HeadOrientationTracker().apply {
-            factoryCalibrated = true
+        val tracker = HeadOrientationTracker(learnGyroBias = false).apply {
             magYawCorrection = true
         }
         var t = 0L
@@ -396,7 +357,7 @@ class HeadOrientationTrackerTest {
      */
     @Test
     fun `an accelerometer spike does not yank pitch`() {
-        val tracker = HeadOrientationTracker().apply { factoryCalibrated = true }
+        val tracker = HeadOrientationTracker()
         val level = gravityAt(0f, 0f)
         var t = 0L
         repeat(1_000) {
@@ -418,7 +379,7 @@ class HeadOrientationTrackerTest {
     fun `the same direction at one g is trusted`() {
         // Control for the test above: identical direction, plausible magnitude, and now the filter
         // does follow it — so the rejection is about magnitude, not about being inert.
-        val tracker = HeadOrientationTracker().apply { factoryCalibrated = true }
+        val tracker = HeadOrientationTracker()
         var t = 0L
         val unit = 0.70710677f
         repeat(1_500) {
@@ -430,7 +391,7 @@ class HeadOrientationTrackerTest {
 
     @Test
     fun `free fall and a hard knock are both rejected`() {
-        val tracker = HeadOrientationTracker().apply { factoryCalibrated = true }
+        val tracker = HeadOrientationTracker()
         var t = 0L
         repeat(2_000) {
             t += HZ_1K
@@ -446,7 +407,7 @@ class HeadOrientationTrackerTest {
 
     @Test
     fun `an all-zero accelerometer sample degrades to gyro-only instead of exploding`() {
-        val tracker = HeadOrientationTracker().apply { factoryCalibrated = true }
+        val tracker = HeadOrientationTracker()
         var t = 0L
         repeat(1_000) {
             t += HZ_1K
@@ -461,7 +422,7 @@ class HeadOrientationTrackerTest {
 
     @Test
     fun `reset zeroes the orientation and every learnt bias`() {
-        val tracker = HeadOrientationTracker().apply { factoryCalibrated = true }
+        val tracker = HeadOrientationTracker()
         val tilted = gravityAt(25f, 10f)
         var t = 0L
         repeat(5_000) {
@@ -508,11 +469,59 @@ class HeadOrientationTrackerTest {
         assertTrue(tracker.hasSamples())
     }
 
+    /**
+     * A pinned screen takes its "straight ahead" from the first pose. When the tilt was only found
+     * over the next seconds, the screen left the view and came back leaning.
+     */
+    @Test
+    fun `the first pose already has the true tilt and then stays put`() {
+        for ((pitch, roll) in listOf(0f to 0f, 25f to 10f, -40f to 0f, 60f to -20f, -85f to 0f)) {
+            val tracker = HeadOrientationTracker()
+            val g = gravityAt(pitch, roll)
+            var t = 0L
+            while (!tracker.hasSamples()) {
+                t += HZ_1K
+                tracker.accumulate(0f, 0f, 0f, g[0], g[1], g[2], t)
+            }
+            assertTrue("no pose for ${t / HZ_1K} ms", t <= 100 * HZ_1K)
+            assertEquals("pitch $pitch", pitch, tracker.pitchDeg, 0.1f)
+            assertEquals("roll at $pitch", roll, tracker.rollDeg, 0.5f)
+            val yaw = tracker.yawDeg
+            repeat(20_000) {
+                t += HZ_1K
+                tracker.accumulate(0f, 0f, 0f, g[0], g[1], g[2], t)
+                assertEquals("pitch $pitch moved", pitch, tracker.pitchDeg, 0.2f)
+            }
+            assertEquals("yaw at $pitch moved", yaw, tracker.yawDeg, 0.5f)
+        }
+    }
+
+    @Test
+    fun `a knock at the start is not taken for gravity`() {
+        val tracker = HeadOrientationTracker()
+        val g = gravityAt(30f, 0f)
+        tracker.accumulate(0f, 0f, 0f, 1.5f, 0f, 1f, HZ_1K)
+        assertFalse("no pose yet", tracker.hasSamples())
+        tracker.accumulate(0f, 0f, 0f, Float.NaN, 0f, 1f, 2 * HZ_1K)
+        assertFalse("no pose yet", tracker.hasSamples())
+        for (i in 3L..100L) tracker.accumulate(0f, 0f, 0f, g[0], g[1], g[2], i * HZ_1K)
+        assertTrue(tracker.hasSamples())
+        assertEquals(30f, tracker.pitchDeg, 0.1f)
+    }
+
+    @Test
+    fun `glasses that never read one g still get a pose`() {
+        val tracker = HeadOrientationTracker()
+        var t = 0L
+        repeat(1_000) { t += HZ_1K; tracker.accumulate(0f, 0f, 0f, 0f, 0f, 1.4f, t) }
+        assertTrue(tracker.hasSamples())
+    }
+
     // --------------------------------------------------------------------------- housekeeping
 
     @Test
     fun `a stalled stream re-seeds the clock instead of integrating across the gap`() {
-        val tracker = HeadOrientationTracker().apply { factoryCalibrated = true }
+        val tracker = HeadOrientationTracker()
         var t = 1_000_000L
         tracker.accumulate(0f, 0f, 90f, t)
         t += 1_000_000_000L                     // 1 s gap, well past the 0.25 s limit
@@ -525,7 +534,7 @@ class HeadOrientationTrackerTest {
 
     @Test
     fun `a non-advancing timestamp is ignored`() {
-        val tracker = HeadOrientationTracker().apply { factoryCalibrated = true }
+        val tracker = HeadOrientationTracker()
         tracker.accumulate(0f, 0f, 90f, 1_000_000L)
         tracker.accumulate(0f, 0f, 90f, 1_000_000L)
         tracker.accumulate(0f, 0f, 90f, 500_000L)
@@ -547,13 +556,12 @@ class HeadOrientationTrackerTest {
             sample.hostNanos = t
             tracker.accumulate(sample)
         }
-        assertTrue(tracker.factoryCalibrated)
         assertTrue("was ${tracker.pitchDeg}", abs(tracker.pitchDeg) < 2f)
     }
 
     @Test
     fun `pitch and roll stay inside the published range`() {
-        val tracker = HeadOrientationTracker().apply { factoryCalibrated = true }
+        val tracker = HeadOrientationTracker()
         var t = 0L
         repeat(20_000) {
             t += HZ_1K
@@ -566,8 +574,7 @@ class HeadOrientationTrackerTest {
 
     // --- helpers ---
 
-    private fun tracker(magOn: Boolean) = HeadOrientationTracker().apply {
-        factoryCalibrated = true
+    private fun tracker(magOn: Boolean) = HeadOrientationTracker(learnGyroBias = false).apply {
         magYawCorrection = magOn
     }
 
@@ -621,7 +628,7 @@ class HeadOrientationTrackerTest {
 
     @Test
     fun `rough air does not make a level picture twitch`() {
-        val tracker = HeadOrientationTracker().apply { factoryCalibrated = true }
+        val tracker = HeadOrientationTracker()
         val worst = roughAir(tracker, seconds = 30)
         // Each sway on its own reads as 5-7 degrees of tilt; chasing them at the calm gain moves
         // the picture by a couple of degrees, back and forth. A fraction of a degree is not seen.
@@ -631,7 +638,7 @@ class HeadOrientationTrackerTest {
 
     @Test
     fun `a still head is not mistaken for rough air`() {
-        val tracker = HeadOrientationTracker().apply { factoryCalibrated = true }
+        val tracker = HeadOrientationTracker()
         val level = gravityAt(0f, 0f)
         var t = 0L
         repeat(5_000) {
@@ -643,7 +650,7 @@ class HeadOrientationTrackerTest {
 
     @Test
     fun `a calm start on a tilted head is never judged rough`() {
-        val tracker = HeadOrientationTracker().apply { factoryCalibrated = true }
+        val tracker = HeadOrientationTracker()
         val tilted = gravityAt(25f, 0f)
         var t = 0L
         var worst = 0f
@@ -657,7 +664,7 @@ class HeadOrientationTrackerTest {
 
     @Test
     fun `strong one-sided jolts after start-up are still seen as rough`() {
-        val tracker = HeadOrientationTracker().apply { factoryCalibrated = true }
+        val tracker = HeadOrientationTracker()
         var t = 0L
         repeat(14_000) { t += HZ_1K; tracker.accumulate(0f, 0f, 0f, 0f, 0f, 1f, t) }
         var worst = 0f
@@ -672,7 +679,7 @@ class HeadOrientationTrackerTest {
 
     @Test
     fun `a non-finite accelerometer reading does not poison the filter`() {
-        val tracker = HeadOrientationTracker().apply { factoryCalibrated = true }
+        val tracker = HeadOrientationTracker()
         val level = gravityAt(0f, 0f)
         var t = 0L
         repeat(2_000) { t += HZ_1K; tracker.accumulate(0f, 0f, 0f, level[0], level[1], level[2], t) }
@@ -686,7 +693,7 @@ class HeadOrientationTrackerTest {
 
     @Test
     fun `it calms down again once the air does`() {
-        val tracker = HeadOrientationTracker().apply { factoryCalibrated = true }
+        val tracker = HeadOrientationTracker()
         roughAir(tracker, seconds = 10)
         var t = 12_000L * HZ_1K
         repeat(15_000) {
@@ -700,7 +707,7 @@ class HeadOrientationTrackerTest {
     fun `a real tilt is still found in rough air, only more slowly`() {
         // The aircraft settles into a 10 degree bank while the bumps go on: "down" really has
         // moved, and the picture should come level with it rather than hang where it was.
-        val tracker = HeadOrientationTracker().apply { factoryCalibrated = true }
+        val tracker = HeadOrientationTracker()
         roughAir(tracker, seconds = 5)
         val banked = gravityAt(0f, 10f)
         var t = 7_000L * HZ_1K

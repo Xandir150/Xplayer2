@@ -19,6 +19,7 @@
     <string name="quality">Kalite</string>
     <string name="subtitle_off">Kapalı</string>
     <string name="subtitle_none">Altyazı yok</string>
+    <string name="subtitle_forced">Zorunlu</string>
 
     <!-- Volume boost -->
     <string name="volume_boost_off">Ses yükseltme: kapalı</string>
@@ -295,7 +296,7 @@
     <string name="dlna_device_fallback">DLNA cihazı</string>
 
     <!-- Recent subtitle -->
-    <string name="recent_position_prefix">Konum: </string>
+    <string name="recent_position_prefix">"Konum: "</string>
 
     <!-- Hughey VK 3D-films shortcut (Network tab) -->
     <string name="network_hughey">Hughey</string>

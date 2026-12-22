@@ -20,6 +20,7 @@
     <string name="quality">Calidad</string>
     <string name="subtitle_off">Apagado</string>
     <string name="subtitle_none">No hay subtítulos disponibles</string>
+    <string name="subtitle_forced">Forzados</string>
 
     <!-- Volume boost -->
     <string name="volume_boost_off">Amplificación: apagada</string>
@@ -301,7 +302,7 @@
     <string name="dlna_device_fallback">Dispositivo DLNA</string>
 
     <!-- Recent subtitle -->
-    <string name="recent_position_prefix">Posición: </string>
+    <string name="recent_position_prefix">"Posición: "</string>
 
     <!-- Acceso directo al club de películas 3D de Hughey en VK (pestaña Red) -->
     <string name="network_hughey">Hughey</string>

@@ -13,11 +13,10 @@ import kotlin.math.sqrt
  * ## What changed, and why
  *
  * This used to integrate the gyro and nothing else. Gyro-only integration has no absolute
- * reference, so every axis walks away over time; a leaky zero-rate-bias estimate kept resting
- * drift small but also ate any genuinely slow head movement, and once the head had tilted there
- * was nothing to pull pitch and roll back to level. Now the gyro propagates a quaternion and the
- * accelerometer corrects it toward gravity, so pitch and roll are *absolute* and stop drifting
- * entirely; yaw remains the only unobserved axis.
+ * reference, so every axis walks away over time, and once the head had tilted there was nothing to
+ * pull pitch and roll back to level. Now the gyro propagates a quaternion and the accelerometer
+ * corrects it toward gravity, so pitch and roll are *absolute* and stop drifting entirely; yaw
+ * remains the only unobserved axis, and [GyroBias] keeps the gyro's own offset out of it.
  *
  * ## Filter choice: Mahony, explicit gains
  *
@@ -45,7 +44,7 @@ import kotlin.math.sqrt
  * `gx` = pitch rate, `gy` = roll rate, `gz` = yaw rate, forming a right-handed body frame whose
  * third axis is up. Accelerometer input is in g in the same frame, so level and motionless reads
  * `(0, 0, +1)`. Internally the state is a quaternion; the exposed Euler angles use the `Rz(yaw) ·
- * Rx(pitch) · Ry(roll)` decomposition, which for a pure yaw rotation reproduces the old
+ * Rx(pitch) · Ry(roll)` decomposition, which for a pure yaw rotation is
  * `yaw += gz·dt` exactly (asserted by [HeadOrientationTrackerTest]). Pitch and roll keep the old
  * ±90° clamps and yaw keeps the old ±180° wrap.
  *
@@ -55,12 +54,6 @@ import kotlin.math.sqrt
  * render thread. Volatile fields — a torn read at worst jitters one frame.
  */
 class HeadOrientationTracker(
-    /**
-     * Time constant (s) for the legacy zero-rate-bias estimate. Only used when the glasses gave us
-     * no factory calibration (see [factoryCalibrated]) — it is a leaky high-pass that also eats
-     * slow real rotation, which is exactly why factory bias is preferred when available.
-     */
-    private val biasTauSec: Float = 4.0f,
     /**
      * Proportional gain (1/s) on the gravity error. 0.6 ⇒ a tilt error decays with a ~1.7 s time
      * constant: fast enough that the horizon re-levels within a couple of seconds of the head
@@ -79,6 +72,8 @@ class HeadOrientationTracker(
      * [magYawCorrection] is on.
      */
     private val magGainKp: Float = 0.05f,
+    /** Off only in tests of the other corrections, which need an offset that stays. */
+    private val learnGyroBias: Boolean = true,
 ) {
     @Volatile var yawDeg: Float = 0f
         private set
@@ -87,12 +82,8 @@ class HeadOrientationTracker(
     @Volatile var rollDeg: Float = 0f
         private set
 
-    /**
-     * Set to true once the reader has applied the glasses' own factory gyro bias. That bias is a
-     * proper per-unit constant, so the legacy leaky estimator is switched off and slow real
-     * rotation is tracked honestly. Left false, the legacy estimator runs exactly as it always did.
-     */
-    @Volatile var factoryCalibrated: Boolean = false
+    /** What the gyro reads while nothing turns. Outlives [reset]: it belongs to the glasses. */
+    internal val gyroBias = GyroBias()
 
     /**
      * Enable magnetometer yaw correction. Default off — see the class doc. Turning this on only
@@ -106,12 +97,7 @@ class HeadOrientationTracker(
     private var qy = 0f
     private var qz = 0f
 
-    // Legacy leaky zero-rate estimate (fallback path, unchanged arithmetic).
-    private var biasX = 0f
-    private var biasY = 0f
-    private var biasZ = 0f
-
-    // Mahony integral term — the learnt gyro bias, rad/s, body axes.
+    // Mahony integral term — what [gyroBias] leaves of the offset, rad/s, body axes.
     private var integralX = 0f
     private var integralY = 0f
     private var integralZ = 0f
@@ -153,26 +139,32 @@ class HeadOrientationTracker(
         private set
 
     private var lastNanos = 0L
+    /** The starting tilt is known, see [levelFrom]; [startNanos] is when the wait for it began. */
+    private var levelled = false
+    private var startNanos = 0L
+    private var levelNanos = 0L
+    private var levelX = 0f
+    private var levelY = 0f
+    private var levelZ = 0f
     @Volatile private var samples = 0L
 
     /** True once at least one IMU sample has arrived — i.e. telemetry is actually flowing. */
     fun hasSamples(): Boolean = samples > 0L
 
-    /** Zero the orientation and forget every learnt bias. Also the re-centre operation. */
+    /** Zero the orientation and forget everything learnt but [gyroBias]. */
     fun reset() {
         yawDeg = 0f; pitchDeg = 0f; rollDeg = 0f
         qw = 1f; qx = 0f; qy = 0f; qz = 0f
-        biasX = 0f; biasY = 0f; biasZ = 0f
         integralX = 0f; integralY = 0f; integralZ = 0f
         magRefValid = false; magRefX = 0f; magRefY = 0f
         steadyValid = false; shakeEnvelope = 0f; acquireHoldSec = 0f; acquireWindowSec = ACQUIRE_WINDOW_SEC; shakeLevel = 0f
-        lastNanos = 0L; samples = 0L
+        lastNanos = 0L; samples = 0L; levelled = false; startNanos = 0L
+        levelNanos = 0L; levelX = 0f; levelY = 0f; levelZ = 0f
     }
 
     /**
-     * Gyro-only update — the original entry point, byte-for-byte the original behaviour. Kept
-     * working for callers that have no accelerometer to hand; prefer one of the richer overloads,
-     * which is the only way pitch and roll get an absolute reference.
+     * Gyro-only update, for callers that have no accelerometer to hand; prefer one of the richer
+     * overloads, which is the only way pitch and roll get an absolute reference.
      */
     fun accumulate(gxDegSec: Float, gyDegSec: Float, gzDegSec: Float, tNanos: Long) {
         update(gxDegSec, gyDegSec, gzDegSec, 0f, 0f, 0f, false, 0f, 0f, 0f, false, tNanos)
@@ -193,7 +185,6 @@ class HeadOrientationTracker(
 
     /** Full update from a decoded report — gyro, accelerometer and (if enabled) magnetometer. */
     fun accumulate(sample: XrealImuSample) {
-        factoryCalibrated = sample.calibrated
         update(
             sample.gxDegSec, sample.gyDegSec, sample.gzDegSec,
             sample.axG, sample.ayG, sample.azG, true,
@@ -208,6 +199,11 @@ class HeadOrientationTracker(
         mx: Float, my: Float, mz: Float, haveMag: Boolean,
         tNanos: Long,
     ) {
+        if (haveAccel && !levelled) {
+            // No pose until there is a true one: whoever reads the first takes it as straight ahead.
+            if (!level(gxIn, gyIn, gzIn, axG, ayG, azG, tNanos)) return
+            levelled = true
+        }
         samples++
         val prev = lastNanos
         lastNanos = tNanos
@@ -217,19 +213,10 @@ class HeadOrientationTracker(
         // across it would fling the orientation, so the sample only re-seeds the clock.
         if (dt <= 0f || dt > 0.25f) return
 
-        var gx = gxIn
-        var gy = gyIn
-        var gz = gzIn
-
-        if (!factoryCalibrated) {
-            // Legacy fallback: track and subtract a leaky zero-rate bias so a still head doesn't
-            // run away. Identical arithmetic to the pre-fusion tracker.
-            val step = (dt / biasTauSec).coerceIn(0f, 1f)
-            biasX += (gx - biasX) * step
-            biasY += (gy - biasY) * step
-            biasZ += (gz - biasZ) * step
-            gx -= biasX; gy -= biasY; gz -= biasZ
-        }
+        if (learnGyroBias) gyroBias.add(gxIn, gyIn, gzIn, axG, ayG, azG, dt)
+        var gx = gxIn - gyroBias.x
+        var gy = gyIn - gyroBias.y
+        var gz = gzIn - gyroBias.z
 
         var kp = accelGainKp
         // A non-finite reading (a garbled report) would poison the attitude for good: skip it.
@@ -259,6 +246,49 @@ class HeadOrientationTracker(
         }
 
         integrate(gx, gy, gz, dt)
+        publishEuler()
+    }
+
+    /**
+     * Collects the readings the starting tilt is taken from: [LEVEL_NS] of them without a knock or
+     * a turn, or, when the head does not keep still, whatever there is after [LEVEL_WAIT_NS]. One
+     * reading alone is off by two degrees from the glasses' own speakers and by far more from a push.
+     *
+     * @return true when there is a pose to go on with.
+     */
+    private fun level(gx: Float, gy: Float, gz: Float, ax: Float, ay: Float, az: Float, tNanos: Long): Boolean {
+        if (startNanos == 0L) { startNanos = tNanos; levelNanos = tNanos }
+        if (ax == 0f && ay == 0f && az == 0f) return true // no accelerometer: nothing to wait for
+        val late = tNanos - startNanos >= LEVEL_WAIT_NS
+        val norm = sqrt(ax * ax + ay * ay + az * az)
+        val calm = norm.isFinite() && abs(norm - 1f) < ACCEL_REJECT_G &&
+            abs(gx) + abs(gy) + abs(gz) < LEVEL_TURN_DEG_SEC
+        if (!calm) {
+            if (!late) { levelNanos = tNanos; levelX = 0f; levelY = 0f; levelZ = 0f; return false }
+            // Turning is no obstacle to seeing gravity, a knock is.
+            if (abs(norm - 1f) < ACCEL_REJECT_G) levelFrom(ax, ay, az)
+            return true
+        }
+        levelX += ax; levelY += ay; levelZ += az
+        if (tNanos - levelNanos < LEVEL_NS && !late) return false
+        levelFrom(levelX, levelY, levelZ)
+        return true
+    }
+
+    /**
+     * Takes the starting tilt from the direction of gravity. Starting from level instead and
+     * leaving the rest to the gentle correction took about ten seconds, in which a pinned screen
+     * left the view, and the correction learnt a gyro bias that was not there.
+     */
+    private fun levelFrom(ax: Float, ay: Float, az: Float) {
+        val norm = sqrt(ax * ax + ay * ay + az * az)
+        if (!norm.isFinite() || norm < 1e-4f) return
+        // Pitch and roll as [publishEuler] defines them, with no yaw: q = Rx(pitch) * Ry(roll).
+        val pitch = asin((ay / norm).coerceIn(-1f, 1f))
+        val roll = atan2(-ax, az)
+        val cp = cos(pitch / 2); val sp = sin(pitch / 2)
+        val cr = cos(roll / 2); val sr = sin(roll / 2)
+        qw = cp * cr; qx = sp * cr; qy = cp * sr; qz = sp * sr
         publishEuler()
     }
 
@@ -527,6 +557,11 @@ class HeadOrientationTracker(
          * instead of an angle; ordinary head movement stays well inside it, a knock does not.
          */
         const val ACCEL_REJECT_G = 0.15f
+
+        /** How long a start waits for a reading of gravity alone before it goes on from level. */
+        const val LEVEL_WAIT_NS = 500_000_000L
+        const val LEVEL_NS = 60_000_000L
+        private const val LEVEL_TURN_DEG_SEC = 30f
 
         /** Averaging of the accelerometer when the ride is calm: short enough to change nothing. */
         const val CALM_TAU_SEC = 0.03f

@@ -16,6 +16,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -792,10 +793,18 @@ class GlassesController(private val appContext: Context) {
         imuHasSample = false
         val reader = XrealImuReader(dev, conn)
         imuReader = reader
+        val offsetId = "$KEY_GYRO_OFFSET${dev.productId}_${runCatching { dev.serialNumber }.getOrNull().hashCode()}"
         worker.execute {
+            var first = true
             val ok = reader.start { gx, gy, gz, ax, ay, az, temp, t ->
                 // A last report from a reader being stopped must not leak into the next session.
                 if (imuReader !== reader) return@start
+                if (first) {
+                    first = false
+                    // The factory calibration is in the readings already, so what is left of the
+                    // offset is another number with it than without it.
+                    startGyroOffset(offsetId, reader.calibration.isFactory)
+                }
                 // Gyro *and* accelerometer: the tracker fuses them so pitch/roll stay anchored to
                 // gravity instead of drifting off with the gyro.
                 headOrientation.accumulate(gx, gy, gz, ax, ay, az, t)
@@ -805,9 +814,6 @@ class GlassesController(private val appContext: Context) {
                 imuHasSample = true
             }
             if (ok) {
-                // With the glasses' own zero-rate offset applied, the tracker drops its leaky
-                // fallback bias estimate (which also ate slow, genuine head rotation).
-                headOrientation.factoryCalibrated = reader.calibration.isFactory
                 Log.i(TAG, "IMU telemetry streaming")
             } else {
                 Log.w(TAG, "IMU telemetry failed to start")
@@ -816,9 +822,32 @@ class GlassesController(private val appContext: Context) {
         }
     }
 
+    /** Which glasses the offset in [headOrientation] was measured on. Reader thread, then main. */
+    @Volatile private var gyroOffsetKey: String? = null
+
+    /** The offset hardly changes between two films, so the last one is a far better start than none. */
+    private fun startGyroOffset(id: String, factory: Boolean) {
+        val key = id + if (factory) "_factory" else "_raw"
+        if (gyroOffsetKey == key && headOrientation.gyroBias.known) return
+        gyroOffsetKey = null // nothing to save until the offset below is in
+        val saved = prefs.getString(key, null)?.split(',')?.mapNotNull { it.toFloatOrNull() }
+        if (saved?.size == 3) headOrientation.gyroBias.start(saved[0], saved[1], saved[2])
+        // The factory calibration leaves a few hundredths of a degree a second.
+        else if (factory) headOrientation.gyroBias.start(0f, 0f, 0f)
+        else headOrientation.gyroBias.reset()
+        gyroOffsetKey = key
+    }
+
+    private fun saveGyroOffset() {
+        val key = gyroOffsetKey ?: return
+        val bias = headOrientation.gyroBias
+        if (bias.known) prefs.edit { putString(key, "${bias.x},${bias.y},${bias.z}") }
+    }
+
     private fun stopImuTelemetry() {
         val r = imuReader ?: return
         imuReader = null
+        saveGyroOffset()
         // Right away, so a start still queued or calibrating gives up instead of holding the worker.
         r.requestStop()
         usbWorker?.execute { try { r.stop() } catch (_: Throwable) {} }
@@ -1064,6 +1093,7 @@ class GlassesController(private val appContext: Context) {
         private const val PREFS = "glasses_prefs"
         private const val IMU_STALE_NS = 500_000_000L
         private const val KEY_DISPLAY_MODE = "display_mode"
+        private const val KEY_GYRO_OFFSET = "gyro_offset_"
         // Small delay after enumeration before pushing the saved mode — gives the MCU time to
         // come up so the command isn't dropped on the floor right after attach.
         private const val MODE_PUSH_DELAY_MS = 700L

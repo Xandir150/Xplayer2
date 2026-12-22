@@ -386,8 +386,8 @@ class VirtualDesktopGlView @JvmOverloads constructor(
                 for (eye in 0..1) {
                     GLES20.glViewport(eye * eyeW, 0, eyeW, surfaceHeight)
                     val crop = VirtualDesktopMath.eyeTexTransform(sbs, rightEye = eye == 1)
-                    GLES20.glUniform2f(uScaleLoc, crop[0], 1f)
-                    GLES20.glUniform2f(uOffsetLoc, crop[1], 0f)
+                    GLES20.glUniform2f(uScaleLoc, FrameSplit.scale(texMatrix, 0, videoWidth, crop[0]), 1f)
+                    GLES20.glUniform2f(uOffsetLoc, FrameSplit.offset(texMatrix, 0, videoWidth, crop[0], crop[1]), 0f)
                     GLES20.glDrawElements(GLES20.GL_TRIANGLES, indexCount, GLES20.GL_UNSIGNED_SHORT, indexBuffer)
                 }
                 GLES20.glViewport(0, 0, surfaceWidth, surfaceHeight)
@@ -396,8 +396,8 @@ class VirtualDesktopGlView @JvmOverloads constructor(
                 // arrives here — the server should have sent mono once it was told the glasses
                 // are in 2D — the left eye is shown rather than both halves squeezed side by side.
                 val crop = VirtualDesktopMath.eyeTexTransform(sbs, rightEye = false)
-                GLES20.glUniform2f(uScaleLoc, crop[0], 1f)
-                GLES20.glUniform2f(uOffsetLoc, crop[1], 0f)
+                GLES20.glUniform2f(uScaleLoc, FrameSplit.scale(texMatrix, 0, videoWidth, crop[0]), 1f)
+                GLES20.glUniform2f(uOffsetLoc, FrameSplit.offset(texMatrix, 0, videoWidth, crop[0], crop[1]), 0f)
                 GLES20.glDrawElements(GLES20.GL_TRIANGLES, indexCount, GLES20.GL_UNSIGNED_SHORT, indexBuffer)
             }
 

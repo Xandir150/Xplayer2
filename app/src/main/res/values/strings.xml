@@ -21,6 +21,7 @@
     <string name="quality">Quality</string>
     <string name="subtitle_off">Off</string>
     <string name="subtitle_none">No subtitles available</string>
+    <string name="subtitle_forced">Forced</string>
 
     <!-- Volume boost -->
     <string name="volume_boost_off">Boost volume: off</string>
@@ -342,7 +343,7 @@
     <string name="dlna_device_fallback">DLNA Device</string>
 
     <!-- Recent subtitle -->
-    <string name="recent_position_prefix">Position: </string>
+    <string name="recent_position_prefix">"Position: "</string>
 
     <!-- Hughey VK 3D-films shortcut (Network tab) -->
     <string name="network_hughey">Hughey</string>

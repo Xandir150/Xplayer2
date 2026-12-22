@@ -135,6 +135,31 @@ class XrealImuCalibration private constructor(
             return if (result.isPlausible()) result else null
         }
 
+        private val SENSOR_KEY = Regex("\"IMU\"\\s*:\\s*\\{")
+
+        /**
+         * The `IMU` object of a blob that is still being read, as a document [parse] takes, or null
+         * while it is not complete.
+         */
+        fun sensorSection(blob: CharSequence): String? {
+            val start = SENSOR_KEY.find(blob)?.range?.last ?: return null
+            var depth = 0
+            var inString = false
+            var i = start
+            while (i < blob.length) {
+                val c = blob[i]
+                when {
+                    inString && c == '\\' -> i++
+                    c == '"' -> inString = !inString
+                    inString -> Unit
+                    c == '{' -> depth++
+                    c == '}' -> if (--depth == 0) return "{\"IMU\":${blob.substring(start, i + 1)}}"
+                }
+                i++
+            }
+            return null
+        }
+
         /**
          * Sanity gate. A real zero-rate offset is a fraction of a deg/s and a real accel offset a
          * few hundredths of a g; anything far outside that means we decoded the wrong bytes, and

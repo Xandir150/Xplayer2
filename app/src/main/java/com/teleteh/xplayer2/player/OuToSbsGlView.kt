@@ -1172,8 +1172,18 @@ class OuToSbsGlView @JvmOverloads constructor(
 
         private fun drawTexture(scaleX: Float, scaleY: Float, offsetX: Float, offsetY: Float) {
             GLES20.glUniformMatrix4fv(uTexMatrixLoc, 1, false, texMatrix, 0)
-            GLES20.glUniform2f(uScaleLoc, scaleX, scaleY)
-            GLES20.glUniform2f(uOffsetLoc, offsetX, offsetY)
+            val w = videoWidth
+            val h = videoHeight
+            GLES20.glUniform2f(
+                uScaleLoc,
+                FrameSplit.scale(texMatrix, 0, w, scaleX),
+                FrameSplit.scale(texMatrix, 1, h, scaleY)
+            )
+            GLES20.glUniform2f(
+                uOffsetLoc,
+                FrameSplit.offset(texMatrix, 0, w, scaleX, offsetX),
+                FrameSplit.offset(texMatrix, 1, h, scaleY, offsetY)
+            )
             meshData.position(0)
             GLES20.glEnableVertexAttribArray(aPosLoc)
             GLES20.glVertexAttribPointer(aPosLoc, 2, GLES20.GL_FLOAT, false, 16, meshData)
@@ -1355,7 +1365,8 @@ vec3 ditherTPDF(vec2 fc) {
 }
 void main() {
   // Apply SurfaceTexture transform first to account for decoder orientation,
-  // then crop to top/bottom half in the transformed texture space
+  // then crop to top/bottom half in the transformed texture space. uOffset counts from the
+  // picture's own edge inside the decoder's buffer (FrameSplit).
   vec2 tc = (uTexMatrix * vec4(vTexCoord, 0.0, 1.0)).xy;
   vec2 finalTc = tc * uScale + uOffset;
   vec3 col = texture2D(uTexture, finalTc).rgb;
