@@ -570,6 +570,13 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (intent?.action == PlaybackService.ACTION_REOPEN) {
+            // The film can be in the task of another app that opened it, where the notification does
+            // not reach it. Opening the library instead would end it.
+            currentInstance?.takeIf { it.holdsPanel }?.let {
+                it.showRemoteControlFront()
+                finish()
+                return
+            }
             // A notification left after process death has no media source to restore.
             startActivity(Intent(this, MainActivity::class.java))
             finish()
@@ -2318,7 +2325,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     private fun tryShowExternalPresentation() {
         // Find external display for Presentation
         val ext = DisplayUtils.findUltraWideExternalDisplay(this) ?: run {
-            dismissPresentation()
+            // The glasses are off: the reconcile ends the film. Dropping the presentation here would
+            // hide from it that there was one, and the film would go on on the phone.
+            if (presentation != null) scheduleExternalReconcile()
             return
         }
         // The desktop is shown as it arrives, filling the panel — the same thing iOS does — and

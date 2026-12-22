@@ -31,7 +31,8 @@ class GlassesStageTest {
     /** A `PlayerActivity` stripped to what the stage can see, self-unregistering like the real one. */
     private class FakeOccupant(
         private var use: Use,
-        private val selfUnregisters: Boolean = true
+        private val selfUnregisters: Boolean = true,
+        override val holdsPanel: Boolean = false
     ) : GlassesStage.Occupant {
         var releases = 0
             private set
@@ -46,6 +47,19 @@ class GlassesStageTest {
     }
 
     private fun register(vararg occupants: FakeOccupant) = occupants.onEach { GlassesStage.register(it) }
+
+    @Test
+    fun `the library ends a film on the glasses, but no desktop and no film elsewhere`() {
+        val film = FakeOccupant(Use.LOCAL_VIDEO, holdsPanel = true)
+        val older = FakeOccupant(Use.LOCAL_VIDEO, holdsPanel = true)
+        val desktop = FakeOccupant(Use.PC_LINK, holdsPanel = true)
+        val onPhone = FakeOccupant(Use.LOCAL_VIDEO)
+        register(film, older, desktop, onPhone)
+
+        GlassesStage.endFilm()
+
+        assertEquals(listOf(1, 1, 0, 0), listOf(film, older, desktop, onPhone).map { it.releases })
+    }
 
     // --- the defect ---------------------------------------------------------------------------
 

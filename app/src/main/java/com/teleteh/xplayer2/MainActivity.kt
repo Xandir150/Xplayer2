@@ -182,14 +182,22 @@ class MainActivity : AppCompatActivity() {
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null && !isTaskRoot &&
+        // A film opened from another app is in that app's task, and then we are the root of our own.
+        val overPlayer = !isTaskRoot || (com.teleteh.xplayer2.player.PlayerActivity.currentInstance != null &&
+            (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0)
+        if (savedInstanceState == null && overPlayer &&
             intent?.action == android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED
         ) {
             // Plugging in the glasses starts a new instance on top of whatever the app is showing,
             // which stopped the film. The screen below hears about the glasses itself, except a
             // player opened from another app: nothing has made a controller for it yet.
             glasses
-            com.teleteh.xplayer2.player.PlayerActivity.currentInstance?.acquireGlasses()
+            val film = com.teleteh.xplayer2.player.PlayerActivity.currentInstance
+            film?.acquireGlasses()
+            // Its task was covered by ours, and the library in ours would end the film.
+            if (film != null && film.taskId != taskId && (film.holdsPanel ||
+                    film.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
+            ) moveTaskToBack(true)
             finish()
             return
         }
@@ -588,6 +596,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Whichever way the user got here, going to the library ends the film on the glasses.
+        GlassesStage.endFilm()
         // PlayerActivity might have come and gone in the background; re-evaluate enabled state.
         updateGlassesMenu()
         refreshGlassesMenu()
@@ -606,7 +616,7 @@ class MainActivity : AppCompatActivity() {
      */
     private fun reconcileGlassesMenu() {
         val ext = DisplayUtils.findUltraWideExternalDisplay(this)
-        // A film or a desktop goes on playing there while the user looks through the library.
+        // A film that is just ending or a desktop still has the panel; onPanelReleased follows.
         if (ext == null || GlassesStage.panelInUse) { dismissGlassesMenu(); return }
         // `isShowing`: the system cancels a presentation whose display went away or changed shape, and
         // the display can come back under the same id.
@@ -790,9 +800,7 @@ class MainActivity : AppCompatActivity() {
             override fun handleOnBackPressed() {
                 val now = android.os.SystemClock.elapsedRealtime()
                 if (now - lastBackAt in 1..2000) {
-                    // The player is below us while its film is on the glasses, and finishing would
-                    // only bring it and its remote back up. Leave with the film going on.
-                    if (GlassesStage.panelInUse) moveTaskToBack(true) else finish()
+                    finish()
                 } else {
                     lastBackAt = now
                     menuPresentation?.showGesture("↩×2 exit")

@@ -360,8 +360,7 @@ class RemoteControlActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this) {
             if (lockOverlay.isLocked) return@addCallback   // a back swipe in a pocket is not a wish
             val intent = Intent(this@RemoteControlActivity, MainActivity::class.java).apply {
-                // Not CLEAR_TOP: it cancels REORDER_TO_FRONT and finishes the player under us, and
-                // the film with it. The notification leads back to this remote.
+                // The library ends the film when it comes up, with the position saved.
                 addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             }
             DisplayUtils.startOnPrimaryDisplay(this@RemoteControlActivity, intent)

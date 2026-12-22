@@ -74,6 +74,16 @@ object GlassesStage {
     val current: List<Occupant> get() = occupants.toList()
 
     /**
+     * The library has come to the front: a film on the glasses ends, as with Stop. Not a desktop, whose
+     * own remote ends it when it is left.
+     */
+    fun endFilm() {
+        for (occupant in occupants.toList()) {
+            if (occupant.holdsPanel && occupant.glassesUse == Use.LOCAL_VIDEO) occupant.releaseGlasses()
+        }
+    }
+
+    /**
      * [claimant] is taking the glasses. Everything else showing anything comes off first.
      *
      * Any other occupant is evicted, not only one in a different mode: two films are as wrong as a
