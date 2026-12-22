@@ -155,12 +155,17 @@ the prebuilt `libffmpegJNI.so`.
 
 ## CI / release
 
-`.github/workflows/android-ci.yml` runs on pull requests and pushes to `main`: `testPlayDebugUnitTest`
-and `:app:assemblePlayDebug`, with no secrets.
-
-`.github/workflows/android-release.yml` triggers on `v*` tags (or by hand): downloads the VITURE SDK,
-runs `:app:testFullDebugUnitTest`, builds `:app:assembleFullRelease`, and attaches the APK to the
-GitHub Release (tags only). It does not touch the Play Store flavor/build — that's built and uploaded
+GitHub Actions builds only on a release tag (Actions time is limited). Do not add branch, pull
+request, schedule or manual triggers. There is no CI on pull requests: before a merge, run
+`./gradlew testPlayDebugUnitTest :app:assemblePlayDebug` and then `./gradlew :app:lintPlayDebug`
 locally.
+
+`.github/workflows/android-release.yml` triggers on `v*` tags: downloads the VITURE SDK, runs
+`:app:testFullDebugUnitTest`, builds `:app:assembleFullRelease`, and attaches the APK to the
+GitHub Release. It does not touch the Play Store flavor/build — that's built and uploaded
+locally.
+
+A push whose head commit says `[skip ci]` starts nothing, a tag push included: never tag such a
+commit.
 
 Actions are pinned to commit SHAs, with the tag in a comment; update both together.
