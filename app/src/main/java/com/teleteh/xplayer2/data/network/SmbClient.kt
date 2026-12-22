@@ -82,10 +82,15 @@ class SmbClient(context: Context) {
                 setProperty("jcifs.smb.client.maxVersion", "SMB311")
                 // Name lookup: DNS first, then NetBIOS, so both "nas.local" and "NAS" resolve.
                 setProperty("jcifs.resolveOrder", "DNS,BCAST")
+                // Very old devices have SMB on the NetBIOS port only.
+                setProperty("jcifs.smb.client.port139.enabled", "true")
                 setProperty("jcifs.smb.client.responseTimeout", "15000")
                 setProperty("jcifs.smb.client.connTimeout", "8000")
                 setProperty("jcifs.smb.client.rcv_buf_size", "1048576")
                 setProperty("jcifs.smb.client.snd_buf_size", "1048576")
+                // A guest session has no key to sign with, and the library then refuses to ask the
+                // server for its list of shares. With a login the signature stays obligatory.
+                if (c.isGuest) setProperty("jcifs.smb.client.ipcSigningEnforced", "false")
             }
             val base = BaseContext(PropertyConfiguration(props))
             // jcifs registers every context as a shutdown hook, which would keep a dropped context

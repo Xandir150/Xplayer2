@@ -6,6 +6,21 @@ sealed class NetworkItem {
         val uri: String
     ) : NetworkItem()
 
+    /**
+     * An SMB server found on the local network; opening it lists its shares. [hasLogin]: a login is
+     * saved for it and for no saved share, so this row is where it can be forgotten. [network] is the
+     * [Lan.key] of the network it was found on: elsewhere the same address is another machine.
+     */
+    data class SmbServer(
+        val name: String,
+        val host: String,
+        val port: Int,
+        val network: String = "",
+        val hasLogin: Boolean = false
+    ) : NetworkItem() {
+        val uri: String get() = if (port == 445) "smb://$host/" else "smb://$host:$port/"
+    }
+
     /** A folder or file inside an SMB share being browsed. */
     data class SmbEntryItem(
         val title: String,

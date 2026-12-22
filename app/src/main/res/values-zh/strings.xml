@@ -116,6 +116,9 @@
     <string name="network_smb_password">密码</string>
     <string name="network_smb_domain">域（可选）</string>
     <string name="smb_login_title">登录到 %s</string>
+    <string name="smb_server_subtitle">网络硬盘 · %s</string>
+    <string name="shared_one_of">正在打开其中一个共享文件</string>
+    <string name="smb_login_forgotten">已删除保存的登录信息</string>
     <string name="smb_open_failed">无法打开共享：%s</string>
     <string name="network_enter_url_error">请先输入链接</string>
     <string name="network_url_invalid">链接无效</string>

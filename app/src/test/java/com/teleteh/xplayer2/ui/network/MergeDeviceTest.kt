@@ -29,3 +29,22 @@ class MergeDeviceTest {
         assertEquals(2, known.size)
     }
 }
+
+class MergeServerTest {
+    private fun server(name: String) = com.teleteh.xplayer2.data.network.NetworkItem.SmbServer(name, "192.168.1.7", 445)
+
+    @Test
+    fun `a name replaces the address and is kept`() {
+        val known = mutableListOf(server("192.168.1.7"))
+        org.junit.Assert.assertTrue(mergeServer(known, server("NAS")))
+        org.junit.Assert.assertFalse(mergeServer(known, server("192.168.1.7")))
+        org.junit.Assert.assertEquals(listOf(server("NAS")), known)
+    }
+
+    @Test
+    fun `the same address on two networks is two servers`() {
+        val known = mutableListOf(server("NAS").copy(network = "a"))
+        org.junit.Assert.assertTrue(mergeServer(known, server("NAS").copy(network = "b")))
+        org.junit.Assert.assertEquals(2, known.size)
+    }
+}

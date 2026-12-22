@@ -467,7 +467,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val localNetworkPermissionLauncher =
-        registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
+        registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) supportFragmentManager.fragments
+                .filterIsInstance<com.teleteh.xplayer2.ui.network.NetworkFragment>().forEach { it.searchAgain() }
+        }
 
     /**
      * Android 17 (SDK 37) blocks this app from the local network until ACCESS_LOCAL_NETWORK is

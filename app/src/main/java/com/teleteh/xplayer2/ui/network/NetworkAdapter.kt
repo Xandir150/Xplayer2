@@ -22,7 +22,7 @@ import com.teleteh.xplayer2.data.network.WebSourceType
 
 class NetworkAdapter(
     private val onClick: (NetworkItem) -> Unit,
-    // Fired for the deletable rows: SMB shares and remembered web sources.
+    // Fired for the deletable rows: SMB shares, remembered web sources, SMB servers with a saved login.
     private val onDelete: (NetworkItem) -> Unit = {}
 ) : ListAdapter<NetworkItem, NetworkAdapter.VH>(DIFF) {
 
@@ -32,6 +32,8 @@ class NetworkAdapter(
             override fun areItemsTheSame(oldItem: NetworkItem, newItem: NetworkItem): Boolean {
                 return when {
                     oldItem is NetworkItem.SmbShare && newItem is NetworkItem.SmbShare -> oldItem.name == newItem.name
+                    oldItem is NetworkItem.SmbServer && newItem is NetworkItem.SmbServer ->
+                        oldItem.host == newItem.host && oldItem.network == newItem.network
                     oldItem is NetworkItem.DlnaDevice && newItem is NetworkItem.DlnaDevice -> oldItem.usn == newItem.usn && oldItem.location == newItem.location
                     oldItem is NetworkItem.DlnaContainer && newItem is NetworkItem.DlnaContainer ->
                         oldItem.id == newItem.id && oldItem.controlUrl == newItem.controlUrl
@@ -103,6 +105,7 @@ class NetworkAdapter(
                 when (val c = current) {
                     is NetworkItem.SmbShare -> onDelete(c)
                     is NetworkItem.WebSource -> onDelete(c)
+                    is NetworkItem.SmbServer -> onDelete(c)
                     else -> {}
                 }
             }
@@ -129,6 +132,14 @@ class NetworkAdapter(
                     iconBg.setImageResource(R.drawable.bg_circle_smb)
                     icon.setImageResource(R.drawable.ic_smb_24)
                     deleteButton?.visibility = View.VISIBLE
+                }
+
+                is NetworkItem.SmbServer -> {
+                    title.text = item.name
+                    sub.text = sub.context.getString(R.string.smb_server_subtitle, formatSmbSubtitle(item.uri))
+                    iconBg.setImageResource(R.drawable.bg_circle_smb)
+                    icon.setImageResource(R.drawable.ic_smb_24)
+                    deleteButton?.visibility = if (item.hasLogin) View.VISIBLE else View.GONE
                 }
 
                 is NetworkItem.SmbUp -> {

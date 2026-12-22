@@ -844,7 +844,11 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 from.getCharSequenceExtra(Intent.EXTRA_TEXT)?.takeIf { it.length <= 8192 }
                     ?.let { putExtra(Intent.EXTRA_TEXT, it.toString()) }
                 @Suppress("DEPRECATION")
-                from.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)?.let { putExtra(Intent.EXTRA_STREAM, it) }
+                if (from.action == Intent.ACTION_SEND_MULTIPLE) {
+                    putParcelableArrayListExtra(Intent.EXTRA_STREAM, arrayListOf(sharedFile(from)))
+                } else {
+                    from.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)?.let { putExtra(Intent.EXTRA_STREAM, it) }
+                }
                 from.getStringExtra(EXTRA_TITLE)?.let { putExtra(EXTRA_TITLE, it.take(512)) }
                 // Our own intents look foreign after a process restart, so keep the quality list too.
                 for (key in arrayOf(EXTRA_STREAM_LABELS, EXTRA_STREAM_URLS)) {
@@ -882,8 +886,33 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 // A file sent with a caption is the file, whatever the caption links to.
                 if (intent.type?.startsWith("text/") == true) parsed ?: stream else stream ?: parsed
             }
+            Intent.ACTION_SEND_MULTIPLE -> sharedFile(intent)
             else -> intent?.data
         }
+    }
+
+    private var sharedPick: Pair<Intent, Uri?>? = null
+
+    /** The one of several shared files to open: the first video or sound, for there can be photos too. */
+    private fun sharedFile(intent: Intent): Uri? {
+        sharedPick?.takeIf { it.first === intent }?.let { return it.second }
+        val files = sharedFiles(intent)
+        val types = if (files.size < 2) emptyList() else files.take(50).map {
+            it to try { contentResolver.getType(it).orEmpty() } catch (e: RuntimeException) { "" }
+        }
+        val pick = types.firstOrNull { (_, type) -> type.startsWith("video/") || type.startsWith("audio/") }?.first
+            // Some file managers call a film application/x-matroska, or nothing at all.
+            ?: types.firstOrNull { (_, type) -> !type.startsWith("image/") && !type.startsWith("text/") }?.first
+            ?: files.firstOrNull()
+        sharedPick = intent to pick
+        return pick
+    }
+
+    private fun sharedFiles(intent: Intent): List<Uri> = try {
+        @Suppress("DEPRECATION")
+        intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty().filterIsInstance<Uri>()
+    } catch (e: RuntimeException) {
+        emptyList()
     }
 
     private fun loadFromIntent(intent: Intent?) {
@@ -903,6 +932,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         }
 
         val uri = sourceUri!!
+        if (intent?.action == Intent.ACTION_SEND_MULTIPLE && sharedFiles(intent).size > 1) {
+            Toast.makeText(this, R.string.shared_one_of, Toast.LENGTH_SHORT).show()
+        }
         // A container link opened/shared into the player can't be played as a single file — a VK
         // playlist/group is a video LIST, and a Yandex Disk public link may be a folder (no single
         // file) or a single file that needs its download href resolved. Classify it: container types

@@ -106,6 +106,9 @@
     <string name="network_smb_password">Parola</string>
     <string name="network_smb_domain">Etki alanı (isteğe bağlı)</string>
     <string name="smb_login_title">Oturum açın: %s</string>
+    <string name="smb_server_subtitle">Ağ sürücüsü · %s</string>
+    <string name="shared_one_of">Paylaşılan dosyalardan biri açılıyor</string>
+    <string name="smb_login_forgotten">Kayıtlı giriş silindi</string>
     <string name="smb_open_failed">Paylaşım açılamıyor: %s</string>
     <string name="network_enter_url_error">Önce bir URL girin</string>
     <string name="network_url_invalid">Geçersiz URL</string>

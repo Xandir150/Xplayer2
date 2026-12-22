@@ -123,6 +123,9 @@
     <string name="network_smb_password">Password</string>
     <string name="network_smb_domain">Domain (optional)</string>
     <string name="smb_login_title">Sign in to %s</string>
+    <string name="smb_server_subtitle">Network drive · %s</string>
+    <string name="shared_one_of">Opening one of the shared files</string>
+    <string name="smb_login_forgotten">Saved login removed</string>
     <string name="smb_open_failed">Cannot open the share: %s</string>
     <string name="network_enter_url_error">Enter a URL first</string>
     <string name="network_url_invalid">Invalid URL</string>
