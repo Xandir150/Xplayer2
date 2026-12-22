@@ -17,6 +17,7 @@ import android.os.Looper
 import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
+import com.teleteh.xplayer2.R
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -103,6 +104,8 @@ class GlassesController(private val appContext: Context) {
     // A mode the user EXPLICITLY picked while the device was still opening (RayNeo lazy-open): applied
     // once on connect, then cleared. NOT a remembered/persisted preference.
     private var pendingMode: Int? = null
+    /** Told right before [pendingMode] is sent, which may be long after it was asked for. */
+    private var onPendingMode: (() -> Unit)? = null
     // The deferred connect-time mode-push posted by openDevice(). Tracked so releaseConnection()/
     // a re-open can cancel exactly THIS post — a blanket removeCallbacksAndMessages(null) also
     // killed unrelated pending posts (setDisplayMode result callbacks, VITURE state updates),
@@ -382,6 +385,61 @@ class GlassesController(private val appContext: Context) {
         }
     }
 
+    /**
+     * The modes the user can pick, and the only ones ever sent, for the glasses that are plugged in.
+     * VITURE, RayNeo and Rokid have a plain 2D/3D switch here (Rokid has refresh rates and panels
+     * too, but only two of its modes are confirmed safe, see [sendRokidDisplayMode]).
+     */
+    fun offeredModes(): List<Int> = when {
+        !supportsRemoteSwitch() -> emptyList()
+        currentBrand() == Brand.XREAL -> listOf(
+            GlassesProtocol.MCU_DISPLAY_MODE_1920x1080_60,
+            GlassesProtocol.MCU_DISPLAY_MODE_1920x1080_72,
+            GlassesProtocol.MCU_DISPLAY_MODE_1920x1080_90,
+            GlassesProtocol.MCU_DISPLAY_MODE_3840x1080_60_SBS,
+            GlassesProtocol.MCU_DISPLAY_MODE_3840x1080_72_SBS,
+            GlassesProtocol.MCU_DISPLAY_MODE_3840x1080_90_SBS,
+        )
+        else -> listOf(
+            GlassesProtocol.MCU_DISPLAY_MODE_1920x1080_60,
+            GlassesProtocol.MCU_DISPLAY_MODE_3840x1080_90_SBS,
+        )
+    }
+
+    /** The name of one of [offeredModes] in the picker. */
+    fun modeLabel(context: Context, mode: Int): String {
+        val wide = GlassesProtocol.is3DMode(mode)
+        if (currentBrand() != Brand.XREAL) {
+            return context.getString(if (wide) R.string.glasses_mode_3d_plain else R.string.glasses_mode_2d_plain)
+        }
+        return context.getString(
+            if (wide) R.string.glasses_mode_3d_sbs else R.string.glasses_mode_2d, GlassesProtocol.refreshRate(mode)
+        )
+    }
+
+    /**
+     * Asks the glasses for the mode they are in. [callback] gets null, on the main thread, when they
+     * do not answer or cannot be asked.
+     */
+    fun readDisplayMode(callback: (Int?) -> Unit) {
+        val brand = currentBrand()
+        val conn = connection
+        val dev = device
+        if ((brand != Brand.XREAL && brand != Brand.ROKID) || conn == null || dev == null) {
+            mainHandler.post { callback(null) }
+            return
+        }
+        // On the mode thread, so it neither overtakes a command nor reads the answer to one.
+        try {
+            modeWorker.execute {
+                val mode = try { queryActualModeBlocking(brand, dev, conn) } catch (_: Throwable) { null }
+                mainHandler.post { callback(mode) }
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            mainHandler.post { callback(null) }
+        }
+    }
+
     fun lastMode(): Int = when (currentBrand()) {
         // For VITURE the truth is the SDK's live 3D state; map it to a representative mode const.
         Brand.VITURE -> if (viture?.is3dOn() == true) GlassesProtocol.MCU_DISPLAY_MODE_3840x1080_90_SBS
@@ -448,6 +506,9 @@ class GlassesController(private val appContext: Context) {
      * canonical [GlassesProtocol.MCU_DISPLAY_MODE_*] space that [lastReportedMode] uses for every
      * brand (XREAL's own consts double as that shared currency — see [lastMode]/[setDisplayMode]).
      */
+    /** Two readers at once would take each other's answers. */
+    private val modeQueryLock = Any()
+
     private fun queryActualModeBlocking(brand: Brand?, dev: UsbDevice, conn: UsbDeviceConnection): Int? =
         when (brand) {
             Brand.XREAL -> queryDisplayModeBlocking(dev, conn)
@@ -463,36 +524,28 @@ class GlassesController(private val appContext: Context) {
      * interface's IN endpoint. Returns the parsed mode byte, or null if the panel didn't answer
      * in time / the reply didn't parse (unknown firmware reply shape — logged for diagnosis).
      */
-    private fun queryDisplayModeBlocking(dev: UsbDevice, conn: UsbDeviceConnection): Int? {
-        if (!sendMcuCommand(GlassesProtocol.MCU_MSG_R_DISP_MODE, ByteArray(0))) return null
-        for (i in 0 until dev.interfaceCount) {
-            if (i != GlassesProtocol.MCU_INTERFACE_ID && i != 4) continue
-            val intf = dev.getInterface(i)
-            for (j in 0 until intf.endpointCount) {
-                val ep = intf.getEndpoint(j)
-                if (ep.direction == UsbConstants.USB_DIR_IN && ep.type == UsbConstants.USB_ENDPOINT_XFER_INT) {
-                    val buf = ByteArray(GlassesProtocol.MCU_PACKET_SIZE)
-                    val read = try { conn.bulkTransfer(ep, buf, buf.size, MCU_READ_TIMEOUT_MS) } catch (_: Throwable) { -1 }
-                    if (read <= 0) continue
-                    Log.i(TAG, "MCU disp-mode reply (iface $i, $read bytes): " +
-                        buf.copyOfRange(0, read).joinToString(" ") { "%02x".format(it) })
-                    // Mirrors the write layout (see sendMcuCommand): head(1) checksum(4) len(2)
-                    // timestamp(8) msgid(2) reserved(5) data(<=42), data starting at offset 22.
-                    // EMPIRICALLY (logged on-device): the data field's shape varies — sometimes a
-                    // single byte (the mode itself), sometimes a longer field where the mode sits
-                    // one byte in (e.g. "00 09 00 00 00" for mode 0x09) — so hunt the data bytes
-                    // for the first one that's a KNOWN mode value rather than trust a fixed offset.
-                    val packetLen = (buf[5].toInt() and 0xFF) or ((buf[6].toInt() and 0xFF) shl 8)
-                    val dataLen = (packetLen - 17).coerceIn(0, (read - 22).coerceAtLeast(0))
-                    for (k in 0 until dataLen) {
-                        val b = buf[22 + k].toInt() and 0xFF
-                        if (b in KNOWN_DISPLAY_MODES) return b
+    private fun queryDisplayModeBlocking(dev: UsbDevice, conn: UsbDeviceConnection): Int? =
+        synchronized(modeQueryLock) {
+            if (!sendMcuCommand(GlassesProtocol.MCU_MSG_R_DISP_MODE, ByteArray(0))) return null
+            for (i in 0 until dev.interfaceCount) {
+                if (i != GlassesProtocol.MCU_INTERFACE_ID && i != 4) continue
+                val intf = dev.getInterface(i)
+                for (j in 0 until intf.endpointCount) {
+                    val ep = intf.getEndpoint(j)
+                    if (ep.direction != UsbConstants.USB_DIR_IN || ep.type != UsbConstants.USB_ENDPOINT_XFER_INT) continue
+                    // Answers to earlier commands and button events wait in the same queue.
+                    for (attempt in 0 until MCU_MAX_REPLIES) {
+                        val buf = ByteArray(GlassesProtocol.MCU_PACKET_SIZE)
+                        val read = try { conn.bulkTransfer(ep, buf, buf.size, MCU_READ_TIMEOUT_MS) } catch (_: Throwable) { -1 }
+                        if (read <= 0) break
+                        Log.i(TAG, "MCU reply (iface $i, $read bytes): " +
+                            buf.copyOfRange(0, read).joinToString(" ") { "%02x".format(it) })
+                        GlassesProtocol.displayModeFromReply(buf, read)?.let { return it }
                     }
                 }
             }
+            null
         }
-        return null
-    }
 
 
     /**
@@ -576,11 +629,12 @@ class GlassesController(private val appContext: Context) {
      * access is granted. No-op (false) for any RayNeo we don't have a verified toggle for. This is the
      * ONLY place RayNeo asks for USB permission — never on attach — so plugging the glasses in is silent.
      */
-    fun requestRayneoControl(mode: Int): Boolean {
+    fun requestRayneoControl(mode: Int, onSend: (() -> Unit)? = null): Boolean {
         if (!rayneoToggleCapable()) return false
         val dev = device ?: findAttachedGlasses() ?: return false
         // Applied once the device opens (no persistence), and reported only when it took.
         pendingMode = mode
+        onPendingMode = onSend
         if (usbManager.hasPermission(dev)) openDevice(dev) else requestUsbPermission(dev)
         return true
     }
@@ -643,7 +697,9 @@ class GlassesController(private val appContext: Context) {
         notifyState()
         pendingModePush?.let { mainHandler.removeCallbacks(it) }
         val pending = pendingMode
+        val onSend = onPendingMode
         pendingMode = null
+        onPendingMode = null
         val push = Runnable {
             pendingModePush = null
             // Confirm the panel's ACTUAL mode once the MCU has had time to come up — a write can
@@ -651,8 +707,10 @@ class GlassesController(private val appContext: Context) {
             // 2D power-on assumption above (e.g. it never actually powered off). setDisplayMode is
             // async now, so chain the refresh through its callback rather than firing both at once
             // (which could read back before the write actually lands).
-            if (pending != null) setDisplayMode(pending) { refreshDisplayMode() }
-            else refreshDisplayMode()
+            if (pending != null) {
+                onSend?.invoke()
+                setDisplayMode(pending) { refreshDisplayMode() }
+            } else refreshDisplayMode()
         }
         pendingModePush = push
         mainHandler.postDelayed(push, MODE_PUSH_DELAY_MS)
@@ -1104,6 +1162,7 @@ class GlassesController(private val appContext: Context) {
         private var lastVitureWork: Thread? = null
         // Short: this blocks a background thread and the caller (menu/UI open) is waiting on it.
         private const val MCU_READ_TIMEOUT_MS = 300
+        private const val MCU_MAX_REPLIES = 8
         // Rokid raw mode integers that mean "some SBS/3D variant" — used by queryActualModeBlocking
         // to collapse Rokid's richer mode space into the shared binary MCU_DISPLAY_MODE_* currency.
         private val ROKID_SBS_MODES = setOf(
@@ -1111,30 +1170,27 @@ class GlassesController(private val appContext: Context) {
             GlassesProtocol.ROKID_MODE_3D_SBS_1200P90,
             GlassesProtocol.ROKID_MODE_3D_SBS_1200P60,
         )
-        // Every value GlassesProtocol.MCU_DISPLAY_MODE_* defines — used to pick the mode byte out
-        // of a "read display mode" reply whose data field's shape isn't fixed (see queryDisplayModeBlocking).
-        private val KNOWN_DISPLAY_MODES = setOf(
-            GlassesProtocol.MCU_DISPLAY_MODE_1920x1080_60,
-            GlassesProtocol.MCU_DISPLAY_MODE_3840x1080_60_SBS,
-            GlassesProtocol.MCU_DISPLAY_MODE_3840x1080_72_SBS,
-            GlassesProtocol.MCU_DISPLAY_MODE_1920x1080_72,
-            GlassesProtocol.MCU_DISPLAY_MODE_1920x1080_60_SBS,
-            GlassesProtocol.MCU_DISPLAY_MODE_3840x1080_90_SBS,
-            GlassesProtocol.MCU_DISPLAY_MODE_1920x1080_90,
-            GlassesProtocol.MCU_DISPLAY_MODE_1920x1080_120,
-        )
 
         /**
          * Static "are any supported XR glasses plugged in?" USB scan — needs NO controller instance,
          * so PlayerActivity can use it even when reached directly via a shared link (before the main
          * screen created its controller). Used to decide whether to offer Lazy 3D.
          */
-        fun anyAttached(context: Context): Boolean = try {
+        fun anyAttached(context: Context): Boolean = attachedGlasses(context) != null
+
+        /** Known glasses are plugged in and the user has let the app talk to them already. */
+        fun anyPermitted(context: Context): Boolean = try {
+            attachedGlasses(context)?.let {
+                (context.getSystemService(Context.USB_SERVICE) as UsbManager).hasPermission(it)
+            } == true
+        } catch (_: Throwable) { false }
+
+        private fun attachedGlasses(context: Context): UsbDevice? = try {
             val usb = context.getSystemService(Context.USB_SERVICE) as UsbManager
-            usb.deviceList.values.any { d ->
+            usb.deviceList.values.firstOrNull { d ->
                 SUPPORTED_DEVICES.any { it.vid == d.vendorId && it.pid == d.productId }
             }
-        } catch (_: Throwable) { false }
+        } catch (_: Throwable) { null }
 
         /**
          * True for a model that is detected but never opened or sent anything (see

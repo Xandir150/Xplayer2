@@ -200,6 +200,17 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // How long a client outlives its session so its farewell `set_audio` can leave. See
         // [disconnectPcLink].
         private const val PCLINK_FAREWELL_MS = 300L
+
+        /** After a command that did not make the display go away. */
+        private const val MODE_CHECK_MS = 4_000L
+        /** Longer than any glasses known to take for a change, shorter than [GlassesModeSwitch.LIMIT_MS]. */
+        private const val NO_PICTURE_MS = 5_000L
+        private const val NOISY_BEFORE_LOSS_MS = 1_500L
+        /** After the display has come back: its size settles a moment later. */
+        private const val MODE_CHECK_BACK_MS = 800L
+        private val MODE_READ_DELAYS_MS = longArrayOf(400L, 850L)
+        private const val PANEL_BACK_MS = 250L
+        private const val PANEL_POLL_MS = 400L
     }
 
     // ------------------------------------------------------------------------------------------
@@ -781,6 +792,11 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     /** Takes a hold on the shared controller, if there is one by now. */
     internal fun acquireGlasses() {
         if (acquiredGlasses == null) {
+            // A film shared from another app comes here without the main screen. Then the player
+            // makes the controller, unless that would ask the user for USB access over the film.
+            if (MainActivity.glassesControllerForPlayback == null && GlassesController.anyPermitted(this)) {
+                MainActivity.glassesControllerForPlayback = GlassesController(applicationContext)
+            }
             acquiredGlasses = MainActivity.glassesControllerForPlayback?.also { it.register() }
         }
     }
@@ -835,6 +851,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         streamVariants = emptyList()
         selectedVariantIndex = 0
         currentResolvedTitle = null
+        stopStereoWatch()
+        forgetModeSwitch()
+        stereoDetector = null
+        seenStereoMode = null
         detectedSourceStereoMode = null
         manualStereoMode = null
         resolvedStereoMode = null
@@ -1449,7 +1469,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 restoredTrackParameters?.let {
                     exo.trackSelectionParameters = androidx.media3.common.TrackSelectionParameters.fromBundle(it)
                 }
-                exo.playWhenReady = resumePlayWhenReady && !pausedForLifecycle
+                val play = resumePlayWhenReady && !pausedForLifecycle
+                // Opened while the glasses change their mode, it starts when they are back.
+                if (panelLostAtMs != 0L) pausedForPanel = play
+                exo.playWhenReady = play && panelLostAtMs == 0L
                 // Listen for metadata/title updates to reflect in UI and Recent
                 exo.addListener(object : Player.Listener {
                     override fun onPlayerError(error: PlaybackException) {
@@ -1467,6 +1490,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                         }
                         if (player === exo && playbackState == Player.STATE_ENDED) saveProgress()
                     }
+                    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                        noisyPauseAtMs = if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY)
+                            android.os.SystemClock.uptimeMillis() else 0L
+                    }
                     override fun onAudioSessionIdChanged(audioSessionId: Int) {
                         rebindLoudnessEnhancer(audioSessionId)
                     }
@@ -1476,6 +1503,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                             if (isPlaying) uiHandler.postDelayed(progressAutosave, PROGRESS_AUTOSAVE_MS)
                             else saveProgress()
                         }
+                        if (isPlaying) presentation?.settleOsd()
                         // Push the state to the phone remote immediately — it otherwise polls at
                         // 500 ms, which reads as lag on the play/pause icon after a remote tap.
                         RemoteControlActivity.currentInstance?.onTransportChanged()
@@ -1783,6 +1811,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
 
     override fun onDestroy() {
         super.onDestroy()
+        stopStereoWatch()
+        forgetModeSwitch()
+        watchWorker.shutdown()
         stopLazy3d()
         sourceGeneration++
         extractionJob?.cancel()
@@ -2333,7 +2364,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         exo.playWhenReady = exo.playWhenReady
         val toastText = when {
             item.isOff -> getString(R.string.subtitle_off)
-            item.isAuto -> "Audio: Auto"
+            item.isAuto -> getString(R.string.player_auto)
             else -> item.label
         }
         Toast.makeText(this, toastText, Toast.LENGTH_SHORT).show()
@@ -2344,8 +2375,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
 
     private var presentationRetries = 0
     private val presentationRetry = Runnable {
+        // A film held for its glasses is behind the remote, so this window is stopped.
         if (!isFinishing && !isDestroyed && presentation == null &&
-            lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) || panelLostAtMs != 0L)
         ) {
             tryShowExternalPresentation()
             showRemoteControlFront()
@@ -2436,6 +2468,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             // current render config (SBS / source-layout / resize / aspect) and re-derive
             // the mode for this display so resize, OU/SBS and parallax all take effect.
             applyRenderMode()
+            onPanelBack()
             // Same for PC Link: the decoder must follow the render target that just changed.
             if (isPcLinkMode) updatePcLinkSurface()
             updatePcLinkImu()
@@ -2455,6 +2488,11 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 presentationRetries++
                 uiHandler.removeCallbacks(presentationRetry)
                 uiHandler.postDelayed(presentationRetry, PRESENTATION_RETRY_MS)
+            } else {
+                // The glasses are there and take no picture. The film stays paused where it was, and
+                // the next press of play has it on the phone.
+                panelLostAtMs = 0L
+                pausedForPanel = false
             }
             // Restore local rendering
             foldPlayerLayout?.refresh()
@@ -2485,7 +2523,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             applyRenderMode()
             // …and hand the decoder the local surface, for the same reason.
             if (isPcLinkMode) updatePcLinkSurface()
-            if (lazy3dEnabled && !hasLazy3dDisplay()) {
+            // While the glasses change their mode, there is none for a moment.
+            if (lazy3dEnabled && !hasLazy3dDisplay() && panelLostAtMs == 0L) {
                 // The glasses were the only stereo target (phone screen isn't ultrawide):
                 // an SBS pair has nowhere to go now, so shut Lazy 3D down instead of burning
                 // inference on a split picture nobody can view.
@@ -2514,7 +2553,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         val dm = getSystemService(DisplayManager::class.java) ?: return
         val l = object : DisplayManager.DisplayListener {
             override fun onDisplayAdded(displayId: Int) = scheduleExternalReconcile()
-            override fun onDisplayRemoved(displayId: Int) = scheduleExternalReconcile()
+            override fun onDisplayRemoved(displayId: Int) {
+                if (displayId == presentationDisplayId) onPanelRemoved()
+                scheduleExternalReconcile()
+            }
             override fun onDisplayChanged(displayId: Int) {
                 // The phone's own display changes for reasons that are none of our business
                 // (rotation, refresh rate, the screen going to sleep) — except during a cast, when
@@ -2565,7 +2607,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     // gets starved by a trailing event and fires once the dust settles.
     private fun scheduleExternalReconcile() {
         uiHandler.removeCallbacks(externalReconcile)
-        uiHandler.postDelayed(externalReconcile, ExternalPanelPolicy.RECONCILE_DEBOUNCE_MS)
+        // A film that is held for the glasses goes on as soon as they are there.
+        val back = panelLostAtMs != 0L && DisplayUtils.findUltraWideExternalDisplay(this) != null
+        uiHandler.postDelayed(externalReconcile, if (back) PANEL_BACK_MS else ExternalPanelPolicy.RECONCILE_DEBOUNCE_MS)
     }
 
     private fun reconcileExternalDisplay() {
@@ -2608,12 +2652,18 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // No panel. During the entry grace that is not yet an answer — DisplayPort is still
         // negotiating — and the deadline itself will ask.
         if (pcLinkEntryGraceArmed) return
+        if (waitsForPanel()) {
+            uiHandler.removeCallbacks(externalReconcile)
+            uiHandler.postDelayed(externalReconcile, PANEL_POLL_MS)
+            return
+        }
         val output = if (isPcLinkMode && !pcLinkSawPanel) {
             GlassesPresence.pcLinkOutput(this, primaryConfirmed = pcLinkPrimaryScreen)
         } else GlassesPresence.Output.NONE
         if (ExternalPanelPolicy.shouldEndSession(
                 panelAlive = false,
-                hasPresentation = presentation != null,
+                // Held for its panel, a film may be between two presentations.
+                hasPresentation = presentation != null || panelLostAtMs != 0L,
                 isPcLink = isPcLinkMode,
                 glassesAreOwnScreen = ExternalPanelPolicy.glassesAreTheOnlyScreen(
                     glassesAttached = output == GlassesPresence.Output.HID,
@@ -2717,7 +2767,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         RecentStore(this).upsert(entry)
     }
 
-    private fun resolveStereoMode(ultrawide: Boolean): StereoMode? {
+    private fun resolveStereoMode(): StereoMode? {
         val metadata = when (detectedSourceStereoMode) {
             C.STEREO_MODE_LEFT_RIGHT -> StereoMode.Sbs
             C.STEREO_MODE_TOP_BOTTOM -> StereoMode.Ou
@@ -2726,9 +2776,15 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         }
         return StereoMode.resolve(
             manualStereoMode, metadata,
-            SourceLayoutRule.guess(lastVideoWidth, lastVideoHeight, lastVideoRotation), ultrawide
+            SourceLayoutRule.guess(lastVideoWidth, lastVideoHeight, lastVideoRotation),
+            seen = seenStereoMode,
+            // On the phone the whole frame is the better picture, and nothing there corrects a wrong name.
+            named = if (presentation != null || activeDisplayIsUltrawide()) stereoFromName() else null,
         )
     }
+
+    private fun stereoFromName() =
+        StereoMode.fromName(currentResolvedTitle) ?: StereoMode.fromName(sourceUri?.lastPathSegment)
 
     /** The glView that currently owns the decoded frames: the Presentation's when glasses are
      *  connected, otherwise the activity's local one. All render-state must target this view. */
@@ -2761,6 +2817,12 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         v.setSbsEnabled(getStereoSbs())
         v.setSourceIsSbs(renderSourceIsSbs)
         v.setDuplicateMonoToSbs(renderDuplicateMono)
+        // Glasses known to be in 2D show the same to both eyes. Unknown screens keep the pair: they
+        // may be a 3D television, or glasses that part a half-width pair themselves.
+        v.setOneEyeOnly(
+            presentation != null && !activeDisplayIsUltrawide() &&
+                (acquiredGlasses?.offeredModes()?.isNotEmpty() == true || GlassesController.attachedSelfManagedLabel(this) != null)
+        )
         v.setSwapEyes(rendererSwapFlag())
         v.updateResizeMode(resizeMode)
         if (lastVideoWidth > 0 && lastVideoHeight > 0) {
@@ -2791,7 +2853,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         }
         val ultrawide = activeDisplayIsUltrawide()
         renderedForUltrawide = ultrawide
-        resolvedStereoMode = resolveStereoMode(ultrawide)
+        resolvedStereoMode = resolveStereoMode()
         when (stereoMode) {
             StereoMode.Sbs -> { renderSourceIsSbs = true; renderDuplicateMono = false }
             StereoMode.Ou -> { renderSourceIsSbs = false; renderDuplicateMono = false }
@@ -2815,35 +2877,356 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         RemoteControlActivity.currentInstance?.syncControls()
         applySbsShiftIfNeeded()
         applyVideoPipeline()
-        maybeWarnGlassesNot3d()
+        updateStereoWatch()
+        matchGlassesToPicture()
     }
 
     /** The panel shape the last [applyRenderMode] worked for. */
     private var renderedForUltrawide = false
 
-    // Last time the "glasses aren't in 3D mode" warning was shown — applyRenderMode() runs on
-    // every mode/display/config change, so without this the dialog would restack itself.
-    private var glassesNot3dWarnedAtMs = 0L
+    // --- What the picture itself says about a film without a tag, see [StereoFrameDetector] ---
+
+    private var stereoDetector: StereoFrameDetector? = null
+    private var seenStereoMode: StereoMode? = null
+    private var watchedView: OuToSbsGlView? = null
+    private val watchWorker by lazy {
+        java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "StereoWatch").apply { isDaemon = true } }
+    }
+    private val watchBusy = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /**
-     * Warn (don't block) when a stereo output mode is active but the goggles' panel is still in
-     * its 2D display mode: the SBS halves get squeezed into one 16:9 frame and "nothing works".
-     * Detection is by display geometry — in 3D mode the glasses present an ultrawide (32:9) panel,
-     * in 2D a 16:9 one — which is the ground truth regardless of brand or how the mode was
-     * changed (our button, the glasses' own button, or never at all). Deliberately ONLY a
-     * warning: auto-switching the panel here (or refusing stereo modes) is exactly what used to
-     * glitch madly, so the user stays in control. Dialog auto-dismisses after 5 s; shown on
-     * whichever activity is actually in front (the remote, when the picture is on the glasses).
+     * Looks at a frame now and then for as long as the answer matters: on a screen for both eyes, or
+     * on glasses that can become one, and only when neither the user nor the file has said it. The
+     * depth conversion needs the same snapshots, and it is a choice of the user, so it goes first.
      */
-    private fun maybeWarnGlassesNot3d() {
-        if (!(getStereoSbs() || lazy3dEnabled)) return   // 2D output — nothing to warn about
-        if (presentation == null) return                  // picture not on the glasses
-        if (activeDisplayIsUltrawide()) return            // panel IS in 3D mode — all good
+    private fun updateStereoWatch() {
+        val tagged = detectedSourceStereoMode.let { it == C.STEREO_MODE_LEFT_RIGHT || it == C.STEREO_MODE_TOP_BOTTOM }
+        val view = activeGlView()?.takeIf {
+            !isPcLinkMode && !lazy3dEnabled && manualStereoMode == null && !tagged &&
+                lastVideoWidth > 0 && (presentation != null || activeDisplayIsUltrawide())
+        }
+        stereoDetector?.pairExpected = pairExpected()
+        if (view === watchedView) return
+        stopStereoWatch()
+        if (view == null) return
+        watchedView = view
+        val detector = stereoDetector ?: StereoFrameDetector().also { it.pairExpected = pairExpected(); stereoDetector = it }
+        val generation = sourceGeneration
+        view.setDepthReadbackIntervalNanos(watchInterval())
+        view.setOnFrameReadbackListener { pixels, w, h, _ ->
+            if (!watchBusy.compareAndSet(false, true)) return@setOnFrameReadbackListener
+            try { watchWorker.execute {
+                val seen = try { if (detector.add(pixels, w, h)) detector.layout else null } finally { watchBusy.set(false) }
+                if (seen != null) uiHandler.post {
+                    if (generation != sourceGeneration || isDestroyed) return@post
+                    android.util.Log.i("XPlayer2", "The picture looks like $seen")
+                    seenStereoMode = seen
+                    if (watchedView === view) view.setDepthReadbackIntervalNanos(watchInterval())
+                    applyRenderMode()
+                }
+            } } catch (_: java.util.concurrent.RejectedExecutionException) {
+                // The player closes, and the picture had one more frame.
+                watchBusy.set(false)
+            }
+        }
+    }
+
+    private fun pairExpected(): Boolean {
+        val shape = SourceLayoutRule.guess(lastVideoWidth, lastVideoHeight, lastVideoRotation)
+        return stereoFromName() != null || shape == SourceLayoutRule.SBS ||
+            shape == SourceLayoutRule.OU && !SourceLayoutRule.mayBeOrdinary(lastVideoWidth.toFloat() / lastVideoHeight)
+    }
+
+    /** Once the picture has said something, it is only watched for a sign that this was wrong. */
+    private fun watchInterval() = if (seenStereoMode == null) StereoFrameDetector.INTERVAL_NANOS
+    else StereoFrameDetector.LATER_INTERVAL_NANOS
+
+    private fun stopStereoWatch() {
+        val view = watchedView ?: return
+        watchedView = null
+        // The depth conversion may have taken the snapshots over meanwhile, but not at this pace.
+        if (depthWorker == null) view.setOnFrameReadbackListener(null)
+        view.setDepthReadbackIntervalNanos(depthThermal?.level?.readbackIntervalNanos ?: 0L)
+    }
+
+    // --- 2D and 3D mode of the glasses during a film, see [GlassesModeSwitch] ---
+
+    /** Modes still to be tried for the switch in progress, the best first. Null when there is none. */
+    private var modesToTry: List<Int>? = null
+    private var modeRequestedAtMs = 0L
+    private var panelLostAtMs = 0L
+    /** The mode before the display went away, and what the glasses said after it. */
+    private var modeBeforeLoss: Int? = null
+    private var modeAfterLoss: Int? = null
+    private var pausedForPanel = false
+    private var noisyPauseAtMs = 0L
+
+    /** What the glasses were last switched for by themselves: once is a help, twice is a fight. */
+    private var autoSwitchedFor3d = false
+
+    private val modeCheck = Runnable { checkGlassesMode() }
+
+    /**
+     * The picture needs both eyes, and the glasses show one: switch them, or say how to. This is
+     * done once per film and choice of layout, so whoever puts the glasses back to 2D has it so.
+     */
+    private fun matchGlassesToPicture() {
+        if (!(getStereoSbs() || lazy3dEnabled)) {
+            autoSwitchedFor3d = false
+            return
+        }
+        if (presentation == null || modesToTry != null || panelLostAtMs != 0L || autoSwitchedFor3d) return
+        // Right already. From here on 2D is somebody's choice, made with the glasses' own button.
+        if (activeDisplayIsUltrawide()) {
+            autoSwitchedFor3d = true
+            return
+        }
+        // An upright picture may be just that, and a name may only sound like 3D. Wait for what the
+        // picture says.
+        val aspect = if (lastVideoHeight > 0) lastVideoWidth.toFloat() / lastVideoHeight else 0f
+        if ((SourceLayoutRule.mayBeOrdinary(aspect) || SourceLayoutRule.guess(lastVideoWidth, lastVideoHeight, lastVideoRotation) == SourceLayoutRule.MONO) &&
+            !lazy3dEnabled && manualStereoMode == null && detectedSourceStereoMode == null && seenStereoMode == null) return
+        autoSwitchedFor3d = true
+        val glasses = acquiredGlasses
+        val modes = glasses?.offeredModes().orEmpty()
+        if (glasses?.currentState() == GlassesController.ConnectionState.Connected && modes.isNotEmpty()) {
+            modeToRestore = glasses.lastMode()
+            switchGlasses(GlassesModeSwitch.modesFor(stereo = true, modes), wide = true)
+        } else explainGlassesNot3d()
+    }
+
+    /** Tries [modes] one after the other until the glasses are in 3D ([wide]), or in 2D. */
+    private fun switchGlasses(modes: List<Int>, wide: Boolean) {
+        val glasses = acquiredGlasses
+        val mode = modes.firstOrNull()
+        uiHandler.removeCallbacks(modeCheck)
+        wantedPanel3d = wide
+        if (glasses == null || mode == null) {
+            onSwitchFailed()
+            return
+        }
+        modesToTry = modes.drop(1)
+        modeRequestedAtMs = android.os.SystemClock.uptimeMillis()
+        panelBrand = glasses.currentBrand() ?: panelBrand
+        android.util.Log.i("XPlayer2", "Switching the glasses to 0x${mode.toString(16)}")
+        val seq = ++switchSeq
+        glasses.setDisplayMode(mode) { ok ->
+            if (isFinishing || isDestroyed || seq != switchSeq) return@setDisplayMode
+            if (ok) {
+                RemoteControlActivity.currentInstance?.syncControls()
+                uiHandler.postDelayed(modeCheck, MODE_CHECK_MS)
+            } else {
+                modeRequestedAtMs = 0L
+                // RayNeo is opened by the first command that needs it, after a question to the user.
+                if (glasses.currentBrand() == GlassesController.Brand.RAYNEO && glasses.requestRayneoControl(mode) {
+                        if (isFinishing || isDestroyed) return@requestRayneoControl
+                        modesToTry = modes.drop(1)
+                        modeRequestedAtMs = android.os.SystemClock.uptimeMillis()
+                        uiHandler.postDelayed(modeCheck, MODE_CHECK_MS)
+                    }
+                ) {
+                    modesToTry = null
+                } else switchGlasses(modes.drop(1), wide)
+            }
+        }
+    }
+
+    /** Some time after a command: did the glasses take it? A model may lack a mode of its list. */
+    private fun checkGlassesMode() {
+        val rest = modesToTry ?: return
+        if (panelLostAtMs != 0L) {
+            tryNextModeWhileAway(rest)
+            return
+        }
+        if (presentation == null || isFinishing || isDestroyed) {
+            modesToTry = null
+            return
+        }
+        acquiredGlasses?.refreshDisplayMode()
+        val wide = wantedPanel3d ?: return
+        if (activeDisplayIsUltrawide() == wide) {
+            modesToTry = null
+            modeToRestore = null
+            RemoteControlActivity.currentInstance?.syncControls()
+        } else switchGlasses(rest, wide)
+    }
+
+    /**
+     * The command was taken, and no display came back: the phone, the cable or a hub cannot carry
+     * that mode. One more is tried, and then the glasses get the mode back that did work.
+     */
+    private fun tryNextModeWhileAway(rest: List<Int>) {
+        val away = android.os.SystemClock.uptimeMillis() - panelLostAtMs
+        if (away < NO_PICTURE_MS || DisplayUtils.findUltraWideExternalDisplay(this) != null) {
+            uiHandler.postDelayed(modeCheck, PANEL_POLL_MS)
+            return
+        }
+        val before = modeToRestore ?: return
+        if (!GlassesController.anyAttached(this)) return
+        val next = rest.firstOrNull()
+        if (next == null) modeToRestore = null
+        android.util.Log.w("XPlayer2", "No display in the new mode")
+        switchGlasses(if (next != null) listOf(next) else listOf(before), wantedPanel3d ?: return)
+    }
+
+    private fun onSwitchFailed() {
+        modesToTry = null
+        modeToRestore = null
+        if (panelLostAtMs != 0L) return // nothing to look at, and the reconcile decides
+        if (wantedPanel3d == true) explainGlassesNot3d()
+        else Toast.makeText(this, R.string.glasses_send_failed, Toast.LENGTH_SHORT).show()
+    }
+
+    /** Counts the commands: the outcome of an earlier one must not undo a later one. */
+    private var switchSeq = 0
+
+    /** What the last command was for: 3D or 2D. The user's pick need not be what the film would like. */
+    private var wantedPanel3d: Boolean? = null
+
+    /** The mode with a picture, from before the switch in progress. */
+    private var modeToRestore: Int? = null
+
+    /** Whose panel it is. After a cable is pulled nobody can say any more. */
+    private var panelBrand: GlassesController.Brand? = null
+
+    /** The remote's own copy of the mode picker on the main screen. */
+    internal fun showGlassesMenu(host: Activity) {
+        val glasses = acquiredGlasses ?: return
+        if (host.isFinishing || host.isDestroyed) return
+        GlassesController.attachedSelfManagedLabel(this)?.let { label ->
+            com.teleteh.xplayer2.ui.XbxGuide.show(host, label, offerHide = false)
+            return
+        }
+        val modes = glasses.offeredModes()
+        if (modes.isEmpty()) return
+        if (glasses.currentState() == GlassesController.ConnectionState.NeedsPermission) {
+            glasses.requestPermissionAgain()
+            return
+        }
+        val generation = sourceGeneration
+        Sbs3dDialog.builder(host)
+            .setTitle(R.string.glasses_mode_title)
+            .setItems(modes.map { glasses.modeLabel(host, it) }.toTypedArray()) { _, which ->
+                if (generation != sourceGeneration || isFinishing || isDestroyed) return@setItems
+                val mode = modes[which]
+                val wide = GlassesProtocol.is3DMode(mode)
+                autoSwitchedFor3d = true
+                if (panelLostAtMs == 0L) modeToRestore = glasses.lastMode()
+                switchGlasses(listOf(mode), wide)
+            }
+            .setNegativeButton(R.string.common_cancel, null)
+            .show()
+    }
+
+    /** The name of the mode the glasses are in, or null when the remote has nothing to offer. */
+    internal fun glassesModeLabel(): String? {
+        if (isPcLinkMode || presentation == null) return null
+        if (GlassesController.attachedSelfManagedLabel(this) == null && acquiredGlasses?.offeredModes().isNullOrEmpty()) return null
+        val wide = activeDisplayIsUltrawide()
+        val glasses = acquiredGlasses
+        // The panel is the truth, the mode adds the refresh rate when it agrees with it.
+        val mode = glasses?.lastMode()?.takeIf { GlassesProtocol.is3DMode(it) == wide && it in glasses.offeredModes() }
+        return if (mode != null) glasses.modeLabel(this, mode)
+        else getString(if (wide) R.string.glasses_mode_3d_plain else R.string.glasses_mode_2d_plain)
+    }
+
+    /** The display with the film has gone. Hold the film until it is clear why. */
+    private fun onPanelRemoved() {
+        if (panelLostAtMs != 0L || presentation == null || isPcLinkMode) return
+        panelLostAtMs = android.os.SystemClock.uptimeMillis()
+        modeAfterLoss = null
+        modeBeforeLoss = acquiredGlasses?.lastMode()
+        // With the sound on the glasses, the player may have paused itself a moment earlier.
+        val justSilenced = noisyPauseAtMs != 0L && panelLostAtMs - noisyPauseAtMs < NOISY_BEFORE_LOSS_MS
+        player?.let { if (it.playWhenReady || justSilenced) { pausedForPanel = true; it.pause() } }
+        val lostAt = panelLostAtMs
+        // Twice: at the start of a change the glasses may still name the old mode, or not answer.
+        // So the old mode counts only when the second answer has it as well, or there is none.
+        var first: Int? = null
+        for (delay in MODE_READ_DELAYS_MS) uiHandler.postDelayed({
+            if (panelLostAtMs != lostAt) return@postDelayed
+            acquiredGlasses?.readDisplayMode { mode ->
+                if (panelLostAtMs != lostAt) return@readDisplayMode
+                if (delay == MODE_READ_DELAYS_MS.last()) modeAfterLoss = mode ?: modeAfterLoss ?: first
+                else if (mode != modeBeforeLoss) modeAfterLoss = mode
+                else first = mode
+            }
+        }, delay)
+    }
+
+    /** @return true while the missing display may still be glasses that change their mode. */
+    private fun waitsForPanel(): Boolean {
+        if (panelLostAtMs == 0L) return false
         val now = android.os.SystemClock.uptimeMillis()
-        if (now - glassesNot3dWarnedAtMs < 30_000L) return
-        glassesNot3dWarnedAtMs = now
-        // With the picture on the glasses, the
-        // remote is what's in front on the phone — a dialog on the backgrounded player never shows.
+        val brand = panelBrand ?: acquiredGlasses?.currentBrand() ?: GlassesController.attachedModels(this).keys.firstOrNull()
+        val verdict = GlassesModeSwitch.judge(
+            brand = brand,
+            requestedAgoMs = if (modeRequestedAtMs == 0L) null else now - modeRequestedAtMs,
+            lostAgoMs = now - panelLostAtMs,
+            usbAttached = GlassesController.anyAttached(this),
+            modeBefore = modeBeforeLoss,
+            modeNow = modeAfterLoss,
+        )
+        return verdict == GlassesModeSwitch.Verdict.WAIT
+    }
+
+    /** The film is on the glasses again: go on from the same place. */
+    private fun onPanelBack() {
+        panelBrand = acquiredGlasses?.currentBrand() ?: panelBrand
+        // To know a change of mode from glasses taken off, their mode has to be known beforehand.
+        if (panelLostAtMs == 0L) {
+            acquiredGlasses?.refreshDisplayMode()
+            return
+        }
+        android.util.Log.i("XPlayer2", "The glasses are back after ${android.os.SystemClock.uptimeMillis() - panelLostAtMs} ms")
+        panelLostAtMs = 0L
+        modeRequestedAtMs = 0L
+        if (pausedForPanel) {
+            pausedForPanel = false
+            player?.play()
+        }
+        acquiredGlasses?.refreshDisplayMode()
+        if (modesToTry != null) {
+            uiHandler.removeCallbacks(modeCheck)
+            uiHandler.postDelayed(modeCheck, MODE_CHECK_BACK_MS)
+        } else matchGlassesToPicture() // the film may have turned out to be 3D meanwhile
+        RemoteControlActivity.currentInstance?.syncControls()
+    }
+
+    private fun forgetModeSwitch() {
+        pausedForPanel = false
+        noisyPauseAtMs = 0L
+        autoSwitchedFor3d = false
+        explainWhenRemoteIsUp = false
+        // Another film opened while the display is away waits for it just the same.
+        if (presentation != null && panelLostAtMs != 0L && !isDestroyed) return
+        uiHandler.removeCallbacks(modeCheck)
+        modesToTry = null
+        modeToRestore = null
+        wantedPanel3d = null
+        switchSeq++
+        modeRequestedAtMs = 0L
+        panelLostAtMs = 0L
+    }
+
+    private var explainWhenRemoteIsUp = false
+
+    internal fun onRemoteResumed() {
+        if (!explainWhenRemoteIsUp) return
+        explainWhenRemoteIsUp = false
+        if (presentation != null && !activeDisplayIsUltrawide()) explainGlassesNot3d()
+    }
+
+    /**
+     * Tell the user that a 3D picture is on glasses in 2D, when the app cannot switch them itself.
+     * Shown on whichever activity is in front (the remote, when the picture is on the glasses).
+     */
+    private fun explainGlassesNot3d() {
+        // The remote is about to cover this window, and a dialog on it with it.
+        if (presentation != null && RemoteControlActivity.currentInstance == null) {
+            explainWhenRemoteIsUp = true
+            return
+        }
         val host: android.app.Activity = RemoteControlActivity.currentInstance ?: this
         if (host.isFinishing || host.isDestroyed) return
         // xbx a01 / a01+ switch with their own X button: the generic text does not say how, and the
@@ -2852,15 +3235,12 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             com.teleteh.xplayer2.ui.XbxGuide.show(host, label, offerHide = false)
             return
         }
+        val rayneo = GlassesController.attachedModels(this).containsKey(GlassesController.Brand.RAYNEO)
         try {
-            val dlg = AlertDialog.Builder(host)
-                .setMessage(R.string.glasses_not_3d_warning)
+            Sbs3dDialog.builder(host)
+                .setMessage(if (rayneo) R.string.glasses_rayneo_manual else R.string.glasses_not_3d_warning)
                 .setPositiveButton(android.R.string.ok, null)
-                .create()
-            dlg.show()
-            Handler(mainLooper).postDelayed({
-                try { if (dlg.isShowing) dlg.dismiss() } catch (_: Throwable) { }
-            }, 5_000L)
+                .show()
         } catch (t: Throwable) {
             // A dying host window must never take playback down with it.
             android.util.Log.w("XPlayer2", "glasses-not-3D warning failed to show: ${t.message}")
@@ -3102,6 +3482,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
 
     private fun applyStereoChoice(choice: StereoChoice, allowMetered: Boolean = false) {
         manualStereoMode = choice.manual
+        // A new choice may need the other mode of the glasses again.
+        autoSwitchedFor3d = false
         setLazy3dEnabled(choice.depth, allowMetered)
         applyRenderMode()
         Toast.makeText(this, getStereoModeLabel(), Toast.LENGTH_SHORT).show()
@@ -3217,9 +3599,16 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
 
     fun getDuration(): Long = player?.duration?.takeIf { it > 0 } ?: 0L
 
-    fun isPlaying(): Boolean = player?.isPlaying ?: false
+    /** While the film is held for the glasses: whether it goes on when they are back. */
+    fun isPlaying(): Boolean = if (panelLostAtMs != 0L) pausedForPanel else player?.isPlaying ?: false
 
     fun togglePlayPause() {
+        // Held until the glasses are back: the press says what happens then.
+        if (panelLostAtMs != 0L) {
+            pausedForPanel = !pausedForPanel
+            RemoteControlActivity.currentInstance?.onTransportChanged()
+            return
+        }
         player?.let { exo ->
             // Not play(): after the end of a film it changes nothing. This one starts it over.
             if (exo.isPlaying) exo.pause() else Util.handlePlayButtonAction(exo)

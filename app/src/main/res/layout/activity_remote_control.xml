@@ -348,6 +348,18 @@
                             android:visibility="gone" />
                     </com.teleteh.xplayer2.ui.fold.RemoteActionRow>
 
+                    <!-- The glasses' own 2D/3D mode; only for glasses the app can switch or explain. -->
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnGlasses"
+                        style="@style/Widget.XPlayer.RemoteRow"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:minHeight="48dp"
+                        android:text="@string/glasses_mode"
+                        android:visibility="gone"
+                        app:icon="@drawable/ic_glasses" />
+
                     <!-- Row: world-fixed screen (3-DoF) | re-centre (only while it is on). Labels are
                          kept to one short word: half a row is narrow once the icon is in it, and a
                          label that wraps makes its button taller than its neighbour. -->

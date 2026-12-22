@@ -66,6 +66,7 @@
 
     <!-- Glasses -->
     <string name="glasses_mode">Gözlük modu</string>
+    <string name="remote_glasses">Gözlük: %1$s</string>
     <string name="glasses_mode_title">Gözlük görüntü modu</string>
     <string name="glasses_mode_current">Geçerli: %1$s — değiştirmek için dokunun</string>
     <string name="glasses_mode_2d">2D %1$dHz</string>

@@ -240,6 +240,12 @@ class OuToSbsGlView @JvmOverloads constructor(
         requestRender()
     }
 
+    /** Of a stereo pair show one picture, whole: the screen is not one that parts the eyes. */
+    fun setOneEyeOnly(enabled: Boolean) {
+        renderer.oneEyeOnly.set(enabled)
+        requestRender()
+    }
+
     /**
      * When SBS is disabled, optionally duplicate the mono frame side-by-side (left and right halves).
      * Useful for stereo displays to watch 2D content.
@@ -385,6 +391,7 @@ class OuToSbsGlView @JvmOverloads constructor(
         val sourceIsSbs = AtomicBoolean(false)
         val swapEyes = AtomicBoolean(false)
         val duplicateMonoToSbs = AtomicBoolean(false)
+        val oneEyeOnly = AtomicBoolean(false)
         val lazy3dStereoEnabled = AtomicBoolean(false)
         @Volatile var stereoDivergence: Float = 0.013f   // fallback; PlayerActivity sets LAZY3D_DIVERGENCE
         @Volatile var stereoConvergence: Float = 0.5f
@@ -891,6 +898,8 @@ class OuToSbsGlView @JvmOverloads constructor(
             // and snapshot the current decoded frame into the readback FBO so the worker
             // can run depth on it. Both are no-ops when Lazy 3D is off.
             val lazy3d = lazy3dStereoEnabled.get()
+            // The search for a stereo pair looks at the same snapshots (see StereoFrameDetector).
+            if (!lazy3d) maybeReadbackFrame(newDecoderFrame)
             if (lazy3d) {
                 // Capture the source guide (frame N) first, then upload + refine the latest available
                 // depth (computed from ~frame N-1 — async, never blocking on inference). The bilateral
@@ -956,8 +965,8 @@ class OuToSbsGlView @JvmOverloads constructor(
             screenPose = frameView?.let { v ->
                 // One eye's viewport: half the panel whenever the picture is drawn per eye. Lazy 3D
                 // draws per eye only once a depth map exists; before that it draws full screen.
-                val perEye = (lazy3d && depthReady && depthTextureId != 0) ||
-                    sbsEnabled.get() || duplicateMonoToSbs.get()
+                val perEye = (lazy3d && depthReady && depthTextureId != 0 && !oneEyeOnly.get()) ||
+                    (sbsEnabled.get() && !oneEyeOnly.get()) || duplicateMonoToSbs.get()
                 val eyeW = if (perEye) surfaceWidth / 2 else surfaceWidth
                 if (eyeW <= 0 || surfaceHeight <= 0 || pose == null) null
                 else HeadLockMath.screenCentreNdc(v, eyeW, surfaceHeight, pixelAspectFor(eyeW))
@@ -980,8 +989,10 @@ class OuToSbsGlView @JvmOverloads constructor(
             // Lazy 3D depth path takes priority over OU/SBS/duplicate — when on AND a depth
             // map has actually arrived, draw synthesised stereo. Until the first depth map
             // is available we fall through to the normal path so the picture is never blank.
-            if (lazy3d && depthReady && depthTextureId != 0) {
+            if (lazy3d && depthReady && depthTextureId != 0 && !oneEyeOnly.get()) {
                 drawStereoFromDepth()
+            } else if (sbsEnabled.get() && oneEyeOnly.get()) {
+                drawOneEye()
             } else if (sbsEnabled.get()) {
                 if (sourceIsSbs.get()) {
                     drawSbsSource()
@@ -1075,6 +1086,21 @@ class OuToSbsGlView @JvmOverloads constructor(
             GLES20.glViewport(viewport[0], viewport[1], viewport[2], viewport[3])
         }
 
+        /** One picture of the pair over the whole screen, for a screen that both eyes see. */
+        private fun drawOneEye() {
+            val viewport = IntArray(4)
+            GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, viewport, 0)
+            val sbs = sourceIsSbs.get()
+            val rect = if (resizeMode == 0) FitRect(viewport[0], viewport[1], viewport[2], viewport[3])
+            else calculateFitRect(
+                viewport[0], viewport[1], viewport[2], viewport[3],
+                getTargetAspectRatio(resizeMode, SourceLayoutRule.eyeAspect(videoAspectRatio, sbs))
+            )
+            placeEye(rect, viewport[0], viewport[1], viewport[2], viewport[3])
+            if (sbs) drawTexture(0.5f, 1f, 0f, 0f) else drawTexture(1f, 0.5f, 0f, 0.5f)
+            GLES20.glViewport(viewport[0], viewport[1], viewport[2], viewport[3])
+        }
+
         private fun drawMonoToSbs() {
             val viewport = IntArray(4)
             GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, viewport, 0)
@@ -1121,7 +1147,7 @@ class OuToSbsGlView @JvmOverloads constructor(
             val rect = if (resizeMode == 0) {
                 FitRect(eyeX, viewport[1], eyeWidth, viewport[3])
             } else {
-                val targetAspect = getTargetAspectRatio(resizeMode, perEyeAspectFromOu(videoAspectRatio))
+                val targetAspect = getTargetAspectRatio(resizeMode, SourceLayoutRule.eyeAspect(videoAspectRatio, sbs = false))
                 calculateFitRect(eyeX, viewport[1], eyeWidth, viewport[3], targetAspect)
             }
 
@@ -1157,7 +1183,7 @@ class OuToSbsGlView @JvmOverloads constructor(
                 RESIZE_MODE_SOURCE_ASPECT -> castRect(viewport, sbs = true, eye = if (left) 0 else 1)
                 else -> {
                     // SBS source per-eye native aspect is sourceAspect / 2.
-                    val targetAspect = getTargetAspectRatio(resizeMode, perEyeAspectFromSbs(videoAspectRatio))
+                    val targetAspect = getTargetAspectRatio(resizeMode, SourceLayoutRule.eyeAspect(videoAspectRatio, sbs = true))
                     calculateFitRect(eyeX, viewport[1], eyeWidth, viewport[3], targetAspect)
                 }
             }
@@ -1221,12 +1247,6 @@ class OuToSbsGlView @JvmOverloads constructor(
             val r = PcLinkFrameLayout.eyeRects(videoWidth, videoHeight, sbs, viewport[2], viewport[3])[eye]
             return FitRect(viewport[0] + r.x, viewport[1] + r.y, r.width, r.height)
         }
-
-        // For OU sources, per-eye image is full_width × half_height so its native aspect is 2× source aspect.
-        private fun perEyeAspectFromOu(sourceAspect: Float): Float = sourceAspect * 2f
-
-        // For SBS sources, per-eye image is half_width × full_height so its native aspect is source aspect / 2.
-        private fun perEyeAspectFromSbs(sourceAspect: Float): Float = sourceAspect / 2f
 
         fun updateResizeMode(mode: Int) {
             resizeMode = mode

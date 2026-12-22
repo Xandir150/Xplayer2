@@ -33,7 +33,7 @@ class SourceLayoutRuleTest {
     fun `missing size is pending and cannot force SBS on a wide panel`() {
         for (shape in listOf(SourceLayoutRule.guess(0, 0), SourceLayoutRule.guess(-1, 720))) {
             assertEquals(SourceLayoutRule.UNKNOWN, shape)
-            assertEquals(null, StereoMode.resolve(null, null, shape, ultrawide = true))
+            assertEquals(null, StereoMode.resolve(null, null, shape))
         }
     }
 
@@ -41,14 +41,21 @@ class SourceLayoutRuleTest {
     fun `OU metadata wins in either order and a provisional SBS badge never locks it out`() {
         val pending = SourceLayoutRule.UNKNOWN
         val ordinary = SourceLayoutRule.guess(1920, 1080)
-        assertEquals(StereoMode.Ou, StereoMode.resolve(null, StereoMode.Ou, pending, true))
-        val provisional = StereoMode.resolve(null, null, ordinary, true)
+        assertEquals(StereoMode.Ou, StereoMode.resolve(null, StereoMode.Ou, pending))
+        assertEquals("shown whole until the picture says more", StereoMode.Off, StereoMode.resolve(null, null, ordinary))
+        val provisional = StereoMode.resolve(null, null, ordinary, named = StereoMode.Sbs)
         assertEquals(StereoMode.Sbs, provisional)
+        assertEquals("the picture knows better than the name", StereoMode.Off,
+            StereoMode.resolve(null, null, ordinary, seen = StereoMode.Off, named = StereoMode.Sbs))
+        assertEquals("a square film is no pair", StereoMode.Off,
+            StereoMode.resolve(null, null, SourceLayoutRule.OU, seen = StereoMode.Off))
+        assertEquals("a pair with a careless flat tag", StereoMode.Sbs,
+            StereoMode.resolve(null, StereoMode.Off, ordinary, seen = StereoMode.Sbs))
         val manual = StereoMode.restoreManual(provisional!!.code, auto = true)
         assertEquals(null, manual)
-        assertEquals(StereoMode.Ou, StereoMode.resolve(manual, StereoMode.Ou, ordinary, true))
-        assertEquals(StereoMode.Ou, StereoMode.resolve(manual, null, SourceLayoutRule.OU, true))
-        assertEquals(StereoMode.Off, StereoMode.resolve(manual, StereoMode.Off, ordinary, true))
+        assertEquals(StereoMode.Ou, StereoMode.resolve(manual, StereoMode.Ou, ordinary))
+        assertEquals(StereoMode.Ou, StereoMode.resolve(manual, null, SourceLayoutRule.OU))
+        assertEquals(StereoMode.Off, StereoMode.resolve(manual, StereoMode.Off, ordinary))
     }
 
     @Test
@@ -58,7 +65,17 @@ class SourceLayoutRuleTest {
         assertEquals(StereoMode.Ou, StereoMode.restoreManual(1, auto = false))
         val manual = StereoMode.restoreManual(2, auto = false)
         for (wide in listOf(true, false)) {
-            assertEquals(StereoMode.Sbs, StereoMode.resolve(manual, StereoMode.Ou, SourceLayoutRule.OU, wide))
+            assertEquals(StereoMode.Sbs, StereoMode.resolve(manual, StereoMode.Ou, SourceLayoutRule.OU))
         }
+    }
+
+    @Test
+    fun `an eye sees the shape of the film, also when the pair was squeezed`() {
+        assertEquals("full SBS", 1.78f, SourceLayoutRule.eyeAspect(3.56f, sbs = true), 0.01f)
+        assertEquals("half SBS", 1.78f, SourceLayoutRule.eyeAspect(1.78f, sbs = true), 0.01f)
+        assertEquals("half SBS, scope", 2.4f, SourceLayoutRule.eyeAspect(2.4f, sbs = true), 0.01f)
+        assertEquals("full SBS, 4:3", 1.33f, SourceLayoutRule.eyeAspect(2.67f, sbs = true), 0.01f)
+        assertEquals("full OU", 1.78f, SourceLayoutRule.eyeAspect(0.89f, sbs = false), 0.01f)
+        assertEquals("half OU", 1.78f, SourceLayoutRule.eyeAspect(1.78f, sbs = false), 0.01f)
     }
 }
