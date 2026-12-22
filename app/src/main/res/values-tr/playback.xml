@@ -3,6 +3,7 @@
     <string name="recent_completed">İzlendi</string>
     <string name="playback_error_title">Oynatma durdu</string>
     <string name="playback_network_failure">Video akışı okunamadı. Ağı ve sunucuyu kontrol edip tekrar deneyin.</string>
+    <string name="playback_partial_file">Dosya eksik. Bittiği yere kadar oynatılır, ileri veya geri sarılamaz.</string>
     <string name="playback_link_failure">Bağlantının süresi dolmuş veya erişim reddedilmiş olabilir.</string>
     <string name="playback_format_failure">Video çözülemedi. Dosya hasarlı olabilir veya desteklenmeyen bir biçim kullanıyor olabilir.</string>
     <string name="playback_generic_failure">Bu video oynatılamadı.</string>

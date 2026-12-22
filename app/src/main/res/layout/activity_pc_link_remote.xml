@@ -178,7 +178,7 @@
                 android:layout_height="48dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:src="@android:drawable/ic_media_previous"
-                android:tint="@color/rc_on_surface"
+                app:tint="@color/rc_on_surface"
                 android:scaleType="centerInside"
                 android:contentDescription="@string/pclink_media_previous" />
 
@@ -188,7 +188,7 @@
                 android:layout_height="48dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:src="@drawable/ic_media_play_pause_24"
-                android:tint="?attr/colorPrimary"
+                app:tint="?attr/colorPrimary"
                 android:scaleType="centerInside"
                 android:contentDescription="@string/pclink_media_play_pause" />
 
@@ -198,7 +198,7 @@
                 android:layout_height="48dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:src="@android:drawable/ic_media_next"
-                android:tint="@color/rc_on_surface"
+                app:tint="@color/rc_on_surface"
                 android:scaleType="centerInside"
                 android:contentDescription="@string/pclink_media_next" />
 
@@ -208,7 +208,7 @@
                 android:layout_height="48dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:src="@drawable/ic_volume_down_24"
-                android:tint="@color/rc_on_surface"
+                app:tint="@color/rc_on_surface"
                 android:scaleType="centerInside"
                 android:contentDescription="@string/pclink_media_volume_down" />
 
@@ -218,7 +218,7 @@
                 android:layout_height="48dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:src="@drawable/ic_volume_up_24"
-                android:tint="@color/rc_on_surface"
+                app:tint="@color/rc_on_surface"
                 android:scaleType="centerInside"
                 android:contentDescription="@string/pclink_media_volume_up" />
 
@@ -228,7 +228,7 @@
                 android:layout_height="48dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:src="@drawable/ic_volume_mute_24"
-                android:tint="@color/rc_on_surface"
+                app:tint="@color/rc_on_surface"
                 android:scaleType="centerInside"
                 android:contentDescription="@string/pclink_media_mute" />
         </com.teleteh.xplayer2.ui.fold.RemoteActionRow>
@@ -725,7 +725,7 @@
                             android:layout_width="24dp"
                             android:layout_height="24dp"
                             android:importantForAccessibility="no"
-                            android:tint="@color/rc_secondary"
+                            app:tint="@color/rc_secondary"
                             android:src="@drawable/ic_chevron_down_24" />
                     </LinearLayout>
 

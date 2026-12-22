@@ -57,6 +57,10 @@
     <string name="remote_tilt_lock">Lying down</string>
     <string name="remote_curved">Curved</string>
     <string name="remote_lock_screen">Lock screen</string>
+    <string name="remote_lock">Lock</string>
+    <string name="remote_depth">Depth %1$d%%</string>
+    <string name="remote_depth_less">Less depth</string>
+    <string name="remote_depth_more">More depth</string>
     <string name="remote_lock_hint">Hold the lock to unlock</string>
     <string name="remote_pocket_mode">Pocket mode</string>
     <string name="remote_pocket_hint">Cover the top of the phone (pocket, or face down) and its screen switches off while the glasses keep playing. The power button would stop the glasses too.</string>

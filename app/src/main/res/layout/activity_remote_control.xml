@@ -125,7 +125,7 @@
                             android:layout_height="48dp"
                             android:background="?attr/selectableItemBackgroundBorderless"
                             android:src="@android:drawable/ic_media_rew"
-                            android:tint="@color/rc_on_surface"
+                            app:tint="@color/rc_on_surface"
                             android:scaleType="centerInside"
                             android:contentDescription="@string/player_rewind" />
 
@@ -135,7 +135,7 @@
                             android:layout_height="60dp"
                             android:background="@drawable/bg_play_fab"
                             android:src="@android:drawable/ic_media_pause"
-                            android:tint="@android:color/white"
+                            app:tint="@android:color/white"
                             android:scaleType="centerInside"
                             android:contentDescription="@string/player_play_pause" />
 
@@ -145,7 +145,7 @@
                             android:layout_height="48dp"
                             android:background="?attr/selectableItemBackgroundBorderless"
                             android:src="@android:drawable/ic_media_ff"
-                            android:tint="@color/rc_on_surface"
+                            app:tint="@color/rc_on_surface"
                             android:scaleType="centerInside"
                             android:contentDescription="@string/player_forward" />
                     </com.teleteh.xplayer2.ui.fold.TransportLayout>
@@ -348,6 +348,52 @@
                             android:visibility="gone" />
                     </com.teleteh.xplayer2.ui.fold.RemoteActionRow>
 
+                    <!-- Depth of a converted 2D film; only in that mode. -->
+                    <LinearLayout
+                        android:id="@+id/rowDepth"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:gravity="center_vertical"
+                        android:baselineAligned="false"
+                        android:orientation="horizontal"
+                        android:visibility="gone">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnDepthLess"
+                            style="@style/Widget.XPlayer.RemoteRow"
+                            android:gravity="center"
+                            android:paddingStart="0dp"
+                            android:paddingEnd="0dp"
+                            android:textSize="22sp"
+                            android:layout_width="0dp"
+                            android:layout_weight="1"
+                            android:layout_height="48dp"
+                            android:contentDescription="@string/remote_depth_less"
+                            android:text="−" />
+
+                        <TextView
+                            android:id="@+id/tvDepth"
+                            android:layout_width="0dp"
+                            android:layout_weight="2"
+                            android:layout_height="wrap_content"
+                            android:gravity="center"
+                            android:textAppearance="@style/TextAppearance.XPlayer.Section" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnDepthMore"
+                            style="@style/Widget.XPlayer.RemoteRow"
+                            android:layout_width="0dp"
+                            android:layout_weight="1"
+                            android:layout_height="48dp"
+                            android:contentDescription="@string/remote_depth_more"
+                            android:gravity="center"
+                            android:paddingStart="0dp"
+                            android:paddingEnd="0dp"
+                            android:textSize="22sp"
+                            android:text="+" />
+                    </LinearLayout>
+
                     <!-- The glasses' own 2D/3D mode; only for glasses the app can switch or explain. -->
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnGlasses"
@@ -363,19 +409,17 @@
                     <!-- Row: world-fixed screen (3-DoF) | re-centre (only while it is on). Labels are
                          kept to one short word: half a row is narrow once the icon is in it, and a
                          label that wraps makes its button taller than its neighbour. -->
-                    <LinearLayout
+                    <com.teleteh.xplayer2.ui.fold.RemoteActionRow
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:baselineAligned="false"
-                        android:orientation="horizontal">
+                        android:layout_marginTop="6dp">
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnHeadLock"
                             style="@style/Widget.XPlayer.RemoteRow"
-                            android:layout_width="0dp"
-                            android:layout_weight="1"
-                            android:layout_height="48dp"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
                             android:text="@string/remote_head_lock_follow"
                             android:maxLines="1"
                             android:ellipsize="end"
@@ -385,15 +429,14 @@
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnRecenter"
                             style="@style/Widget.XPlayer.RemoteRow"
-                            android:layout_width="0dp"
-                            android:layout_weight="1"
-                            android:layout_height="48dp"
-                            android:layout_marginStart="8dp"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
                             android:text="@string/remote_recenter"
                             android:maxLines="1"
                             android:ellipsize="end"
                             app:icon="@drawable/ic_recenter_24" />
-                    </LinearLayout>
+                    </com.teleteh.xplayer2.ui.fold.RemoteActionRow>
 
                     <!-- Row: pinned-screen size (only while the world-fixed screen is on). -->
                     <LinearLayout
@@ -441,20 +484,18 @@
                     </LinearLayout>
 
                     <!-- Row: tilt lock | curved screen (only while the world-fixed screen is on). -->
-                    <LinearLayout
+                    <com.teleteh.xplayer2.ui.fold.RemoteActionRow
                         android:id="@+id/rowScreenShape"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:baselineAligned="false"
-                        android:orientation="horizontal">
+                        android:layout_marginTop="6dp">
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnTiltLock"
                             style="@style/Widget.XPlayer.RemoteRow"
-                            android:layout_width="0dp"
-                            android:layout_weight="1"
-                            android:layout_height="48dp"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
                             android:text="@string/remote_tilt_lock"
                             android:maxLines="1"
                             android:ellipsize="end"
@@ -463,27 +504,14 @@
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnCurved"
                             style="@style/Widget.XPlayer.RemoteRow"
-                            android:layout_width="0dp"
-                            android:layout_weight="1"
-                            android:layout_height="48dp"
-                            android:layout_marginStart="8dp"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
                             android:text="@string/remote_curved"
                             android:maxLines="1"
                             android:ellipsize="end"
                             android:checkable="true" />
-                    </LinearLayout>
-
-                    <!-- Lock screen: black and touch-proof until the lock is held. -->
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnLockScreen"
-                        style="@style/Widget.XPlayer.RemoteRow"
-                        android:layout_width="match_parent"
-                        android:layout_height="48dp"
-                        android:layout_marginTop="6dp"
-                        android:text="@string/remote_lock_screen"
-                        android:maxLines="1"
-                        android:ellipsize="end"
-                        app:icon="@drawable/ic_lock_24" />
+                    </com.teleteh.xplayer2.ui.fold.RemoteActionRow>
 
                     <!-- Pocket mode: phone screen off when covered, glasses stay on. -->
                     <com.google.android.material.button.MaterialButton
@@ -497,11 +525,22 @@
                         android:ellipsize="end"
                         android:checkable="true" />
 
-                    <!-- Row: aspect ratio | quality (quality appears only for multi-quality sources). -->
+                    <!-- Row: lock screen (black and touch-proof until the lock is held) | aspect ratio |
+                         quality (only for multi-quality sources). -->
                     <com.teleteh.xplayer2.ui.fold.RemoteActionRow
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnLockScreen"
+                            style="@style/Widget.XPlayer.RemoteRow"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
+                            android:contentDescription="@string/remote_lock_screen"
+                            android:text="@string/remote_lock"
+                            app:icon="@drawable/ic_lock_24" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnResizeMode"

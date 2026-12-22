@@ -35,7 +35,7 @@ import java.util.concurrent.TimeUnit
  * Remote control activity for controlling video playback on external display.
  * This activity runs on the phone screen while PlayerActivity runs on glasses/external display.
  */
-@UnstableApi
+@androidx.annotation.OptIn(UnstableApi::class)
 class RemoteControlActivity : AppCompatActivity() {
 
     private val failureDialog = PlaybackFailureDialog(this)
@@ -61,6 +61,10 @@ class RemoteControlActivity : AppCompatActivity() {
     private lateinit var btnHeadLock: MaterialButton
     private lateinit var btnRecenter: MaterialButton
     private lateinit var rowScreenSize: View
+    private lateinit var rowDepth: View
+    private lateinit var tvDepth: TextView
+    private lateinit var btnDepthLess: MaterialButton
+    private lateinit var btnDepthMore: MaterialButton
     private lateinit var rowScreenShape: View
     private lateinit var btnTiltLock: MaterialButton
     private lateinit var btnCurved: MaterialButton
@@ -321,6 +325,22 @@ class RemoteControlActivity : AppCompatActivity() {
             updateButtons()
         }
 
+        // Depth of a converted 2D film.
+        rowDepth = findViewById(R.id.rowDepth)
+        tvDepth = findViewById(R.id.tvDepth)
+        btnDepthLess = findViewById(R.id.btnDepthLess)
+        btnDepthMore = findViewById(R.id.btnDepthMore)
+        btnDepthLess.setOnClickListener {
+            hapticTick()
+            PlayerActivity.currentInstance?.stepLazy3dStrength(-1)
+            updateButtons()
+        }
+        btnDepthMore.setOnClickListener {
+            hapticTick()
+            PlayerActivity.currentInstance?.stepLazy3dStrength(1)
+            updateButtons()
+        }
+
         // Resize mode cycle (mirrors the overlay button on the goggles side)
         btnResizeMode.setOnClickListener {
             hapticClick()
@@ -388,11 +408,10 @@ class RemoteControlActivity : AppCompatActivity() {
         // video — confusing for users and looks like a second concurrent player.
         onBackPressedDispatcher.addCallback(this) {
             if (lockOverlay.isLocked) return@addCallback   // a back swipe in a pocket is not a wish
-            val intent = Intent(this@RemoteControlActivity, MainActivity::class.java).apply {
-                // The library ends the film when it comes up, with the position saved.
-                addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            }
-            DisplayUtils.startOnPrimaryDisplay(this@RemoteControlActivity, intent)
+            // The library ends the film when it comes up, with the position saved.
+            DisplayUtils.startOnPrimaryDisplay(
+                this@RemoteControlActivity, PlayerActivity.libraryIntent(this@RemoteControlActivity)
+            )
             finish()
         }
     }
@@ -963,6 +982,14 @@ class RemoteControlActivity : AppCompatActivity() {
         tvScreenSize.text = getString(
             R.string.remote_screen_size, Math.round(player.headLockScale() * 100f)
         )
+
+        rowDepth.visibility = if (player.isLazy3dEnabled()) View.VISIBLE else View.GONE
+        val depth = player.lazy3dStrength()
+        tvDepth.text = getString(R.string.remote_depth, depth)
+        for ((button, on) in listOf(btnDepthLess to (depth > Lazy3dStrength.MIN), btnDepthMore to (depth < Lazy3dStrength.MAX))) {
+            button.isEnabled = on
+            button.alpha = if (on) 1f else 0.4f
+        }
 
         // Resize mode (Auto/16:9/...). Label only — no checked state.
         btnResizeMode.text = player.getResizeModeLabel()

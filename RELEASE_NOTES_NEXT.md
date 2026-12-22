@@ -1,0 +1,31 @@
+# XPlayer2: next release
+
+## 3D
+
+- The glasses switch between 2D and 3D by themselves when a film needs it, at the highest refresh
+  rate they have. The remote has the same list of modes as the main screen.
+- 3D films without a tag in the name are recognised from the picture.
+- 2D→3D is deeper than before, and the remote has a new depth control (100 to 225%), asked for in issue 13.
+- On the phone held upright, a 3D film is shown as one normal picture.
+
+## Screen that stays in place (3DoF)
+
+- The screen no longer drifts away.
+- Turned on for the first time, it follows you and is curved. Your own choice is kept.
+
+## Remote
+
+- Screen lock and aspect ratio share one row.
+
+## Films and links
+
+- A film stops when you take the glasses off, unplug them or go back to the library, and goes on
+  from the same place later.
+- A partly downloaded mkv plays up to where it ends.
+- Links to video files and playlists by their extension open in the app.
+- The same link can be opened again after the film was closed.
+
+## Network
+
+- Old network drives are found again. Logins for network sources are saved.
+- PC Link is encrypted. Update the server on the PC as well.

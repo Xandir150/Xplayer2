@@ -78,4 +78,11 @@ class SourceLayoutRuleTest {
         assertEquals("full OU", 1.78f, SourceLayoutRule.eyeAspect(0.89f, sbs = false), 0.01f)
         assertEquals("half OU", 1.78f, SourceLayoutRule.eyeAspect(1.78f, sbs = false), 0.01f)
     }
+
+    @Test
+    fun `an upright phone and an unfolded one show one picture, a lying phone the pair`() {
+        assertEquals(true, SourceLayoutRule.tooNarrowForPair(411, 860))
+        assertEquals(true, SourceLayoutRule.tooNarrowForPair(840, 720))
+        assertEquals(false, SourceLayoutRule.tooNarrowForPair(860, 411))
+    }
 }

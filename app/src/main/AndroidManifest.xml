@@ -123,7 +123,11 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
 
-                <data android:mimeType="application/x-mpegURL" />
+                <!-- Android compares types with the case they were sent in, and this is a usual one. -->
+                <data
+                    android:mimeType="application/x-mpegURL"
+                    tools:ignore="AppLinkUrlError" />
+                <data android:mimeType="application/x-mpegurl" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -133,170 +137,72 @@
 
                 <data android:mimeType="application/vnd.apple.mpegurl" />
             </intent-filter>
-            <!-- Catch http/https HLS links by URL extension when MIME type is missing -->
+            <!-- Links to a file by its extension, without a MIME type. The suffix is known from
+                 Android 12; the patterns before it allow for up to two other dots in the path. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
 
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
 
-                <data
-                    android:scheme="http"
-                    android:sspPattern=".*\\.m3u8(\?.*)?" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-
-                <data
-                    android:scheme="https"
-                    android:sspPattern=".*\\.m3u8(\?.*)?" />
-            </intent-filter>
-            <!-- Same, but allow unknown MIME via */* -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-
-                <data android:mimeType="*/*" />
-                <data
-                    android:scheme="http"
-                    android:sspPattern=".*\\.m3u8(\?.*)?" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-
-                <data android:mimeType="*/*" />
-                <data
-                    android:scheme="https"
-                    android:sspPattern=".*\\.m3u8(\?.*)?" />
-            </intent-filter>
-            <!-- Some apps send VIEW with application/octet-stream or text/plain -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-
-                <data android:mimeType="application/octet-stream" />
-                <data
-                    android:scheme="http"
-                    android:sspPattern=".*\\.m3u8(\?.*)?" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-
-                <data android:mimeType="application/octet-stream" />
-                <data
-                    android:scheme="https"
-                    android:sspPattern=".*\\.m3u8(\?.*)?" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-
-                <data android:mimeType="text/plain" />
-                <data
-                    android:scheme="http"
-                    android:sspPattern=".*\\.m3u8(\?.*)?" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-
-                <data android:mimeType="text/plain" />
-                <data
-                    android:scheme="https"
-                    android:sspPattern=".*\\.m3u8(\?.*)?" />
-            </intent-filter>
-
-            <!-- Selective: common direct video links over HTTP/HTTPS (no MIME required) -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-
-                <data
-                    android:scheme="http"
-                    android:sspPattern=".*\\.(mp4|MP4)(\?.*)?" />
-                <data
-                    android:scheme="http"
-                    android:sspPattern=".*\\.(mkv|MKV)(\?.*)?" />
-                <data
-                    android:scheme="http"
-                    android:sspPattern=".*\\.(avi|AVI)(\?.*)?" />
-                <data
-                    android:scheme="http"
-                    android:sspPattern=".*\\.(mov|MOV)(\?.*)?" />
-                <data
-                    android:scheme="http"
-                    android:sspPattern=".*\\.(webm|WEBM)(\?.*)?" />
-                <data
-                    android:scheme="http"
-                    android:sspPattern=".*\\.(ts|TS)(\?.*)?" />
-                <data
-                    android:scheme="http"
-                    android:sspPattern=".*\\.(m4v|M4V)(\?.*)?" />
-                <data
-                    android:scheme="http"
-                    android:sspPattern=".*\\.(flv|FLV)(\?.*)?" />
-                <data
-                    android:scheme="http"
-                    android:sspPattern=".*\\.(mpg|MPG)(\?.*)?" />
-                <data
-                    android:scheme="http"
-                    android:sspPattern=".*\\.(mpeg|MPEG)(\?.*)?" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-
-                <data
-                    android:scheme="https"
-                    android:sspPattern=".*\\.(mp4|MP4)(\?.*)?" />
-                <data
-                    android:scheme="https"
-                    android:sspPattern=".*\\.(mkv|MKV)(\?.*)?" />
-                <data
-                    android:scheme="https"
-                    android:sspPattern=".*\\.(avi|AVI)(\?.*)?" />
-                <data
-                    android:scheme="https"
-                    android:sspPattern=".*\\.(mov|MOV)(\?.*)?" />
-                <data
-                    android:scheme="https"
-                    android:sspPattern=".*\\.(webm|WEBM)(\?.*)?" />
-                <data
-                    android:scheme="https"
-                    android:sspPattern=".*\\.(ts|TS)(\?.*)?" />
-                <data
-                    android:scheme="https"
-                    android:sspPattern=".*\\.(m4v|M4V)(\?.*)?" />
-                <data
-                    android:scheme="https"
-                    android:sspPattern=".*\\.(flv|FLV)(\?.*)?" />
-                <data
-                    android:scheme="https"
-                    android:sspPattern=".*\\.(mpg|MPG)(\?.*)?" />
-                <data
-                    android:scheme="https"
-                    android:sspPattern=".*\\.(mpeg|MPEG)(\?.*)?" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+                <data android:host="*" />
+                <data android:pathSuffix=".mp4" />
+                <data android:pathSuffix=".MP4" />
+                <data android:pathPattern=".*\\.mp4" />
+                <data android:pathPattern=".*\\..*\\.mp4" />
+                <data android:pathPattern=".*\\..*\\..*\\.mp4" />
+                <data android:pathSuffix=".mkv" />
+                <data android:pathSuffix=".MKV" />
+                <data android:pathPattern=".*\\.mkv" />
+                <data android:pathPattern=".*\\..*\\.mkv" />
+                <data android:pathPattern=".*\\..*\\..*\\.mkv" />
+                <data android:pathSuffix=".avi" />
+                <data android:pathSuffix=".AVI" />
+                <data android:pathPattern=".*\\.avi" />
+                <data android:pathPattern=".*\\..*\\.avi" />
+                <data android:pathPattern=".*\\..*\\..*\\.avi" />
+                <data android:pathSuffix=".mov" />
+                <data android:pathSuffix=".MOV" />
+                <data android:pathPattern=".*\\.mov" />
+                <data android:pathPattern=".*\\..*\\.mov" />
+                <data android:pathPattern=".*\\..*\\..*\\.mov" />
+                <data android:pathSuffix=".webm" />
+                <data android:pathSuffix=".WEBM" />
+                <data android:pathPattern=".*\\.webm" />
+                <data android:pathPattern=".*\\..*\\.webm" />
+                <data android:pathPattern=".*\\..*\\..*\\.webm" />
+                <data android:pathSuffix=".ts" />
+                <data android:pathSuffix=".TS" />
+                <data android:pathPattern=".*\\.ts" />
+                <data android:pathPattern=".*\\..*\\.ts" />
+                <data android:pathPattern=".*\\..*\\..*\\.ts" />
+                <data android:pathSuffix=".m4v" />
+                <data android:pathSuffix=".M4V" />
+                <data android:pathPattern=".*\\.m4v" />
+                <data android:pathPattern=".*\\..*\\.m4v" />
+                <data android:pathPattern=".*\\..*\\..*\\.m4v" />
+                <data android:pathSuffix=".flv" />
+                <data android:pathSuffix=".FLV" />
+                <data android:pathPattern=".*\\.flv" />
+                <data android:pathPattern=".*\\..*\\.flv" />
+                <data android:pathPattern=".*\\..*\\..*\\.flv" />
+                <data android:pathSuffix=".mpg" />
+                <data android:pathSuffix=".MPG" />
+                <data android:pathPattern=".*\\.mpg" />
+                <data android:pathPattern=".*\\..*\\.mpg" />
+                <data android:pathPattern=".*\\..*\\..*\\.mpg" />
+                <data android:pathSuffix=".mpeg" />
+                <data android:pathSuffix=".MPEG" />
+                <data android:pathPattern=".*\\.mpeg" />
+                <data android:pathPattern=".*\\..*\\.mpeg" />
+                <data android:pathPattern=".*\\..*\\..*\\.mpeg" />
+                <data android:pathSuffix=".m3u8" />
+                <data android:pathSuffix=".M3U8" />
+                <data android:pathPattern=".*\\.m3u8" />
+                <data android:pathPattern=".*\\..*\\.m3u8" />
+                <data android:pathPattern=".*\\..*\\..*\\.m3u8" />
             </intent-filter>
 
             <!-- Aggressive: appear for nearly any http/https link regardless of MIME/type -->

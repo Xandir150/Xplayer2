@@ -55,6 +55,10 @@
     <string name="remote_tilt_lock">Лёжа</string>
     <string name="remote_curved">Изогнутый</string>
     <string name="remote_lock_screen">Заблокировать экран</string>
+    <string name="remote_lock">Блокировка</string>
+    <string name="remote_depth">Глубина %1$d%%</string>
+    <string name="remote_depth_less">Уменьшить глубину</string>
+    <string name="remote_depth_more">Увеличить глубину</string>
     <string name="remote_lock_hint">Удерживайте замок, чтобы разблокировать</string>
     <string name="remote_pocket_mode">Режим «в кармане»</string>
     <string name="remote_pocket_hint">Закройте верх телефона (в кармане или экраном вниз) — его экран погаснет, а очки продолжат показывать. Кнопка питания выключит и очки.</string>
