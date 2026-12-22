@@ -13,7 +13,7 @@ import java.util.regex.Pattern
 
 /**
  * Extracts direct video stream URLs from various video hosting services.
- * Supported: ok.ru, vkvideo.ru, vk.com/video
+ * Supported: ok.ru, vkvideo.ru, vk.com/video, vk.ru/video
  */
 object VideoStreamExtractor {
 
@@ -48,14 +48,18 @@ object VideoStreamExtractor {
     /** [host] is [domain] or one of its subdomains; a substring match also took `book.ru` for `ok.ru`. */
     private fun hostIs(host: String, domain: String) = host == domain || host.endsWith(".$domain")
 
+    /** On vkvideo.ru everything is a video; the social network's own domains need a video path. */
+    internal fun isVkVideo(host: String, path: String?): Boolean =
+        hostIs(host, "vkvideo.ru") ||
+                ((hostIs(host, "vk.com") || hostIs(host, "vk.ru")) && path?.contains("video") == true)
+
     /**
      * Checks if the given URI is from a supported video hosting service.
      */
     fun isSupported(uri: Uri, youtubeEnabled: Boolean = false): Boolean {
         val host = uri.host?.lowercase() ?: return false
         return hostIs(host, "ok.ru") ||
-                hostIs(host, "vkvideo.ru") ||
-                (hostIs(host, "vk.com") && uri.path?.contains("video") == true) ||
+                isVkVideo(host, uri.path) ||
                 (youtubeEnabled && isYouTubeUrl(uri))
     }
 
@@ -69,8 +73,7 @@ object VideoStreamExtractor {
         try {
             val result = when {
                 hostIs(host, "ok.ru") -> extractOkRu(uri)
-                hostIs(host, "vkvideo.ru") -> extractVkVideo(uri)
-                hostIs(host, "vk.com") && uri.path?.contains("video") == true -> extractVkVideo(uri)
+                isVkVideo(host, uri.path) -> extractVkVideo(uri)
                 youtubeEnabled && isYouTubeUrl(uri) -> extractYouTube(uri)
                 else -> null
             }

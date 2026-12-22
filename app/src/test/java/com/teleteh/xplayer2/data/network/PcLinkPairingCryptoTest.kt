@@ -11,6 +11,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 
 /**
  * Cross-implementation known-answer tests for [PcLinkPairingCrypto].
@@ -244,6 +245,21 @@ class PcLinkPairingCryptoTest {
         }
         assertEquals("004 217", PcLinkPairingCrypto.formatSas("004217"))
         assertEquals("893 122", PcLinkPairingCrypto.formatSas("893122"))
+    }
+
+    /** The user compares the code with the PC's, which always shows 0-9. */
+    @Test
+    fun sasDigitsDoNotFollowThePhonesLanguage() {
+        val prk = Hkdf.sha256("seed".toByteArray())
+        val expected = PcLinkPairingCrypto.sas(prk)
+        val before = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("ar-EG-u-nu-arab"))
+            assertEquals(expected, PcLinkPairingCrypto.sas(prk))
+            assertTrue(expected.all { it in '0'..'9' })
+        } finally {
+            Locale.setDefault(before)
+        }
     }
 
     @Test

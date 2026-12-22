@@ -2,16 +2,21 @@ package com.teleteh.xplayer2.data.network
 
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import java.net.InetSocketAddress
+import java.net.ServerSocket
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.concurrent.thread
 
 /** DlnaBrowser against a real local HTTP server that speaks just enough ContentDirectory. */
 class DlnaBrowserTest {
@@ -135,6 +140,118 @@ class DlnaBrowserTest {
             runBlocking { DlnaBrowser().browse("file:///etc/passwd", "0") }
             fail("expected DlnaBrowseException")
         } catch (_: DlnaBrowser.DlnaBrowseException) {
+        }
+    }
+
+    /** Microsoft's server: every out argument carries a data type attribute. */
+    @Test fun acceptsAttributesAndPrefixesOnTheAnswerTags() {
+        val dt = "xmlns:dt=\"urn:schemas-microsoft-com:datatypes\" dt:dt="
+        handler = { ex, start, count ->
+            val n = minOf(count, 250 - start)
+            reply(ex, 200, page(start, n, 250)
+                .replace("<Result>", "<Result $dt\"string\">")
+                .replace("<NumberReturned>", "<m:NumberReturned $dt\"ui4\">").replace("</NumberReturned>", "</m:NumberReturned>")
+                .replace("<TotalMatches>", "<TotalMatches $dt\"ui4\">"))
+        }
+        val res = runBlocking { DlnaBrowser().browse(url, "0") }
+        assertEquals(250, res.items.size)
+        assertEquals(listOf(0 to 200, 200 to 200), requests.toList())
+        assertEquals("video/mp4", res.items.first().mime)
+    }
+
+    @Test fun acceptsAPrefixOnResult() {
+        handler = { ex, _, _ ->
+            reply(ex, 200, page(0, 1, 1).replace("<Result>", "<u:Result>").replace("</Result>", "</u:Result>"))
+        }
+        assertEquals(1, runBlocking { DlnaBrowser().browse(url, "0") }.items.size)
+    }
+
+    @Test fun listsContainersAndEscapesRawFileNamesInUrls() {
+        val didl = "<DIDL-Lite><container id=\"7\" parentID=\"0\" childCount=\"2\"><dc:title>Films &amp; more</dc:title></container>" +
+            "<container parentID=\"0\" id=\"8&amp;x\"><dc:title/></container>" +
+            "<item id=\"9\" refID=\"1\"><dc:title>M</dc:title><res>http://h/My Movie [1].mp4</res></item>" +
+            "<item id=\"10\"><dc:title>N</dc:title><res>http://h/Movie#1.mkv</res></item></DIDL-Lite>"
+        handler = { ex, _, _ ->
+            val escaped = didl.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            reply(ex, 200, "<Result>$escaped</Result><NumberReturned>3</NumberReturned><TotalMatches>3</TotalMatches>")
+        }
+        val res = runBlocking { DlnaBrowser().browse(url, "0") }
+        assertEquals(
+            listOf(DlnaBrowser.Container("7", "0", "Films & more"), DlnaBrowser.Container("8&x", "0", "8&x")),
+            res.containers
+        )
+        assertEquals(listOf("http://h/My%20Movie%20%5B1%5D.mp4", "http://h/Movie%231.mkv"), res.items.map { it.resUrl })
+    }
+
+    private fun describe(body: String): String? {
+        server.createContext("/desc.xml") { ex -> reply(ex, 200, body); ex.close() }
+        return runBlocking {
+            DlnaBrowser().resolveContentDirectoryControlUrl("http://127.0.0.1:${server.address.port}/desc.xml")
+        }
+    }
+
+    @Test fun findsTheContentDirectoryAmongServices() {
+        val control = describe("<root><URLBase>http://10.0.0.2:80/</URLBase><serviceList>" +
+            "<service><serviceType>urn:x:ConnectionManager:1</serviceType><controlURL>/cm</controlURL></service>" +
+            "<service><serviceType>urn:x:ContentDirectory:1</serviceType><controlurl> /cd </controlurl></service>" +
+            "</serviceList></root>")
+        assertEquals("http://10.0.0.2:80/cd", control)
+    }
+
+    /** Each of these took a lazy regex time quadratic in the size: minutes at 2 MB. */
+    @Test(timeout = 20_000) fun hostileDescriptionsAreScannedInLinearTime() {
+        assertNull(describe("<service>".repeat(200_000)))
+        server.removeContext("/desc.xml")
+        assertNull(describe("<service".repeat(200_000)))
+        server.removeContext("/desc.xml")
+        assertNull(describe("<service>" + "<serviceType>".repeat(140_000) + "</service>"))
+    }
+
+    /** A peer that sends one more header byte before every read timeout, for ever. */
+    private fun withTrickler(block: (String) -> Unit) {
+        ServerSocket(0).use { listener ->
+            thread(isDaemon = true) {
+                try {
+                    while (true) {
+                        val peer = listener.accept()
+                        thread(isDaemon = true) {
+                            try {
+                                peer.getOutputStream().write("HTTP/1.1 200 OK\r\nX: ".toByteArray())
+                                while (true) {
+                                    peer.getOutputStream().write('x'.code)
+                                    Thread.sleep(20)
+                                }
+                            } catch (_: Exception) {
+                            }
+                        }
+                    }
+                } catch (_: Exception) {
+                }
+            }
+            block("http://127.0.0.1:${listener.localPort}/x")
+        }
+    }
+
+    @Test(timeout = 20_000) fun aHeaderTrickleEndsAtTheDeadline() = withTrickler { slow ->
+        val browser = DlnaBrowser(descriptionDeadlineMs = 300, pageDeadlineMs = 300)
+        assertNull(runBlocking { browser.resolveContentDirectoryControlUrl(slow) })
+        try {
+            runBlocking { browser.browse(slow, "0") }
+            fail("expected DlnaBrowseException")
+        } catch (e: DlnaBrowser.DlnaBrowseException) {
+            assertEquals("Response took too long", e.message)
+        }
+    }
+
+    @Test(timeout = 20_000) fun cancellingEndsABlockedReadAndIsNotAnError() = withTrickler { slow ->
+        for (call in listOf<suspend DlnaBrowser.() -> Unit>(
+            { browse(slow, "0") }, { resolveContentDirectoryControlUrl(slow) }
+        )) {
+            try {
+                runBlocking { withTimeout(300) { DlnaBrowser(600_000, 600_000).call() } }
+                fail("expected cancellation")
+            } catch (_: CancellationException) {
+            }
         }
     }
 }

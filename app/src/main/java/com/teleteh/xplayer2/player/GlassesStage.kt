@@ -41,6 +41,9 @@ object GlassesStage {
         /** What this is showing *right now*. */
         val glassesUse: Use
 
+        /** Its picture is on the external panel, also while the activity itself is stopped. */
+        val holdsPanel: Boolean get() = false
+
         /**
          * End it and get out of the way: stop the playback or the PC Link session, drop the
          * external presentation, finish. Called on the main thread, and allowed to unregister
@@ -51,6 +54,12 @@ object GlassesStage {
     }
 
     private val occupants = ArrayList<Occupant>()
+
+    /** Told when an occupant has let go of the panel, so the menu in front can take it back. */
+    var onPanelReleased: (() -> Unit)? = null
+
+    /** True while a film or a desktop is on the panel: nothing else may be put over it. */
+    val panelInUse: Boolean get() = occupants.any { it.holdsPanel }
 
     /** Main thread only, like every Android lifecycle callback that drives it. */
     fun register(occupant: Occupant) {
@@ -63,6 +72,16 @@ object GlassesStage {
 
     /** Live occupants, newest last. Test seam and diagnostics — never mutate through it. */
     val current: List<Occupant> get() = occupants.toList()
+
+    /**
+     * The library has come to the front: a film on the glasses ends, as with Stop. Not a desktop, whose
+     * own remote ends it when it is left.
+     */
+    fun endFilm() {
+        for (occupant in occupants.toList()) {
+            if (occupant.holdsPanel && occupant.glassesUse == Use.LOCAL_VIDEO) occupant.releaseGlasses()
+        }
+    }
 
     /**
      * [claimant] is taking the glasses. Everything else showing anything comes off first.

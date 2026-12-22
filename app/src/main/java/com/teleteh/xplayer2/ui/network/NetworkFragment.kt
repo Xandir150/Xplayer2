@@ -13,7 +13,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Toast
-import androidx.activity.addCallback
+import androidx.activity.OnBackPressedCallback
 import androidx.core.net.toUri
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
@@ -23,9 +23,11 @@ import com.google.android.material.floatingactionbutton.FloatingActionButton
 import com.teleteh.xplayer2.R
 import com.teleteh.xplayer2.data.network.DlnaBrowser
 import com.teleteh.xplayer2.data.network.DlnaDiscovery
+import com.teleteh.xplayer2.data.network.Lan
 import com.teleteh.xplayer2.data.network.NetworkItem
 import com.teleteh.xplayer2.data.network.SmbClient
 import com.teleteh.xplayer2.data.network.SmbCredentials
+import com.teleteh.xplayer2.data.network.SmbDiscovery
 import com.teleteh.xplayer2.data.network.SmbStorage
 import com.teleteh.xplayer2.data.network.WebSourceStore
 import com.teleteh.xplayer2.data.network.WebSourceType
@@ -37,9 +39,12 @@ import com.teleteh.xplayer2.ui.util.DisplayUtils
 import com.teleteh.xplayer2.util.WebSourceClassifier
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
@@ -51,6 +56,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
     private lateinit var webSourceStore: WebSourceStore
     private val items = mutableListOf<NetworkItem>()
     private val discovery = DlnaDiscovery()
+    private val smbDiscovery = SmbDiscovery()
     private val dlnaBrowser = DlnaBrowser()
     private var multicastLock: WifiManager.MulticastLock? = null
     private var currentDlnaControlUrl: String? = null
@@ -59,6 +65,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
     private val smbClient by lazy { SmbClient(requireContext()) }
     private val navigation = FolderNavigation()
     private val discoveredDevices = mutableListOf<NetworkItem.DlnaDevice>()
+    private val discoveredServers = mutableListOf<NetworkItem.SmbServer>()
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -77,6 +84,10 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
                 when (item) {
                     is NetworkItem.SmbShare -> smbStorage.remove(item.name)
                     is NetworkItem.WebSource -> webSourceStore.remove(item.url)
+                    is NetworkItem.SmbServer -> {
+                        smbStorage.forgetCredentials(item.host)
+                        Toast.makeText(requireContext(), R.string.smb_login_forgotten, Toast.LENGTH_SHORT).show()
+                    }
                     else -> {}
                 }
                 reloadShares()
@@ -208,35 +219,57 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
         // Start discovery with multicast lock
         startDiscovery()
 
-        // Back navigation within SMB and DLNA
-        requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner) {
-            if (navigation.smb != null) {
+        requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, backCallback)
+    }
+
+    /**
+     * Back navigation within SMB and DLNA. Enabled only while there is something to go back from and
+     * this page is the one on screen: ViewPager2 keeps the other pages started.
+     */
+    private val backCallback = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() {
+            // A load may have ended since the last update; then this press belongs to the activity.
+            updateBack()
+            if (!isEnabled) {
+                requireActivity().onBackPressedDispatcher.onBackPressed()
+                return
+            }
+            val control = currentDlnaControlUrl
+            if (goingUpSince != 0L && navigation.loading) {
+                // Restarting the load at every press would never let it fail. A quick second press is
+                // ignored; after a while it means that the user has stopped waiting for the server.
+                if (android.os.SystemClock.elapsedRealtime() - goingUpSince > UP_PATIENCE_MS) reloadShares()
+            } else if (navigation.smb != null) {
                 smbUp()
-            } else if (currentDlnaControlUrl != null) {
-                val control = currentDlnaControlUrl
-                if (control != null && dlnaBackStack.isNotEmpty()) {
-                    dlnaUp(control)
-                } else {
-                    reloadShares()
-                }
-            } else if (navigation.loading) {
+            } else if (control != null) {
+                if (dlnaBackStack.isNotEmpty()) dlnaUp(control) else reloadShares()
+            } else {
                 // Still on the sources screen: Back cancels opening the root.
                 navigation.cancel()
-            } else {
-                // Not handling, let system handle default back
-                // Disabled only for this one dispatch: staying disabled would stop Back from going
-                // up a folder in a share or DLNA server the next time one is opened.
-                isEnabled = false
-                requireActivity().onBackPressedDispatcher.onBackPressed()
-                isEnabled = true
+                updateBack()
             }
         }
+    }
+    private var onScreen = false
 
+    /** When the current load began, if it goes up a folder; otherwise 0. */
+    private var goingUpSince = 0L
 
+    private fun updateBack() {
+        backCallback.isEnabled = onScreen &&
+            (navigation.smb != null || currentDlnaControlUrl != null || navigation.loading)
+    }
+
+    private fun navigate(up: Boolean = false, action: suspend CoroutineScope.() -> Unit) {
+        goingUpSince = if (up) android.os.SystemClock.elapsedRealtime() else 0L
+        navigation.navigate(viewLifecycleOwner.lifecycleScope, action)
+        updateBack()
     }
 
     override fun onResume() {
         super.onResume()
+        onScreen = true
+        updateBack()
         // The search runs once per view otherwise, so a lost datagram or a device switched on later
         // would stay invisible until the screen is rebuilt. Look again when the tab comes back,
         // unless the last search was moments ago (onViewCreated starts one just before this runs).
@@ -252,6 +285,12 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
         }
     }
 
+    override fun onPause() {
+        super.onPause()
+        onScreen = false
+        updateBack()
+    }
+
     override fun onStop() {
         super.onStop()
         releaseMulticast()
@@ -262,6 +301,8 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
         if (item !in items) return
         when (item) {
             is NetworkItem.SmbShare -> browseSmb(SmbFolder(item.uri))
+
+            is NetworkItem.SmbServer -> browseSmb(SmbFolder(item.uri))
 
             is NetworkItem.SmbUp -> smbUp()
 
@@ -339,6 +380,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
     private fun reloadShares() {
         navigation.reset()
         clearDlna()
+        updateBack()
         rebuildInitialList()
     }
 
@@ -435,17 +477,23 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
         reply.invokeOnCancellation { dialog.dismiss() }
     }
 
-    private fun browseSmb(target: SmbFolder) {
-        navigation.navigate(viewLifecycleOwner.lifecycleScope) {
+    /** [up]: [target] is the parent. If it doesn't open, the folder is left anyway, for the sources. */
+    private fun browseSmb(target: SmbFolder, up: Boolean = false) {
+        navigate(up) {
             val rows = try {
-                navigation.loadSmb(target, ::promptSmbLogin) { uri ->
+                val loaded = navigation.loadSmb(target, ::promptSmbLogin) { uri ->
                     withContext(Dispatchers.IO) {
                         val result = mutableListOf<NetworkItem>(NetworkItem.SmbUp)
                         smbClient.list(uri).filter { it.isDirectory || SmbClient.isMedia(it.name) }
                             .mapTo(result) { NetworkItem.SmbEntryItem(it.name, it.uri, it.isDirectory, it.size) }
                         result
                     }
-                } ?: return@navigate
+                }
+                if (loaded == null) {
+                    if (up) reloadShares()
+                    return@navigate
+                }
+                loaded
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -454,6 +502,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
                 ensureActive()
                 val message = getString(R.string.smb_open_failed, e.message ?: e.javaClass.simpleName)
                 Toast.makeText(requireContext(), message, Toast.LENGTH_LONG).show()
+                if (up) reloadShares()
                 return@navigate
             }
             clearDlna()
@@ -465,45 +514,83 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
 
     private fun smbUp() {
         val parent = navigation.smb?.parent
-        if (parent == null) reloadShares() else browseSmb(parent)
+        if (parent == null) reloadShares() else browseSmb(parent, up = true)
     }
 
     @Volatile private var discovering = false
     private var lastDiscoveryAt = 0L
+    private var smbSearch: kotlinx.coroutines.Job? = null
+    private var searchedNetworks = emptySet<String>()
 
     private fun startDiscovery() {
+        lastDiscoveryAt = android.os.SystemClock.elapsedRealtime()
+        val app = requireContext().applicationContext
+        startSmbSearch(app)
         if (discovering) return
         discovering = true
-        lastDiscoveryAt = android.os.SystemClock.elapsedRealtime()
         acquireMulticast()
         // The lock is only needed while replies can arrive; hold it for the search window and no
         // longer (it keeps the Wi-Fi radio out of its multicast-filtering power save).
-        discovery.discover(viewLifecycleOwner.lifecycleScope, onSearchEnded = {
+        discovery.discover(viewLifecycleOwner.lifecycleScope, { Lan.all(app) }, onSearchEnded = {
             releaseMulticast()
             discovering = false
         }) { device ->
-            // Append if not already present
-            val exists =
-                discoveredDevices.any { it.location == device.location }
-            if (!exists) {
-                discoveredDevices.add(device)
-                // Only update list if we are not browsing a DLNA device. Rebuild (rather than a bare
-                // append) so the order stays SMB + DLNA, then web sources at the end.
-                if (currentDlnaControlUrl == null && navigation.smb == null) {
-                    rebuildInitialList()
+            if (mergeDevice(discoveredDevices, device)) showDiscovered()
+        }
+    }
+
+    /** Unlike the DLNA search it needs no multicast lock: all answers come to us alone. */
+    private fun startSmbSearch(app: Context) {
+        val scope = viewLifecycleOwner.lifecycleScope
+        scope.launch {
+            val lans = withContext(Dispatchers.IO) { Lan.all(app) }
+            val here = lans.map { it.key }.toSet()
+            if (smbSearch?.isActive == true && here == searchedNetworks) return@launch
+            smbSearch?.cancel()
+            searchedNetworks = here
+            // A saved login is not for whatever has the same address on another network.
+            if (discoveredServers.removeAll { it.network !in here }) showDiscovered()
+            smbSearch = scope.launch {
+                smbDiscovery.discover(lans) { server ->
+                    withContext(Dispatchers.Main) {
+                        if (server.network in searchedNetworks && mergeServer(discoveredServers, server)) showDiscovered()
+                    }
                 }
             }
         }
     }
 
+    /** The local network has just been allowed: whatever was searched before could not find much. */
+    fun searchAgain() {
+        val owner = viewLifecycleOwnerLiveData.value ?: return
+        smbSearch?.cancel()
+        smbDiscovery.forgetSweeps()
+        owner.lifecycleScope.launch {
+            while (discovering) delay(200)
+            startDiscovery()
+        }
+    }
+
+    /**
+     * Only while the sources are on screen, not a folder. The list is rebuilt (rather than appended to)
+     * so the order stays SMB, then DLNA, then web sources at the end.
+     */
+    private fun showDiscovered() {
+        if (currentDlnaControlUrl == null && navigation.smb == null) rebuildInitialList()
+    }
+
     private fun rebuildInitialList() {
         // Discovery may refresh this list while a share is opening. Do not cancel its request.
-        // Order: SMB shares + discovered DLNA devices, remembered web sources appended at the end.
+        // Order: SMB shares, SMB servers and DLNA devices found on the network, remembered web sources appended at the end.
         // PC Link used to be pinned to the top here as a static row; it has its own tab now
         // (PC-Mirror), which is both the way in and the remote for a running session — so this
         // list is media sources again, and there is one entrance to PC Link rather than two.
         items.clear()
         items.addAll(smbStorage.getAll())
+        val sharedHosts = smbStorage.getAll().mapNotNull { SmbStorage.hostOf(it.uri) }
+        discoveredServers.mapTo(items) {
+            it.copy(hasLogin = it.host !in sharedHosts && !smbStorage.credentialsFor(it.host).isGuest)
+        }
         items.addAll(discoveredDevices)
         items.addAll(webSourceStore.getAll())
         adapter.submitList(items.toList())
@@ -511,7 +598,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
 
     private fun browseDlnaDevice(device: NetworkItem.DlnaDevice) {
         // Resolve control URL then browse root ("0")
-        navigation.navigate(viewLifecycleOwner.lifecycleScope) {
+        navigate {
             var control = dlnaBrowser.resolveContentDirectoryControlUrl(device.location)
             if (control == null) {
                 // Fallbacks for common servers (e.g., MiniDLNA) when parsing fails
@@ -554,27 +641,30 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
     private fun browseDlnaContainer(container: NetworkItem.DlnaContainer) {
         val control = currentDlnaControlUrl ?: container.controlUrl
         val here = container.parentId ?: "0"
-        navigation.navigate(viewLifecycleOwner.lifecycleScope) {
+        navigate {
             // The current folder goes on the back stack only if the child opens; otherwise Up would
             // lead to a folder we never left.
             browseAndShow(control, container.id) { dlnaBackStack.addLast(here) }
         }
     }
 
-    /** Goes to the folder on top of the back stack; the stack is popped only if it loads. */
+    /**
+     * Goes to the folder on top of the back stack; the stack is popped only if it loads. If it doesn't,
+     * the server is left altogether: staying would trap the user in a folder of an unreachable server.
+     */
     private fun dlnaUp(control: String) {
         val parentId = dlnaBackStack.lastOrNull() ?: return
-        navigation.navigate(viewLifecycleOwner.lifecycleScope) {
-            browseAndShow(control, parentId) { dlnaBackStack.removeLast() }
+        navigate(up = true) {
+            if (!browseAndShow(control, parentId) { dlnaBackStack.removeLast() }) reloadShares()
         }
     }
 
     /**
      * Browses [objectId] and shows it. [commit] updates the navigation state and runs only when this
      * is still the latest navigation and the browse succeeded, right before the list is built.
-     * Errors are shown to the user, never turned into an empty folder.
+     * Errors are shown to the user, never turned into an empty folder. False if the browse failed.
      */
-    private suspend fun browseAndShow(controlUrl: String, objectId: String, commit: () -> Unit) {
+    private suspend fun browseAndShow(controlUrl: String, objectId: String, commit: () -> Unit): Boolean {
         run {
             val res = try {
                 dlnaBrowser.browse(controlUrl, objectId)
@@ -589,10 +679,10 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
                         Toast.LENGTH_SHORT
                     ).show()
                 }
-                return
+                return false
             }
             currentCoroutineContext().ensureActive()
-            if (!isAdded) return
+            if (!isAdded) return true
             commit()
             if (res.truncated) {
                 Toast.makeText(requireContext(), R.string.dlna_list_truncated, Toast.LENGTH_SHORT).show()
@@ -633,6 +723,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
             items.addAll(newList)
             adapter.submitList(items.toList())
         }
+        return true
     }
 
     private fun playMediaUrl(url: String, title: String? = null) {
@@ -693,3 +784,40 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
 
 /** A search this recent makes another one on resume pointless (the first is still listening). */
 private const val REDISCOVERY_MIN_INTERVAL_MS = 8_000L
+
+/** After this long, Back during a load that goes up a folder leaves for the sources at once. */
+private const val UP_PATIENCE_MS = 2_000L
+
+/**
+ * Adds [found] to [known], or completes the entry of the same location: a device whose description
+ * could not be read in one search may give its name in the next, and the other way round. False when
+ * nothing changed.
+ */
+internal fun mergeDevice(
+    known: MutableList<NetworkItem.DlnaDevice>,
+    found: NetworkItem.DlnaDevice
+): Boolean {
+    val i = known.indexOfFirst { it.location == found.location }
+    if (i < 0) return known.add(found)
+    val old = known[i]
+    val merged = old.copy(
+        friendlyName = found.friendlyName.ifBlank { old.friendlyName },
+        iconUrl = found.iconUrl ?: old.iconUrl
+    )
+    if (merged == old) return false
+    known[i] = merged
+    return true
+}
+
+/** The same for SMB servers, which are told apart by address. A name found once is not lost again. */
+internal fun mergeServer(
+    known: MutableList<NetworkItem.SmbServer>,
+    found: NetworkItem.SmbServer
+): Boolean {
+    val i = known.indexOfFirst { it.host == found.host && it.network == found.network }
+    if (i < 0) return known.add(found)
+    val merged = if (found.name == found.host) found.copy(name = known[i].name) else found
+    if (merged == known[i]) return false
+    known[i] = merged
+    return true
+}

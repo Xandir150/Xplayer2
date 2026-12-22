@@ -52,6 +52,7 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -96,6 +97,7 @@ import com.teleteh.xplayer2.data.network.PcAudioFormat
 import com.teleteh.xplayer2.data.network.PcLinkAuth
 import com.teleteh.xplayer2.data.network.PcLinkClient
 import com.teleteh.xplayer2.data.network.PcLinkInputSender
+import com.teleteh.xplayer2.data.network.PcLinkPairingCrypto
 import com.teleteh.xplayer2.data.network.PcLinkPairingStore
 import com.teleteh.xplayer2.data.network.PcLinkState
 import com.teleteh.xplayer2.data.network.PcLinkStreamConfig
@@ -158,6 +160,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // Durable identity for the Recent list when the played URI is ephemeral (e.g. a Yandex Disk
         // signed download href that expires). Recents are keyed/restored by this instead.
         const val EXTRA_RECENT_URI = "recent_uri"
+        private const val PROGRESS_AUTOSAVE_MS = 20_000L
         // Pre-resolved selectable qualities (parallel String[] arrays, highest first) — Yandex Disk
         // hands its per-quality HLS renditions straight to the quality menu (no in-player extraction).
         const val EXTRA_STREAM_LABELS = "stream_labels"
@@ -210,6 +213,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
      * way — including the window, because a player left in the back stack with nothing to play is
      * a screen the user can return to that lies about what is happening.
      */
+    override val holdsPanel: Boolean get() = presentation != null
+
     override fun releaseGlasses() {
         if (isPcLinkMode) exitPcLink()
         stopLocalPlayback()
@@ -487,6 +492,12 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     private var resumePlayWhenReady = true
     private var pausedForLifecycle = false
     private var resumePositionMs: Long? = null
+    /** Wall clock of a position restored from saved state, null for one this instance measured. */
+    private var resumeSavedAtMs: Long? = null
+    /** [recentKeyUri] from saved state: after process death the intent's internal mark is void. */
+    private var restoredRecentKey: String? = null
+    /** [onNewIntent] has replaced the intent this activity was started with. */
+    private var intentReplaced = false
     private var restoredTrackParameters: Bundle? = null
     private var foldPlayerLayout: com.teleteh.xplayer2.ui.fold.FoldPlayerLayout? = null
 
@@ -506,6 +517,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     private var pcLinkServerName: String = ""
     /** The PC's identity fingerprint, when [PcConnectActivity] paired or re-authenticated with it. */
     private var pcLinkServerId: String? = null
+    /** This session has used a stored pairing. Set on the client's IO thread, see [pcLinkAuth]. */
+    @Volatile private var pcLinkWasPaired = false
     /** A `unknown_client` refusal waiting to hand the user back to [PcConnectActivity]. */
     private var pcLinkRepairPending = false
     // Built on demand from the PC Link client's IO thread (see [pcLinkAuth]), read from there only.
@@ -534,6 +547,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     private var pcDebugTicker: Runnable? = null
     /** pts of the last frame the decoder actually rendered, for the A/V skew readout. */
     @Volatile private var pcLastRenderedPtsUs = 0L
+    /** The status line shows a decoder error; the next rendered frame takes it down. */
+    @Volatile private var pcDecoderErrorShown = false
     // Latency estimate. The server's pts_us is on ITS monotonic clock, so an absolute delay is not
     // computable; the running minimum of (our clock - pts) is the best-case one-way delay of this
     // session, and what we show is how far above that floor we currently are.
@@ -555,14 +570,36 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (intent?.action == PlaybackService.ACTION_REOPEN) {
+            // The film can be in the task of another app that opened it, where the notification does
+            // not reach it. Opening the library instead would end it.
+            currentInstance?.takeIf { it.holdsPanel }?.let {
+                it.showRemoteControlFront()
+                finish()
+                return
+            }
             // A notification left after process death has no media source to restore.
             startActivity(Intent(this, MainActivity::class.java))
             finish()
             return
         }
-        resumePlayWhenReady = savedInstanceState?.getBoolean("playback.playWhenReady", true) ?: true
-        resumePositionMs = savedInstanceState?.getLong("playback.position")
-        restoredTrackParameters = savedInstanceState?.getBundle("playback.tracks")
+        // The system recreates the activity with its first intent, although a later one may have
+        // replaced the film: that one is in the saved state.
+        restoredIntent(savedInstanceState)?.let { intentReplaced = true; setIntent(it) }
+        // If it could not be read back, what was saved for the later film must not be applied to the
+        // first one, and neither may the start position that came with that first intent.
+        savedInstanceState?.let {
+            if (it.getString("playback.source") != sourceFromIntent(intent)?.toString()) {
+                intent?.removeExtra(EXTRA_START_POSITION_MS)
+                return@let
+            }
+            resumePlayWhenReady = it.getBoolean("playback.playWhenReady", true)
+            if (it.containsKey("playback.position")) {
+                resumePositionMs = it.getLong("playback.position")
+                resumeSavedAtMs = it.getLong("playback.savedAt")
+            }
+            restoredTrackParameters = it.getBundle("playback.tracks")
+            restoredRecentKey = it.getString("playback.recentKey")
+        }
         liveInstances.add(this)
         // Scoped to the activity's whole life, not to onStart/onStop: a player whose picture is on
         // the glasses keeps running while this window is stopped (see onStop), and that is exactly
@@ -725,10 +762,17 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // we never registered on steals MainActivity's live acquire and kills its USB link;
         // and if MainActivity is recreated mid-playback, the OLD controller would leak its
         // claimed connection forever.
-        acquiredGlasses = MainActivity.glassesControllerForPlayback?.also { it.register() }
+        acquireGlasses()
 
         // Resolve and start playback from the launching intent.
         loadFromIntent(intent)
+    }
+
+    /** Takes a hold on the shared controller, if there is one by now. */
+    internal fun acquireGlasses() {
+        if (acquiredGlasses == null) {
+            acquiredGlasses = MainActivity.glassesControllerForPlayback?.also { it.register() }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -760,6 +804,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         extractionJob = null
         isExtractingStream = false
         setIntent(intent)
+        intentReplaced = true
         setPlaybackFailure(null)
         releaseLoudnessEnhancer()
         try { player?.clearVideoSurface() } catch (_: Throwable) { }
@@ -773,6 +818,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         resumePlayWhenReady = true
         pausedForLifecycle = false
         resumePositionMs = null
+        resumeSavedAtMs = null
+        restoredRecentKey = null
         restoredTrackParameters = null
         streamVariants = emptyList()
         selectedVariantIndex = 0
@@ -781,10 +828,55 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         manualStereoMode = null
         resolvedStereoMode = null
         currentPipeline = VideoPipeline.GL
+        // The views have to follow the reset. After a DIRECT film the GL view was still hidden, and
+        // a next film that needs GL found "already GL" and played its sound over a black window.
+        playerView.videoSurfaceView?.visibility = View.GONE
+        if (presentation == null) glView?.visibility = View.VISIBLE
         lastVideoWidth = 0
         lastVideoHeight = 0
         lastVideoRotation = 0
         loadFromIntent(intent)
+    }
+
+    /**
+     * The current intent for the saved state. One from another app can carry any amount of anything,
+     * and a state that is too large crashes the app, so of that only what we read is kept.
+     */
+    private fun intentToSave(): Intent? {
+        val from = intent ?: return null
+        if (InternalLaunch.isInternal(from)) return from
+        return try {
+            Intent(from.action).apply {
+                setDataAndType(from.data, from.type)
+                from.getCharSequenceExtra(Intent.EXTRA_TEXT)?.takeIf { it.length <= 8192 }
+                    ?.let { putExtra(Intent.EXTRA_TEXT, it.toString()) }
+                @Suppress("DEPRECATION")
+                if (from.action == Intent.ACTION_SEND_MULTIPLE) {
+                    putParcelableArrayListExtra(Intent.EXTRA_STREAM, arrayListOf(sharedFile(from)))
+                } else {
+                    from.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)?.let { putExtra(Intent.EXTRA_STREAM, it) }
+                }
+                from.getStringExtra(EXTRA_TITLE)?.let { putExtra(EXTRA_TITLE, it.take(512)) }
+                // Our own intents look foreign after a process restart, so keep the quality list too.
+                for (key in arrayOf(EXTRA_STREAM_LABELS, EXTRA_STREAM_URLS)) {
+                    from.getStringArrayExtra(key)?.takeIf { a -> a.sumOf { it?.length ?: 0 } <= 32_768 }
+                        ?.let { putExtra(key, it) }
+                }
+            }
+        } catch (e: RuntimeException) {
+            null
+        }
+    }
+
+    /** The intent [onNewIntent] put in place of the first one, if there was one. */
+    private fun restoredIntent(state: Bundle?): Intent? = try {
+        state?.let {
+            it.classLoader = classLoader
+            @Suppress("DEPRECATION") it.getParcelable<Intent>("playback.intent")
+        }?.apply { setExtrasClassLoader(classLoader) }
+    } catch (e: RuntimeException) {
+        android.util.Log.w("XPlayer2", "Could not restore the last intent", e)
+        null
     }
 
     private fun sourceFromIntent(intent: Intent?): Uri? {
@@ -798,10 +890,36 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                     @Suppress("DEPRECATION")
                     intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
                 }
-                parsed ?: stream
+                // A file sent with a caption is the file, whatever the caption links to.
+                if (intent.type?.startsWith("text/") == true) parsed ?: stream else stream ?: parsed
             }
+            Intent.ACTION_SEND_MULTIPLE -> sharedFile(intent)
             else -> intent?.data
         }
+    }
+
+    private var sharedPick: Pair<Intent, Uri?>? = null
+
+    /** The one of several shared files to open: the first video or sound, for there can be photos too. */
+    private fun sharedFile(intent: Intent): Uri? {
+        sharedPick?.takeIf { it.first === intent }?.let { return it.second }
+        val files = sharedFiles(intent)
+        val types = if (files.size < 2) emptyList() else files.take(50).map {
+            it to try { contentResolver.getType(it).orEmpty() } catch (e: RuntimeException) { "" }
+        }
+        val pick = types.firstOrNull { (_, type) -> type.startsWith("video/") || type.startsWith("audio/") }?.first
+            // Some file managers call a film application/x-matroska, or nothing at all.
+            ?: types.firstOrNull { (_, type) -> !type.startsWith("image/") && !type.startsWith("text/") }?.first
+            ?: files.firstOrNull()
+        sharedPick = intent to pick
+        return pick
+    }
+
+    private fun sharedFiles(intent: Intent): List<Uri> = try {
+        @Suppress("DEPRECATION")
+        intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty().filterIsInstance<Uri>()
+    } catch (e: RuntimeException) {
+        emptyList()
     }
 
     private fun loadFromIntent(intent: Intent?) {
@@ -821,6 +939,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         }
 
         val uri = sourceUri!!
+        if (intent?.action == Intent.ACTION_SEND_MULTIPLE && sharedFiles(intent).size > 1) {
+            Toast.makeText(this, R.string.shared_one_of, Toast.LENGTH_SHORT).show()
+        }
         // A container link opened/shared into the player can't be played as a single file — a VK
         // playlist/group is a video LIST, and a Yandex Disk public link may be a folder (no single
         // file) or a single file that needs its download href resolved. Classify it: container types
@@ -847,7 +968,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             // Unasked, but not unannounced — see GlassesStage.
             Toast.makeText(this, R.string.pclink_ended_for_playback, Toast.LENGTH_SHORT).show()
         }
-        recentKeyUri = intent?.getStringExtra(EXTRA_RECENT_URI)
+        // Ours only: from outside it would file one video in Recent under the address of another.
+        // Saved state is ours too: nobody outside can supply it.
+        recentKeyUri = (intent?.takeIf { InternalLaunch.isInternal(it) }?.getStringExtra(EXTRA_RECENT_URI)
+            ?: restoredRecentKey)
             ?.let { runCatching { Uri.parse(it) }.getOrNull() }
         android.util.Log.i("XPlayer2", "Source: ${redactUrl(uri)}, isSupported=${VideoStreamExtractor.isSupported(uri, isYouTubeEnabled())}")
         openPlaybackUri(uri, intent)
@@ -1060,7 +1184,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 togglePlayPause(); true
             }
             // Media-remote / TV-remote transport keys (work alongside the MediaSession).
-            KeyEvent.KEYCODE_MEDIA_PLAY -> { player?.play(); true }
+            KeyEvent.KEYCODE_MEDIA_PLAY -> { player?.let { Util.handlePlayButtonAction(it) }; true }
             KeyEvent.KEYCODE_MEDIA_PAUSE -> { player?.pause(); true }
             KeyEvent.KEYCODE_MEDIA_STOP -> { finishAndClose(); true }
             KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { seekRelative(-10000L); true }
@@ -1267,12 +1391,13 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 val requestedStart = intent?.getLongExtra(EXTRA_START_POSITION_MS, -1L) ?: -1L
                 val store = RecentStore(this)
                 val recent = store.find((recentKeyUri ?: sourceUri ?: uri).toString())
-                val resumePos = when {
-                    resumePositionMs != null -> resumePositionMs!!
-                    requestedStart >= 0L -> requestedStart
-                    (recent?.lastPositionMs ?: 0L) > 0L -> recent!!.lastPositionMs
-                    else -> 0L
-                }
+                val recentIsNewer = ResumePositionRule.recentIsNewer(resumeSavedAtMs, recent?.lastPlayedAt)
+                val resumePos = ResumePositionRule.pick(
+                    resumePositionMs, requestedStart, recent?.lastPositionMs, recentIsNewer
+                )
+                // The film ended after the state was saved: wait at the start, as onStop would have.
+                if (recentIsNewer && recent?.completed == true) resumePlayWhenReady = false
+                resumeSavedAtMs = null
                 if (resumePos > 0L) {
                     exo.seekTo(resumePos)
                 }
@@ -1304,10 +1429,6 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                     exo.trackSelectionParameters = androidx.media3.common.TrackSelectionParameters.fromBundle(it)
                 }
                 exo.playWhenReady = resumePlayWhenReady && !pausedForLifecycle
-                // If the foreground service already connected while the player was still null
-                // (e.g. stream extraction outlived the bind), its notification is the placeholder
-                // without a MediaSession — hand it the real player now that one exists.
-                updatePlaybackService()
                 // Listen for metadata/title updates to reflect in UI and Recent
                 exo.addListener(object : Player.Listener {
                     override fun onPlayerError(error: PlaybackException) {
@@ -1328,6 +1449,11 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                         rebindLoudnessEnhancer(audioSessionId)
                     }
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        if (player === exo) {
+                            uiHandler.removeCallbacks(progressAutosave)
+                            if (isPlaying) uiHandler.postDelayed(progressAutosave, PROGRESS_AUTOSAVE_MS)
+                            else saveProgress()
+                        }
                         // Push the state to the phone remote immediately — it otherwise polls at
                         // 500 ms, which reads as lag on the play/pause icon after a remote tap.
                         RemoteControlActivity.currentInstance?.onTransportChanged()
@@ -1461,6 +1587,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                     }
                 })
             }
+        // If the foreground service already connected while the player was still null (e.g. stream
+        // extraction outlived the bind), its notification is the placeholder without a MediaSession.
+        // Hand it the real player now: not inside the block above, where [player] is still null.
+        updatePlaybackService()
         updateSbsUi()
     }
 
@@ -1526,7 +1656,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 val progress = it.progressForResume()
                 resumePlayWhenReady = it.playWhenReady && !progress.completed
                 resumePositionMs = progress.resumeMs
-                restoredTrackParameters = it.trackSelectionParameters.toBundle()
+                resumeSavedAtMs = null
+                restoredTrackParameters = it.trackParametersForResume()
             }
             pausedForLifecycle = true
             glView?.onPause()
@@ -1644,6 +1775,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         presentation?.let { runCatching { it.dismiss() } }
         presentation = null
         presentationSurface = null
+        GlassesStage.onPanelReleased?.invoke()
         unregisterDisplayListener()
         getSystemService(android.media.AudioManager::class.java)
             ?.unregisterAudioDeviceCallback(audioDeviceCallback)
@@ -1651,6 +1783,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // it's in the foreground). Done after stopLazy3d() so the IMU stream is halted first.
         // Strictly the same instance onCreate registered on — see the comment there.
         uiHandler.removeCallbacks(presentationRetry)
+        uiHandler.removeCallbacks(progressAutosave)
         uiHandler.removeCallbacks(imuKeepAlive)
         acquiredGlasses?.setImuStreaming(false, IMU_OWNER)
         pcImuStreaming = false
@@ -1668,8 +1801,19 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         outState.putBoolean("playback.playWhenReady",
             if (pausedForLifecycle || live == null) resumePlayWhenReady
             else live.playWhenReady && !live.progressForResume().completed)
-        outState.putLong("playback.position", player?.progressForResume()?.resumeMs ?: resumePositionMs ?: 0L)
-        outState.putBundle("playback.tracks", player?.trackSelectionParameters?.toBundle() ?: restoredTrackParameters)
+        // Left out while the position is unknown (a link still being resolved): a stored 0 would win
+        // over the position kept in Recent and start the film over.
+        (player?.progressForResume()?.resumeMs ?: resumePositionMs)?.let {
+            outState.putLong("playback.position", it)
+            // Autosave keeps Recent current while this activity stays stopped behind the remote and
+            // is not asked again, so the restore has to know which of the two is newer.
+            outState.putLong("playback.savedAt",
+                resumeSavedAtMs?.takeIf { live == null } ?: System.currentTimeMillis())
+        }
+        if (intentReplaced) intentToSave()?.let { outState.putParcelable("playback.intent", it) }
+        outState.putString("playback.source", sourceFromIntent(intent)?.toString())
+        outState.putString("playback.recentKey", recentKeyUri?.toString())
+        outState.putBundle("playback.tracks", player?.trackParametersForResume() ?: restoredTrackParameters)
         super.onSaveInstanceState(outState)
     }
 
@@ -2124,9 +2268,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         resolvedStreamUri = Uri.parse(url)
         val pos = exo.currentPosition
         val wasPlaying = exo.playWhenReady
-        exo.setMediaItem(MediaItem.fromUri(url))
+        // With the position, not seekTo afterwards: the swap reports "not playing" at once, and
+        // that saves the progress.
+        exo.setMediaItem(MediaItem.fromUri(url), pos)
         exo.prepare()
-        exo.seekTo(pos)
         exo.playWhenReady = wasPlaying
         android.util.Log.i("XPlayer2", "Quality switched to ${variant.label} @${pos}ms (playing=$wasPlaying)")
         Toast.makeText(this, variant.label, Toast.LENGTH_SHORT).show()
@@ -2180,7 +2325,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     private fun tryShowExternalPresentation() {
         // Find external display for Presentation
         val ext = DisplayUtils.findUltraWideExternalDisplay(this) ?: run {
-            dismissPresentation()
+            // The glasses are off: the reconcile ends the film. Dropping the presentation here would
+            // hide from it that there was one, and the film would go on on the phone.
+            if (presentation != null) scheduleExternalReconcile()
             return
         }
         // The desktop is shown as it arrives, filling the panel — the same thing iOS does — and
@@ -2199,8 +2346,11 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // presentation is still rebuilt when the mode changes.
         val wantWorldFixed = isPcLinkMode && SPACES_MODE
 
-        // Already showing on this display in the right mode
-        if (presentation?.display?.displayId == ext.displayId &&
+        // Already showing on this display in the right mode. The system cancels a presentation by
+        // itself when its display goes away or changes shape, and the id can come back the same, so
+        // holding a reference is not proof that anything is on the glasses.
+        if (presentation?.isShowing == true &&
+            presentation?.display?.displayId == ext.displayId &&
             presentation?.isWorldFixedDesktop == wantWorldFixed
         ) return
 
@@ -2262,8 +2412,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             if (lazy3dEnabled) reapplyLazy3dToActiveView()
         } catch (e: Throwable) {
             android.util.Log.e("XPlayer2", "Failed to show Presentation (attempt ${presentationRetries + 1})", e)
+            try { pres.dismiss() } catch (_: Throwable) { }
             presentation = null
             presentationDisplayId = -1
+            presentationSurface = null
             // The display is there (it was just picked), but the system can still refuse the
             // window for a moment: MainActivity's menu mirror is a presentation on the same glasses
             // and is taken down only in its onStop, and Android 17 allows one presentation per
@@ -2276,8 +2428,12 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             }
             // Restore local rendering
             foldPlayerLayout?.refresh()
+            currentPipeline = VideoPipeline.GL
+            playerView.videoSurfaceView?.visibility = View.GONE
             glView?.visibility = View.VISIBLE
             glSurface?.let { player?.setVideoSurface(it) }
+            // Goes back to the direct surface when this film needs no GL pass.
+            applyRenderMode()
             if (isPcLinkMode) updatePcLinkSurface()
         }
         updatePlaybackService()
@@ -2289,8 +2445,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             presentation = null
             presentationDisplayId = -1
             presentationSurface = null
+            GlassesStage.onPanelReleased?.invoke()
             foldPlayerLayout?.refresh()
-            // Restore local GL view
+            // Restore local GL view, and only it: the pipeline counts as GL while a presentation is up
+            playerView.videoSurfaceView?.visibility = View.GONE
             glView?.visibility = View.VISIBLE
             glSurface?.let { player?.setVideoSurface(it) }
             // Local glView is the active target again — re-push render config to it.
@@ -2385,7 +2543,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // the glasses between 2D and 3D mid-cast, which tears the panel down and brings it back
         // at a different size, was never reconciled at all: the presentation was not rebuilt and
         // the phone was left showing this window's empty grey.
-        if (player == null && !isPcLinkMode) return
+        // A presentation without a player is a link still being resolved: unplugging the glasses then
+        // must not leave the film to start on a window that no longer exists.
+        if (player == null && presentation == null && !isPcLinkMode) return
         val dm = getSystemService(DisplayManager::class.java)
         val ext = DisplayUtils.findUltraWideExternalDisplay(this)
         val extAlive = ext != null &&
@@ -2394,8 +2554,13 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             pcLinkSawPanel = true
             // Panel present (e.g. glasses connected after starting on the phone): move the
             // picture to the goggles, push the saved mode and bring up the remote.
-            val wasShowing = presentation != null
+            val shownBefore = presentation
+            val wasShowing = shownBefore != null
             tryShowExternalPresentation()
+            // The same window on a panel that may have changed shape (2D to 3D): pick the layout again.
+            if (!isPcLinkMode && shownBefore != null && presentation === shownBefore &&
+                activeDisplayIsUltrawide() != renderedForUltrawide
+            ) applyRenderMode()
             if (isPcLinkMode) {
                 // The panel just changed shape (a 2D↔3D switch is a teardown and a re-add), so
                 // the renderer has to be told what it is looking at now — and the PC too, since
@@ -2459,9 +2624,30 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         finishAndClose()
     }
 
+    /**
+     * Track choices for the next player. Sound is never off by choice here (there is no such menu
+     * item), only for the ~100 ms of [reconfigureAudioSink], and a snapshot taken inside that gap
+     * would bring the film back silent.
+     */
+    private fun Player.trackParametersForResume(): Bundle = trackSelectionParameters.buildUpon()
+        .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false).build().toBundle()
+
     private fun Player.progressForResume() = PlaybackProgress.from(
         currentPosition, duration, playbackState == Player.STATE_ENDED
     )
+
+    /**
+     * Saves the position while a film runs. With the picture on the glasses this activity sits
+     * stopped behind the remote for the whole film, so no lifecycle callback comes to save it, and
+     * a process killed two hours in used to come back at the first minute.
+     */
+    private val progressAutosave = object : Runnable {
+        override fun run() {
+            if (player?.isPlaying != true) return
+            saveProgress()
+            uiHandler.postDelayed(this, PROGRESS_AUTOSAVE_MS)
+        }
+    }
 
     private fun saveProgress() {
         val uri = sourceUri ?: return
@@ -2571,6 +2757,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             return
         }
         val ultrawide = activeDisplayIsUltrawide()
+        renderedForUltrawide = ultrawide
         resolvedStereoMode = resolveStereoMode(ultrawide)
         when (stereoMode) {
             StereoMode.Sbs -> { renderSourceIsSbs = true; renderDuplicateMono = false }
@@ -2597,6 +2784,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         applyVideoPipeline()
         maybeWarnGlassesNot3d()
     }
+
+    /** The panel shape the last [applyRenderMode] worked for. */
+    private var renderedForUltrawide = false
 
     // Last time the "glasses aren't in 3D mode" warning was shown — applyRenderMode() runs on
     // every mode/display/config change, so without this the dialog would restack itself.
@@ -2971,7 +3161,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
 
     fun togglePlayPause() {
         player?.let { exo ->
-            if (exo.isPlaying) exo.pause() else exo.play()
+            // Not play(): after the end of a film it changes nothing. This one starts it over.
+            if (exo.isPlaying) exo.pause() else Util.handlePlayButtonAction(exo)
         }
     }
 
@@ -3184,7 +3375,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 // every future attempt — it passes the size check, and when its size matches
                 // the remote the update check never replaces it. Delete it so the next enable
                 // re-downloads a fresh copy (no-op when the model came from bundled assets).
-                DepthModelManager(applicationContext).invalidateCache()
+                // Running out of memory says nothing about the file, so that one is kept.
+                if (!estimator.initRanOutOfMemory) DepthModelManager(applicationContext).invalidateCache()
                 // Drop the toggle so the button/status reflect reality and retry stays one tap.
                 stopLazy3d()
                 applyVideoPipeline()
@@ -3533,6 +3725,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         pcLinkVideoPort = intent.getIntExtra(PcConnectActivity.EXTRA_PCLINK_VIDEO_PORT, DEFAULT_VIDEO_PORT)
         pcLinkServerName = intent.getStringExtra(PcConnectActivity.EXTRA_PCLINK_NAME)
             ?.takeIf { it.isNotBlank() } ?: host
+        pcLinkWasPaired = false
         pcLinkServerId = intent.getStringExtra(PcConnectActivity.EXTRA_PCLINK_SERVER_ID)
             ?.takeIf { it.isNotBlank() }
         // Fresh session, fresh panel history: whether a panel ever came up is a fact about *this*
@@ -3583,10 +3776,19 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         uiHandler.postDelayed(pcLinkPanelGrace, ExternalPanelPolicy.ENTRY_GRACE_MS)
     }
 
+    /** The client ran out of time to retry. Not set when the PC refused us: that needs the user. */
+    private var pcLinkGaveUp = false
+
+    /** Opens the link again after the client gave up on it. */
+    internal fun reconnectPcLink() {
+        if (isPcLinkMode && pcLinkGaveUp) connectPcLink()
+    }
+
     /** Opens (or re-opens, after a background trip) the link. */
     private fun connectPcLink() {
         val host = pcLinkHost ?: return
         if (pcLinkClient != null) return
+        pcLinkGaveUp = false
         pcLatencyFloorUs = Long.MAX_VALUE
         pcLatencyUs = 0L
         val decoder = PcStreamDecoder(pcDecoderListener)
@@ -3646,18 +3848,51 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
      */
     private fun pcLinkAuth(): PcLinkAuth? {
         val serverId = pcLinkServerId ?: return null
-        val store = pcLinkStore ?: PcLinkPairingStore(applicationContext).also { pcLinkStore = it }
+        var store = pcLinkStore ?: PcLinkPairingStore(applicationContext).also { pcLinkStore = it }
         // Exactly this PC: PcConnectActivity has already resolved which pairing belongs to the
         // address, so there is nothing here for the FSM's other candidates to rescue.
-        val pairing = store.get(serverId) ?: return null
+        var pairing = store.get(serverId)
+        // AndroidKeyStore can fail for a moment. This runs on the client's IO thread, so ask again
+        // before telling the user to pair anew. With a new store: this one may have been created
+        // during the failure, and then it has no key to open anything with.
+        var retries = 0
+        while (pairing == null && retries++ < 3 && store.isPaired(serverId)) {
+            Thread.sleep(150)
+            store = PcLinkPairingStore(applicationContext).also { pcLinkStore = it }
+            pairing = store.get(serverId)
+        }
+        if (pairing != null) {
+            pcLinkWasPaired = true
+        } else if (!pcLinkWasPaired && !store.isPaired(serverId)) {
+            return null   // never paired: the id is only what discovery advertised
+        } else if (store.isLockedOut(serverId)) {
+            // The pairing is good, the Keystore is not: that is for the client's own retry, not for
+            // the user to pair again.
+            pcLinkStore = null
+            throw IllegalStateException("Keystore unavailable")
+        }
+        // A pairing that existed and cannot be used now (forgotten mid-session, or its key no longer
+        // opens) must not turn into a session with no authentication at all, which anyone at that
+        // address could answer. No candidates makes the client report `unknown_client`, and the
+        // user is offered to pair again.
+        val authStore = store
         return PcLinkAuth(
-            identity = store.identity(),
-            candidates = listOf(pairing),
+            // With no candidates the client stops before it uses the identity. The stored one is not
+            // touched then: while the Keystore fails, reading it would replace it with a new one.
+            identity = if (pairing != null) {
+                try {
+                    store.identity()
+                } catch (e: IllegalStateException) {
+                    pcLinkStore = null   // built while the Keystore was failing; the next attempt makes a new one
+                    throw e
+                }
+            } else PcLinkPairingCrypto.generateIdentity(),
+            candidates = listOfNotNull(pairing),
             // §2.18.7's record, and the reason the player writes to the store at all: a pairing made
             // against a version-1 PC selected 1 at its ceremony, so a reconnect that negotiates 2 is
             // the only moment its pin can ever be raised. Without this the phone would offer the
             // downgrade window back on every connection.
-            persist = { store.noteEncryption(it.serverId, it.encryption) }
+            persist = { authStore.noteEncryption(it.serverId, it.encryption) }
         )
     }
 
@@ -3678,6 +3913,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             // desktop is mute for no reason it can see. So the message goes out first and the
             // socket outlives it by a beat.
             client.setAudioEnabled(false)
+            client.detachListener()
             closePcFarewell()
             pcFarewellClient = client
             uiHandler.postDelayed(pcFarewell, PCLINK_FAREWELL_MS)
@@ -3736,6 +3972,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         updatePcLinkImu()
         pcLinkServerName = ""
         pcLinkServerId = null
+        pcLinkWasPaired = false
         pcLinkStore = null
         pcLinkRepairPending = false
         pcLinkConfig = null
@@ -4143,7 +4380,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         override fun run() {
             if (isFinishing || isDestroyed || !pcImuStreaming) return
             if (acquiredGlasses == null) {
-                acquiredGlasses = MainActivity.glassesControllerForPlayback?.also { it.register() }
+                acquireGlasses()
             }
             acquiredGlasses?.setImuStreaming(true, IMU_OWNER)
             uiHandler.postDelayed(this, IMU_KEEPALIVE_MS)
@@ -4240,11 +4477,17 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 is PcLinkState.Reconnecting -> {
                     pcLinkLink = PcLinkSession.Link.RECONNECTING
                     setPcLinkStatus(
-                        "$pcLinkServerName — ${getString(R.string.pclink_stream_reconnecting, state.attempt)}",
+                        "$pcLinkServerName — ${getString(R.string.pclink_stream_reconnecting, state.attempt)}" +
+                            // By now it is not a hiccup, and the reason is worth reading.
+                            if (state.attempt > 8) "\n${state.reason}" else "",
                         dim = false
                     )
                 }
                 is PcLinkState.Failed -> {
+                    // The client is done. Let go of it, so that coming back here connects again, and
+                    // the decoder and the audio do not run on for nothing.
+                    disconnectPcLink()
+                    pcLinkGaveUp = true
                     pcLinkLink = PcLinkSession.Link.FAILED
                     setPcLinkStatus(
                         "$pcLinkServerName — ${getString(R.string.pclink_stream_disconnected, state.reason)}",
@@ -4351,7 +4594,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
      * ceremony. The app is in the foreground either way, so the launch is simply made by whichever
      * screen is in front (see [PcLinkRemotePolicy.repairLauncher]).
      */
-    private fun bouncePcLinkRepair(): Boolean {
+    internal fun bouncePcLinkRepair(): Boolean {
         if (!pcLinkRepairPending) return false
         val remote = PcLinkRemoteActivity.currentInstance
             ?.takeIf { it.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) }
@@ -4389,12 +4632,22 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
 
         override fun onDecoderError(message: String) {
             runOnUiThread {
-                if (isPcLinkMode) setPcLinkStatus("$pcLinkServerName — decoder: $message", dim = false)
+                if (!isPcLinkMode) return@runOnUiThread
+                setPcLinkStatus("$pcLinkServerName — decoder: $message", dim = false)
+                pcDecoderErrorShown = true
             }
         }
 
-        /** Codec callback thread: volatile writes only. */
+        /** Codec callback thread: volatile access only, and one post when an error is over. */
         override fun onFrameRendered(ptsUs: Long) {
+            if (pcDecoderErrorShown) {
+                pcDecoderErrorShown = false
+                runOnUiThread {
+                    if (isPcLinkMode && pcLinkLink == PcLinkSession.Link.STREAMING) {
+                        setPcLinkStatus(pcLinkServerName, dim = true)
+                    }
+                }
+            }
             val delta = android.os.SystemClock.elapsedRealtimeNanos() / 1000L - ptsUs
             if (delta < pcLatencyFloorUs) pcLatencyFloorUs = delta
             pcLatencyUs = delta - pcLatencyFloorUs

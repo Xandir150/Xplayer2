@@ -11,8 +11,11 @@ Two product flavors (dimension `distribution`):
 
 `VitureController` is the real SDK wrapper in `src/full/` and a no-op stub in `src/play/`; the VITURE
 `.aar` (`app/libs/*.aar`) is a `fullImplementation` dependency, so the `play` flavor never pulls in
-`libsdk.so`. In Android Studio pick the variant (`playRelease`, `fullDebug`, …). CI workflow:
-`.github/workflows/android-release.yml`.
+`libsdk.so`. In Android Studio pick the variant (`playRelease`, `fullDebug`, …). CI workflows:
+`.github/workflows/android-ci.yml` (pull requests and `main`) and `android-release.yml`.
+
+`./gradlew test` and the `full` flavour need the VITURE AAR. Local checks without it:
+`./gradlew testPlayDebugUnitTest :app:assemblePlayDebug`.
 
 ## Media3: Maven artifacts + one prebuilt AAR
 
@@ -35,6 +38,7 @@ Java glue (`FfmpegAudioRenderer`, `FfmpegAudioDecoder`, `FfmpegLibrary`) — the
 #    gradle/libs.versions.toml -> media3 = "1.X.Y"
 # 2) Check out the SAME tag in the submodule (the AAR must match the Maven artifacts' version):
 git -C external/media3 fetch --tags && git -C external/media3 checkout 1.X.Y
+#    (scripts/setup_media3_ffmpeg.sh checks out the tag from the version catalog by itself)
 # 3) Build the decoder module with media3's own wrapper. Make sure the jni/ffmpeg symlink is ABSENT,
 #    so the AAR is Java-only and doesn't carry a second libffmpegJNI.so:
 export ANDROID_HOME=~/Library/Android/sdk

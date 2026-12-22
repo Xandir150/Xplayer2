@@ -13,6 +13,7 @@ import android.view.Surface
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
+import java.nio.IntBuffer
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.microedition.khronos.egl.EGL10
 import javax.microedition.khronos.egl.EGLConfig
@@ -342,7 +343,7 @@ class OuToSbsGlView @JvmOverloads constructor(
 
     /**
      * Push a normalised depth map for the upcoming frames. [depthBytes] must be
-     * width*height bytes, each in 0..255 (0 = farthest, 255 = nearest). Upload happens on
+     * width*height bytes, top row first, each in 0..255 (0 = farthest, 255 = nearest). Upload happens on
      * the GL thread; safe to call from any thread.
      */
     fun setDepthMap(depthBytes: ByteArray, width: Int, height: Int) {
@@ -471,7 +472,10 @@ class OuToSbsGlView @JvmOverloads constructor(
         private var readbackTextureId: Int = 0
         private val readbackBuffer: ByteBuffer = ByteBuffer
             .allocateDirect(READBACK_SIZE * READBACK_SIZE * 4)
-            .order(ByteOrder.nativeOrder())
+            // Fixed, not native: GL writes R, G, B, A as bytes, and [ReadbackPixels] relies on how
+            // those four read back as one int.
+            .order(ByteOrder.LITTLE_ENDIAN)
+        private val readbackInts: IntBuffer = readbackBuffer.asIntBuffer()
         private val readbackPixels: IntArray = IntArray(READBACK_SIZE * READBACK_SIZE)
         private val depthReadbackGate = DepthReadbackGate()
         private val decoderFrameAvailable = AtomicBoolean(false)
@@ -644,6 +648,7 @@ class OuToSbsGlView @JvmOverloads constructor(
             val h = pendingDepthHeight
             pendingDepthBytes = null
             if (w <= 0 || h <= 0 || bytes.size < w * h) return false
+            val pixels = ByteBuffer.wrap(ReadbackPixels.flipRows(bytes, w, h))
 
             if (depthTextureId == 0 || w != depthTexWidth || h != depthTexHeight) {
                 if (depthTextureId != 0) {
@@ -661,13 +666,13 @@ class OuToSbsGlView @JvmOverloads constructor(
                 depthTexHeight = h
                 GLES20.glTexImage2D(
                     GLES20.GL_TEXTURE_2D, 0, GLES20.GL_LUMINANCE, w, h, 0,
-                    GLES20.GL_LUMINANCE, GLES20.GL_UNSIGNED_BYTE, ByteBuffer.wrap(bytes)
+                    GLES20.GL_LUMINANCE, GLES20.GL_UNSIGNED_BYTE, pixels
                 )
             } else {
                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, depthTextureId)
                 GLES20.glTexSubImage2D(
                     GLES20.GL_TEXTURE_2D, 0, 0, 0, w, h,
-                    GLES20.GL_LUMINANCE, GLES20.GL_UNSIGNED_BYTE, ByteBuffer.wrap(bytes)
+                    GLES20.GL_LUMINANCE, GLES20.GL_UNSIGNED_BYTE, pixels
                 )
             }
             return true
@@ -797,14 +802,7 @@ class OuToSbsGlView @JvmOverloads constructor(
                 0, 0, READBACK_SIZE, READBACK_SIZE,
                 GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, readbackBuffer
             )
-            readbackBuffer.rewind()
-            for (i in readbackPixels.indices) {
-                val r = readbackBuffer.get().toInt() and 0xFF
-                val g = readbackBuffer.get().toInt() and 0xFF
-                val b = readbackBuffer.get().toInt() and 0xFF
-                val a = readbackBuffer.get().toInt() and 0xFF
-                readbackPixels[i] = (a shl 24) or (r shl 16) or (g shl 8) or b
-            }
+            ReadbackPixels.rgbaToArgb(readbackInts, readbackPixels, READBACK_SIZE)
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
             // Restore the on-screen viewport clobbered by the FBO render above.
             GLES20.glViewport(savedViewport[0], savedViewport[1], savedViewport[2], savedViewport[3])

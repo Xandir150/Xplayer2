@@ -167,6 +167,49 @@ class PcAudioJitterBufferTest {
     }
 
     @Test
+    fun `a short run stranded before a newer one does not hold up playback`() {
+        val buffer = buffer()
+        val out = ByteArray(buffer.chunkBytes)
+
+        // Two runs under the 40 ms prebuffer, each cut off by the next one, then a full one.
+        buffer.pushRun(from = 0, count = 3)
+        buffer.pushRun(from = 50, count = 2)
+        buffer.pushRun(from = 100, count = 4)
+
+        for (i in 100 until 104) {
+            assertEquals(PcAudioPull.AUDIO, buffer.pull(out))
+            assertEquals(i, markerOf(out))
+        }
+        assertEquals(0, buffer.bufferedMs)
+    }
+
+    @Test
+    fun `the newest run is kept while it is still filling`() {
+        val buffer = buffer()
+        val out = ByteArray(buffer.chunkBytes)
+
+        buffer.pushRun(from = 0, count = 3)
+        buffer.pushRun(from = 50, count = 2)
+        assertEquals(PcAudioPull.PREBUFFER, buffer.pull(out))
+        assertEquals(20, buffer.bufferedMs)
+
+        buffer.pushRun(from = 52, count = 2)
+        assertEquals(PcAudioPull.AUDIO, buffer.pull(out))
+        assertEquals(50, markerOf(out))
+    }
+
+    @Test
+    fun `a head run deep enough to play is not dropped for a newer one`() {
+        val buffer = buffer()
+        val out = ByteArray(buffer.chunkBytes)
+
+        buffer.pushRun(from = 0, count = 4)
+        buffer.pushRun(from = 50, count = 1)
+        assertEquals(PcAudioPull.AUDIO, buffer.pull(out))
+        assertEquals(0, markerOf(out))
+    }
+
+    @Test
     fun `pts running backwards is a discontinuity too`() {
         val buffer = buffer()
         buffer.pushRun(from = 100, count = 4)

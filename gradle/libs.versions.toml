@@ -1,8 +1,6 @@
 [versions]
 agp = "9.4.0"
 coil = "3.4.0"
-composeBom = "2025.07.00"
-foundation = "1.8.3"
 kotlin = "2.3.21"
 coreKtx = "1.18.0"
 junit = "4.13.2"
@@ -22,11 +20,7 @@ tflite = "2.17.0"
 tfliteGpu = "2.17.0"
 
 [libraries]
-androidx-compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
-androidx-foundation = { module = "androidx.compose.foundation:foundation", version.ref = "foundation" }
-androidx-ui-test = { module = "androidx.compose.ui:ui-test" }
-androidx-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
 coil = { module = "io.coil-kt.coil3:coil", version.ref = "coil" }
 coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }

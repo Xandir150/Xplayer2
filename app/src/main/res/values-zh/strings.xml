@@ -28,9 +28,7 @@
     <string name="volume_boost_with_value">音量增强：+%1$d dB</string>
 
     <!-- Stereo modes -->
-    <string name="stereo_mode_normal">立体声模式：普通</string>
     <string name="sbs_toggle_description">双眼显示界面</string>
-    <string name="stereo_mode_sbs">立体声模式：SBS</string>
 
     <!-- Player controls overlay -->
     <string name="player_more">更多播放选项</string>
@@ -41,11 +39,9 @@
     <string name="player_rewind">后退10秒</string>
     <string name="player_play_pause">播放/暂停</string>
     <string name="player_forward">快进10秒</string>
-    <string name="player_stop_playback">停止播放</string>
 
     <!-- Remote control -->
     <string name="remote_now_playing">正在播放</string>
-    <string name="remote_3d_mode">3D模式</string>
     <string name="remote_ou_to_sbs">OU→SBS</string>
     <string name="remote_auto">自动</string>
     <string name="remote_head_lock_off">3DoF 关闭</string>
@@ -65,7 +61,6 @@
     <string name="swap_eyes_off">交换左右眼画面（关）</string>
     <string name="swap_eyes_on">左右眼画面已交换（开）</string>
     <string name="remote_lazy3d">2D→3D</string>
-    <string name="remote_lazy3d_starting">2D→3D — 启动中…</string>
     <string name="remote_audio_track">音轨</string>
     <string name="remote_stop_playback">停止播放</string>
     <string name="remote_touchpad_hint">点按 — 播放/暂停\n左右滑动 — ±10秒\n上下滑动 — 音量\n屏幕会自动熄灭 — 触摸唤醒</string>
@@ -81,7 +76,6 @@
     <!-- VITURE：仅 2D/3D，没有 Hz 变体 -->
     <string name="glasses_mode_2d_plain">2D</string>
     <string name="glasses_mode_3d_plain">3D（SBS）</string>
-    <string name="glasses_disabled_while_playing">请暂停播放以更改眼镜模式</string>
     <string name="glasses_needs_permission">眼镜需要USB权限</string>
     <string name="glasses_not_3d_warning">眼镜似乎未处于3D模式——画面将无法正常显示。请将眼镜切换到3D（SBS）模式。</string>
     <string name="glasses_send_failed">切换眼镜模式失败</string>
@@ -91,6 +85,7 @@
     <string name="glasses_xbx_manual">XPlayer2 无法将这款眼镜切换到 3D。请使用眼镜上的 X 键。\n\n1. 要开启 3D，请长按 X 约 1 秒。短按会打开眼镜菜单。眼镜进入全宽 3D（3840 × 1080），XPlayer2 以全分辨率显示 3D 影片和 Lazy 3D。\n2. 在 3D 模式下短按 X 会切换为半宽，XPlayer2 不支持该模式（画面显示异常）。再短按一次 X 可回到全宽。\n3. 要返回 2D，请再次长按 X。拔下眼镜后 3D 也会关闭。\n4. 如果第 1 步后画面变黑，说明这部手机无法输出 3840 × 1080。长按 X 返回 2D，或拔下眼镜。\n\n声音：眼镜通过数据线输出声音。如果声音从手机播放，请在手机上打开“媒体输出”（或“音频输出”）并选择“显示设备”。</string>
     <string name="glasses_rayneo_manual">RayNeo Air 在眼镜上切换 2D/3D：同时按下音量键（左镜腿）和亮度键（右镜腿）。断开连接后 3D 会自动关闭。</string>
     <string name="glasses_not_connected">未在USB上检测到支持的XR眼镜。请连接眼镜（XREAL Air / Air 2 / Air 2 Pro / Air 2 Ultra / One / One Pro / One S）并授予USB权限。</string>
+    <string name="glasses_not_connected_companion">XPlayer2 无法通过 USB 控制这款眼镜。对于 Pocket TV 等伴侣设备，这是正常现象，因为眼镜就是该设备的屏幕。请用眼镜上的按键切换 2D/3D。当屏幕为 32:9 时，界面会为双眼并排显示。</string>
     <!-- 已连接的眼镜未上报品牌/型号时，对话框标题使用的备用名称（MainActivity） -->
     <string name="glasses_fallback_name">眼镜</string>
 
@@ -99,7 +94,6 @@
     <string name="depth_model_download">下载</string>
     <string name="lazy3d_downloading">正在下载2D→3D深度模型（约65 MB）…</string>
     <string name="lazy3d_downloaded">2D→3D深度模型已就绪</string>
-    <string name="lazy3d_download_failed">下载2D→3D深度模型失败</string>
     <string name="lazy3d_download_failed_host">无法从 %1$s 下载 3D 模型 — 请检查网络连接</string>
     <!-- Lazy 3D：启动失败的几种情况 -->
     <!-- Lazy 3D：温控降频（DepthThermalGovernor） -->
@@ -107,9 +101,8 @@
     <string name="lazy3d_thermal_paused">已暂停 2D→3D 深度更新，让设备降温</string>
 
     <!-- Depth model picker：临时的 Beta A/B 测试对话框，用于选择 Lazy 3D 的深度模型；
-         参见 dialog_depth_model.xml 和 DepthModelManager。 -->
+         参见 DepthModelManager。 -->
     <string name="depth_model_picker_title">2D→3D — 深度模型</string>
-    <string name="depth_model_picker_subtitle">Beta 测试 — 选择一个进行对比</string>
     <string name="depth_model_label_midas">MiDaS small — 速度快（当前默认）</string>
     <string name="depth_model_label_v_model">V-Model — 我们基于 DA-V2 的蒸馏模型（beta）</string>
 
@@ -119,12 +112,21 @@
     <string name="network_add_share">添加共享</string>
     <string name="network_smb_name">名称</string>
     <string name="network_smb_uri">SMB URI（例如 smb://服务器/共享）</string>
+    <string name="network_smb_user">用户名（留空 = 访客）</string>
+    <string name="network_smb_password">密码</string>
+    <string name="network_smb_domain">域（可选）</string>
+    <string name="smb_login_title">登录到 %s</string>
+    <string name="smb_server_subtitle">网络硬盘 · %s</string>
+    <string name="shared_one_of">正在打开其中一个共享文件</string>
+    <string name="smb_login_forgotten">已删除保存的登录信息</string>
+    <string name="smb_open_failed">无法打开共享：%s</string>
     <string name="network_enter_url_error">请先输入链接</string>
     <string name="network_url_invalid">链接无效</string>
     <string name="network_open_failed">无法打开：%1$s</string>
     <string name="dlna_not_found">DLNA：未找到ContentDirectory</string>
     <string name="dlna_browse_failed">DLNA浏览失败：%1$s</string>
     <string name="dlna_list_truncated">文件夹过大，仅显示前面的条目</string>
+    <string name="list_incomplete">文件夹部分内容加载失败，列表不完整</string>
 
     <!-- PC Link（将电脑投放到眼镜上） -->
     <string name="pclink_title">PC Link</string>
@@ -145,7 +147,6 @@
     <string name="pclink_ended_for_playback">PC Link 已断开</string>
 
     <!-- PC-Mirror 标签页：没有会话在进行时的入口 -->
-    <string name="pclink_find_pc">查找 PC</string>
     <string name="pclink_add_pc">添加电脑</string>
     <string name="pclink_disconnect">断开连接</string>
     <string name="pclink_state_connecting">正在连接…</string>
@@ -304,7 +305,6 @@
     <string name="vk_club_search_hint">按标题搜索</string>
 
     <!-- Remote redesign section captions -->
-    <string name="remote_now_playing_label">正在播放</string>
     <string name="remote_section_display">画面</string>
     <string name="remote_section_audio">音频和字幕</string>
 

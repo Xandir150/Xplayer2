@@ -165,10 +165,10 @@ class PcMirrorFragment : Fragment() {
         // Resolved here, on the main thread and while we are certainly attached: requireContext()
         // inside the IO block would throw if the tab were swiped away mid-read.
         val appContext = context?.applicationContext ?: return
-        val existing = store
         lifecycleScope.launch {
             val loaded = withContext(Dispatchers.IO) {
-                val store = existing ?: PcLinkPairingStore(appContext)
+                // A new one each time: one built while the Keystore was failing opens nothing.
+                val store = PcLinkPairingStore(appContext)
                 store to store.getAll()
             }
             if (view == null) return@launch

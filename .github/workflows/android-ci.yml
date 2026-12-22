@@ -1,0 +1,40 @@
+name: Android CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        # No submodules, as in the release workflow: the build does not use them.
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Set up JDK
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'gradle'
+
+      - name: Use the installed JDK for the Gradle daemon
+        # See android-release.yml: the JetBrains JDK download from foojay fails on the runners at times.
+        run: rm -f gradle/gradle-daemon-jvm.properties
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+
+      - name: Accept licenses
+        run: yes | sdkmanager --licenses
+
+      - name: Unit tests and debug build
+        # The play flavour only: the full one needs the VITURE AAR.
+        run: ./gradlew testPlayDebugUnitTest :app:assemblePlayDebug --no-daemon --stacktrace

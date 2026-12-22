@@ -16,6 +16,8 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.core.content.ContextCompat
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 /**
  * Talks to XR glasses over USB HID.
@@ -56,15 +58,26 @@ class GlassesController(private val appContext: Context) {
         appContext.getSystemService(Context.USB_SERVICE) as UsbManager
     private val prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val mainHandler = Handler(Looper.getMainLooper())
+    // One thread, so two quick picks reach the glasses in the order they were made.
+    // Replaced with the connection, so a call that never returns blocks only its own glasses.
+    @Volatile private var modeWorker = newModeWorker()
+    private fun newModeWorker() = Executors.newSingleThreadExecutor { r -> Thread(r, "GlassesSetMode") }
 
     private var device: UsbDevice? = null
     private var connection: UsbDeviceConnection? = null
+    // The device [connection] was opened on. [device] alone cannot tell: an attach sets it before
+    // the connection is opened.
+    private var connectedDevice: UsbDevice? = null
+    // Runs the slow IMU start/stop and the final close of [connection], one at a time and in order,
+    // so the connection is never closed under a reader. One per connection: if a USB call stalls
+    // for good on some host, only that connection's thread is lost.
+    private var usbWorker: ExecutorService? = null
     private var listener: Listener? = null
     private var playbackListener: Listener? = null
     // IMU head-orientation telemetry (XREAL only), started on demand via [setImuStreaming] while the
     // head-gesture menu is shown and stopped otherwise, so it doesn't drain power streaming the gyro
     // continuously. Exposed via [headOrientationDegrees]/[latestImuDebug]; null when not streaming.
-    private var imuReader: XrealImuReader? = null
+    @Volatile private var imuReader: XrealImuReader? = null
     private val headOrientation = HeadOrientationTracker()
     // Latest raw IMU sample for the glasses debug HUD, as volatile scalars — avoids allocating a
     // FloatArray on every IMU packet (~1 kHz) which was churning the GC.
@@ -76,9 +89,10 @@ class GlassesController(private val appContext: Context) {
     @Volatile private var imuAz = 0f
     @Volatile private var imuTemp = 0f
     @Volatile private var imuHasSample = false
+    @Volatile private var imuSampleAtNs = 0L
     // VITURE glasses switch 2D/3D through their own SDK (ArManager), not our HID MCU. Created on
     // connect for a VITURE device (the SDK owns the USB link + permission); null otherwise.
-    private var viture: VitureController? = null
+    @Volatile private var viture: VitureController? = null
     private var vitureModeApplied = false
     @Volatile private var vitureStarting = false
     // Best-known CURRENT glasses mode (in-memory only — we no longer persist or force a remembered
@@ -148,6 +162,7 @@ class GlassesController(private val appContext: Context) {
                         }
                     } else {
                         Log.w(TAG, "USB permission denied for ${dev.deviceName}")
+                        pendingMode = null   // not to be applied by some later connect
                         notifyState()
                     }
                 }
@@ -158,6 +173,11 @@ class GlassesController(private val appContext: Context) {
     fun setListener(l: Listener?) {
         listener = l
         notifyState()
+    }
+
+    /** Takes [l] off, unless another screen has put its own listener there meanwhile. */
+    fun clearListener(l: Listener) {
+        if (listener === l) listener = null
     }
 
     /**
@@ -327,8 +347,10 @@ class GlassesController(private val appContext: Context) {
      */
     fun setDisplayMode(mode: Int, callback: ((Boolean) -> Unit)? = null) {
         val brand = currentBrand()
-        Thread({
-            val ok = try { when (brand) {
+        val worker = modeWorker
+        worker.execute {
+            // The glasses this was meant for may be gone by the time it is its turn.
+            val ok = if (worker !== modeWorker) false else try { when (brand) {
                 // XREAL: HID MCU "write display mode".
                 Brand.XREAL -> sendMcuCommand(GlassesProtocol.MCU_MSG_W_DISP_MODE, byteArrayOf(mode.toByte()))
                 // VITURE: SDK binary 2D/3D toggle — any SBS mode means "3D on".
@@ -356,7 +378,7 @@ class GlassesController(private val appContext: Context) {
                 }
                 callback?.invoke(ok)
             }
-        }, "GlassesSetMode").start()
+        }
     }
 
     fun lastMode(): Int = when (currentBrand()) {
@@ -556,16 +578,31 @@ class GlassesController(private val appContext: Context) {
     fun requestRayneoControl(mode: Int): Boolean {
         if (!rayneoToggleCapable()) return false
         val dev = device ?: findAttachedGlasses() ?: return false
-        pendingMode = mode        // apply this exact pick once the device opens (no persistence)
-        lastReportedMode = mode
+        // Applied once the device opens (no persistence), and reported only when it took.
+        pendingMode = mode
         if (usbManager.hasPermission(dev)) openDevice(dev) else requestUsbPermission(dev)
         return true
     }
 
     private fun openDevice(dev: UsbDevice) {
+        if (connection != null) {
+            if (connectedDevice == dev && pendingMode == null) {
+                // register() found the glasses, and then their ATTACHED broadcast arrived too. The
+                // link is up and may be in use, so keep it.
+                Log.i(TAG, "Glasses already open: ${dev.deviceName}")
+                device = dev
+                notifyState()
+                if (synchronized(imuOwners) { imuOwners.isNotEmpty() }) startImuTelemetry()
+                return
+            }
+            // Other glasses, or a RayNeo mode pick that did not go through on the open link (see
+            // [requestRayneoControl]): start over on a fresh connection.
+            closeConnection(releaseInterfaces = false)
+        }
         val conn = usbManager.openDevice(dev)
         if (conn == null) {
             Log.e(TAG, "openDevice failed for ${dev.deviceName}")
+            pendingMode = null
             device = null
             notifyState()
             return
@@ -595,6 +632,8 @@ class GlassesController(private val appContext: Context) {
         }
         device = dev
         connection = conn
+        connectedDevice = dev
+        usbWorker = Executors.newSingleThreadExecutor { r -> Thread(r, "GlassesUsb") }
         // We no longer force a remembered mode on connect — it sometimes restored the WRONG mode.
         // The panel powers on in 2D, so reflect that; apply ONLY a mode the user explicitly picked
         // while the device was still opening (RayNeo lazy-open), then forget it.
@@ -638,14 +677,41 @@ class GlassesController(private val appContext: Context) {
         if (vc.isReady()) { onVitureStateChanged(vc); return }
         // init() does blocking USB I/O — run it off the main thread so attach doesn't jank.
         vitureStarting = true
-        Thread({
-            val code = vc.init()
-            Log.i(TAG, "VITURE init=$code")
-            mainHandler.post {
-                vitureStarting = false
-                onVitureStateChanged(vc)
+        runVitureWork("VitureInit") {
+            // Released while waiting for its turn: an init now would have no release to match it.
+            if (viture === vc) {
+                try {
+                    Log.i(TAG, "VITURE init=${vc.init()}")
+                } catch (e: Throwable) {
+                    // On this bare thread a failure inside the vendor SDK would kill the process.
+                    Log.w(TAG, "VITURE init failed", e)
+                }
             }
-        }, "VitureInit").start()
+            mainHandler.post {
+                // A controller that was replaced meanwhile must not clear its successor's flag.
+                if (viture === vc) {
+                    vitureStarting = false
+                    onVitureStateChanged(vc)
+                }
+            }
+        }
+    }
+
+    /**
+     * Run VITURE SDK setup or teardown off the main thread, after the previous such call. Every
+     * [VitureController] drives the same SDK singleton, so an old release() that ran after a new
+     * init() would shut the new session down. The wait is bounded because release() is known to
+     * hang on some TV boxes, and that must not block VITURE for good. Main thread only.
+     */
+    private fun runVitureWork(name: String, work: () -> Unit) {
+        val previous = lastVitureWork
+        val thread = Thread({
+            try { previous?.join(VITURE_WAIT_MS) } catch (_: InterruptedException) { }
+            if (previous?.isAlive == true) Log.w(TAG, "$name: ${previous.name} is stuck, not waiting for it")
+            work()
+        }, name)
+        lastVitureWork = thread
+        thread.start()
     }
 
     /** Runs on the main thread when VITURE init/3D state changes: just refresh UI. We no longer force
@@ -656,17 +722,16 @@ class GlassesController(private val appContext: Context) {
     }
 
     private fun releaseConnection() {
-        stopImuTelemetry()
         // VITURE's ArManager.release() does blocking native USB/teardown work. releaseConnection()
         // runs on the MAIN thread (onStop / USB-detach), and on hosts that sandbox the app so the
         // SDK's USB / netlink-uevent access is SELinux-denied (e.g. a RayNeo Pocket TV / SEI
         // Android-TV box) that native teardown blocks or spins — which froze the UI into a
         // black-screen ANR ("Application does not have a focused window") when leaving for the file
-        // picker. Hand it off to a detached thread, mirroring the off-main init() in startViture(),
-        // so the main thread never waits on it (a wedged SDK thread leaks, but the UI stays alive).
+        // picker. Hand it off to a detached thread, like the init() in startViture(), so the main
+        // thread never waits on it (a wedged SDK thread leaks, but the UI stays alive).
         val vc = viture
         viture = null
-        if (vc != null) Thread({ try { vc.release() } catch (_: Throwable) {} }, "VitureRelease").start()
+        if (vc != null) runVitureWork("VitureRelease") { try { vc.release() } catch (_: Throwable) {} }
         vitureModeApplied = false
         vitureStarting = false
         // Cancel only OUR deferred connect-time mode push. A blanket
@@ -674,44 +739,69 @@ class GlassesController(private val appContext: Context) {
         // result posts (their callbacks silently never fired) and VITURE state updates.
         pendingModePush?.let { mainHandler.removeCallbacks(it) }
         pendingModePush = null
-        val c = connection
-        if (c != null) {
-            // UsbDeviceConnection.releaseInterface() is a blocking ioctl; on some hosts it stalls
-            // and froze the main thread in onStop (Play Console ANR). Release off-main.
-            val interfaces = claimedInterfaces.toList()
-            Thread({
-                for (intf in interfaces) {
-                    try { c.releaseInterface(intf) } catch (_: Exception) { }
-                }
-                try { c.close() } catch (_: Exception) { }
-            }, "UsbRelease").start()
-        }
-        claimedInterfaces.clear()
-        connection = null
+        pendingMode = null
+        modeWorker.shutdown()   // what is queued still runs, and reports false
+        modeWorker = newModeWorker()
+        closeConnection(releaseInterfaces = true)
         device = null
     }
 
     /**
+     * Stop the IMU, release the interfaces and close the connection, in that order, off the main
+     * thread. Pass [releaseInterfaces] = false when the same device is about to be opened again:
+     * releaseInterface() hands the interface back to the kernel's HID driver, which could then race
+     * the new claim. Closing drops the old claims anyway.
+     */
+    private fun closeConnection(releaseInterfaces: Boolean) {
+        stopImuTelemetry()
+        val c = connection
+        val worker = usbWorker
+        if (c != null && worker != null) {
+            // UsbDeviceConnection.releaseInterface() is a blocking ioctl; on some hosts it stalls
+            // and froze the main thread in onStop (Play Console ANR). Release off-main.
+            val interfaces = if (releaseInterfaces) claimedInterfaces.toList() else emptyList()
+            worker.execute {
+                for (intf in interfaces) {
+                    try { c.releaseInterface(intf) } catch (_: Exception) { }
+                }
+                try { c.close() } catch (_: Exception) { }
+            }
+            // Lets the queued work finish, then ends the thread.
+            worker.shutdown()
+        }
+        claimedInterfaces.clear()
+        connection = null
+        connectedDevice = null
+        usbWorker = null
+    }
+
+    /**
      * Start streaming IMU samples into [headOrientation] (XREAL only). The start command does
-     * blocking USB I/O, so it runs off the main thread. No-op if already running or not XREAL.
+     * blocking USB I/O, so it runs off the main thread. No-op if already starting or running, or
+     * not XREAL. A reader whose stream died is replaced; the new one switches the stream off and on
+     * again itself, so the dead one needs no stop.
      */
     private fun startImuTelemetry() {
-        if (imuReader != null) return
+        if (imuReader?.hasEnded() == false) return
         if (currentBrand() != Brand.XREAL) return
         val dev = device ?: return
         val conn = connection ?: return
+        val worker = usbWorker ?: return
         headOrientation.reset()
         imuSession++
         imuHasSample = false
         val reader = XrealImuReader(dev, conn)
         imuReader = reader
-        Thread({
+        worker.execute {
             val ok = reader.start { gx, gy, gz, ax, ay, az, temp, t ->
+                // A last report from a reader being stopped must not leak into the next session.
+                if (imuReader !== reader) return@start
                 // Gyro *and* accelerometer: the tracker fuses them so pitch/roll stay anchored to
                 // gravity instead of drifting off with the gyro.
                 headOrientation.accumulate(gx, gy, gz, ax, ay, az, t)
                 imuGx = gx; imuGy = gy; imuGz = gz
                 imuAx = ax; imuAy = ay; imuAz = az; imuTemp = temp
+                imuSampleAtNs = System.nanoTime()
                 imuHasSample = true
             }
             if (ok) {
@@ -721,15 +811,17 @@ class GlassesController(private val appContext: Context) {
                 Log.i(TAG, "IMU telemetry streaming")
             } else {
                 Log.w(TAG, "IMU telemetry failed to start")
-                if (imuReader === reader) imuReader = null
+                mainHandler.post { if (imuReader === reader) imuReader = null }
             }
-        }, "GlassesImuStart").start()
+        }
     }
 
     private fun stopImuTelemetry() {
         val r = imuReader ?: return
         imuReader = null
-        Thread({ try { r.stop() } catch (_: Throwable) {} }, "GlassesImuStop").start()
+        // Right away, so a start still queued or calibrating gives up instead of holding the worker.
+        r.requestStop()
+        usbWorker?.execute { try { r.stop() } catch (_: Throwable) {} }
     }
 
     /**
@@ -755,7 +847,8 @@ class GlassesController(private val appContext: Context) {
     /** Latest raw IMU sample [gx,gy,gz, ax,ay,az, tempRaw] for the debug HUD, or null. Allocates
      *  only when polled (~20 Hz), not per IMU packet. */
     fun latestImuDebug(): FloatArray? =
-        if (imuReader != null && imuHasSample)
+        // A stream that stopped mid-turn would otherwise repeat that turn's gesture for ever.
+        if (imuReader != null && imuHasSample && System.nanoTime() - imuSampleAtNs < IMU_STALE_NS)
             floatArrayOf(imuGx, imuGy, imuGz, imuAx, imuAy, imuAz, imuTemp)
         else null
 
@@ -969,10 +1062,16 @@ class GlassesController(private val appContext: Context) {
     companion object {
         private const val TAG = "GlassesController"
         private const val PREFS = "glasses_prefs"
+        private const val IMU_STALE_NS = 500_000_000L
         private const val KEY_DISPLAY_MODE = "display_mode"
         // Small delay after enumeration before pushing the saved mode — gives the MCU time to
         // come up so the command isn't dropped on the floor right after attach.
         private const val MODE_PUSH_DELAY_MS = 700L
+        // How long VITURE SDK work waits for the previous SDK call before going ahead without it.
+        private const val VITURE_WAIT_MS = 3000L
+        // The latest VITURE setup/teardown thread. Shared by all controllers, because the SDK
+        // singleton is; main thread only (see runVitureWork).
+        private var lastVitureWork: Thread? = null
         // Short: this blocks a background thread and the caller (menu/UI open) is waiting on it.
         private const val MCU_READ_TIMEOUT_MS = 300
         // Rokid raw mode integers that mean "some SBS/3D variant" — used by queryActualModeBlocking

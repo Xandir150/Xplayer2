@@ -3,7 +3,6 @@ package com.teleteh.xplayer2.player
 import android.content.Context
 import android.net.Uri
 import androidx.media3.common.C
-import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSource
@@ -11,34 +10,41 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
 import com.teleteh.xplayer2.data.network.SmbClient
 import jcifs.SmbRandomAccess
+import jcifs.smb.SmbFile
 import java.io.IOException
 
 /** Reads a file from an SMB share with random access, so seeking does not re-read the file. */
 @UnstableApi
 class SmbDataSource(private val client: SmbClient) : BaseDataSource(/* isNetwork = */ true) {
     private var uri: Uri? = null
-    private var file: SmbRandomAccess? = null
-    private var remaining = 0L
+    private var file: OpenFile? = null
+    private val readAhead = SmbReadAhead()
     private var opened = false
+
+    private class OpenFile(val handle: SmbFile, val data: SmbRandomAccess, val length: Long) {
+        fun close() {
+            try { data.close() } finally { handle.close() }
+        }
+    }
 
     override fun open(dataSpec: DataSpec): Long {
         uri = dataSpec.uri
         transferInitializing(dataSpec)
+        val remaining: Long
         try {
-            val smb = client.open(dataSpec.uri.toString())
-            val length = smb.length()
-            val raf = smb.openRandomAccess("r")
+            val smb = client.withFile(dataSpec.uri.toString(), ::openFile)
             try {
-                if (dataSpec.position > length) throw IOException("Position beyond end of file")
-                raf.seek(dataSpec.position)
+                if (dataSpec.position > smb.length) throw IOException("Position beyond end of file")
+                smb.data.seek(dataSpec.position)
             } catch (e: Throwable) {
                 // `file` is not assigned yet, so close() would never see this handle.
-                try { raf.close() } catch (_: Throwable) { }
+                try { smb.close() } catch (_: Throwable) { }
                 throw e
             }
-            file = raf
+            file = smb
             remaining = if (dataSpec.length != C.LENGTH_UNSET.toLong()) dataSpec.length
-            else length - dataSpec.position
+            else smb.length - dataSpec.position
+            readAhead.open(smb.data::read, remaining)
         } catch (e: IOException) {
             throw e
         } catch (e: Exception) {
@@ -49,12 +55,21 @@ class SmbDataSource(private val client: SmbClient) : BaseDataSource(/* isNetwork
         return remaining
     }
 
+    private fun openFile(handle: SmbFile): OpenFile {
+        try {
+            val length = handle.length()
+            return OpenFile(handle, handle.openRandomAccess("r"), length)
+        } catch (e: Throwable) {
+            try { handle.close() } catch (_: Throwable) { }
+            throw e
+        }
+    }
+
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         if (length == 0) return 0
-        if (remaining == 0L) return C.RESULT_END_OF_INPUT
-        val n = file!!.read(buffer, offset, minOf(remaining, length.toLong()).toInt())
+        val n = readAhead.read(buffer, offset, length)
         if (n < 0) return C.RESULT_END_OF_INPUT
-        remaining -= n
+        // Only what the player received counts, not what was fetched ahead for it.
         bytesTransferred(n)
         return n
     }
@@ -63,6 +78,7 @@ class SmbDataSource(private val client: SmbClient) : BaseDataSource(/* isNetwork
 
     override fun close() {
         uri = null
+        readAhead.close()
         try {
             file?.close()
         } finally {

@@ -13,6 +13,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.URL
@@ -196,7 +197,8 @@ class DepthModelManager(
             conn.instanceFollowRedirects = true
             try {
                 val remote = conn.contentLengthLong
-                remote > 0 && remote != cachedFile.length()
+                // An oversized file would only be refused by the download, so it is no update.
+                remote > 0 && !isTooLarge(remote) && remote != cachedFile.length()
             } finally {
                 conn.disconnect()
             }
@@ -229,6 +231,10 @@ class DepthModelManager(
                 }
                 val total = conn.contentLengthLong
                 expected = total
+                if (isTooLarge(total)) {
+                    Log.w(TAG, "Refusing a $total byte model from ${model.url}")
+                    return@withContext false
+                }
                 conn.inputStream.use { input ->
                     tmp.outputStream().use { out ->
                         val buf = ByteArray(64 * 1024)
@@ -240,6 +246,10 @@ class DepthModelManager(
                             ensureActive()
                             val n = input.read(buf)
                             if (n < 0) break
+                            // Counted as well as announced: a chunked reply states no length, and
+                            // an endless one would otherwise fill the storage. The .part file is
+                            // deleted by the catch below.
+                            if (isTooLarge(sent + n)) throw IOException("Model larger than $MAX_MODEL_BYTES bytes")
                             out.write(buf, 0, n)
                             sent += n
                             if (sent - lastReport > 64 * 1024) {
@@ -292,6 +302,12 @@ class DepthModelManager(
     companion object {
         internal fun allowAutomaticDownload(validated: Boolean, unmetered: Boolean) =
             validated && unmetered
+
+        /** Today's model is about 65 MB; this leaves room for a bigger one without an app update. */
+        internal const val MAX_MODEL_BYTES = 256L * 1024 * 1024
+
+        /** False for -1, an unknown length: the transfer itself is counted then. */
+        internal fun isTooLarge(bytes: Long) = bytes > MAX_MODEL_BYTES
 
         private const val TAG = "DepthModelManager"
         // softplus((0−0.343)·12) and softplus((1−0.343)·12) — the normalisation ends of the

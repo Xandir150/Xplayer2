@@ -617,6 +617,9 @@ class PcVideoFrameParser(private val maxPayloadLen: Int = PcLinkProtocol.MAX_PAY
     /** Bytes buffered but not yet consumed. */
     val pendingBytes: Int get() = size - pos
 
+    /** Size of the backing buffer, for the tests. */
+    internal val capacity: Int get() = buf.size
+
     fun feed(data: ByteArray, offset: Int = 0, length: Int = data.size - offset) {
         if (length <= 0) return
         if (pos > 0) {
@@ -624,7 +627,9 @@ class PcVideoFrameParser(private val maxPayloadLen: Int = PcLinkProtocol.MAX_PAY
             System.arraycopy(buf, pos, buf, 0, size - pos)
             size -= pos
             pos = 0
-            if (size == 0 && buf.size > INITIAL_CAPACITY) buf = ByteArray(INITIAL_CAPACITY)
+            // The buffer empties after almost every frame, so giving the memory back each time would
+            // mean growing it again for the next one. Only what a rare huge frame needed goes back.
+            if (size == 0 && buf.size > RETAINED_CAPACITY) buf = ByteArray(RETAINED_CAPACITY)
         }
         ensureCapacity(size + length)
         System.arraycopy(data, offset, buf, size, length)
@@ -726,6 +731,9 @@ class PcVideoFrameParser(private val maxPayloadLen: Int = PcLinkProtocol.MAX_PAY
 
     private companion object {
         const val INITIAL_CAPACITY = 64 * 1024
+
+        /** Kept between frames: above a normal sync frame, small enough to hold for a session. */
+        const val RETAINED_CAPACITY = 1024 * 1024
     }
 }
 
@@ -859,7 +867,7 @@ class PcLinkClient(
     private val host: String,
     private val controlPort: Int,
     private val videoPort: Int,
-    private val listener: Listener,
+    listener: Listener,
     private val clientName: String = Build.MODEL ?: "XPlayer2",
     /** Injectable for tests; defaults to what this device's MediaCodecs can actually decode. */
     private val codecs: List<PcCodecCapability> = deviceCodecs(),
@@ -910,6 +918,8 @@ class PcLinkClient(
         fun onPcStats(stats: PcStreamStats) {}
     }
 
+    @Volatile private var listener: Listener = listener
+
     private val appContext: Context? = context?.applicationContext
 
     /** Total payload+header bytes read off the video socket, for the bitrate readout. */
@@ -957,7 +967,7 @@ class PcLinkClient(
      */
     @Volatile private var link = PcLinkSessionLink(PeerRole.CLIENT)
 
-    // Set by requestIdr(); the control writer drains it on its next tick. A flag rather than a
+    // Set by requestIdr(), which also wakes the control writer to drain it. A flag rather than a
     // queue: five "please resync" requests in a row still mean one IDR.
     @Volatile private var idrRequested = false
 
@@ -1068,6 +1078,18 @@ class PcLinkClient(
     }
 
     /** Tears everything down; the client is not reusable afterwards. */
+    /**
+     * From here on this client reports to nobody. For one that is only kept open until its last
+     * message is out, while its owner may already be listening to the next session.
+     */
+    fun detachListener() {
+        listener = object : Listener {
+            override fun onState(state: PcLinkState) = Unit
+            override fun onConfig(config: PcLinkStreamConfig) = Unit
+            override fun onVideoFrame(frame: PcVideoFrame) = Unit
+        }
+    }
+
     fun close() {
         job?.cancel()
         job = null
@@ -1077,6 +1099,15 @@ class PcLinkClient(
     /** Asks the server for a sync frame (after a resync, a decoder reset, or a fresh surface). */
     fun requestIdr() {
         idrRequested = true
+        // The picture stays broken until the sync frame arrives, so don't let the request wait out
+        // an idle tick first.
+        writerWake.trySend(Unit)
+    }
+
+    /** Notes the pong we owe the peer. Sent at once: the peer measures its round trip with it. */
+    private fun owePong(tUs: Long) {
+        pendingPong = tUs
+        writerWake.trySend(Unit)
     }
 
     /**
@@ -1088,6 +1119,7 @@ class PcLinkClient(
      */
     fun reportGlasses(is3d: Boolean) {
         glassesMode = is3d
+        writerWake.trySend(Unit)
     }
 
     /**
@@ -1102,6 +1134,7 @@ class PcLinkClient(
      */
     fun setAudioEnabled(enabled: Boolean) {
         audioEnabled = enabled
+        writerWake.trySend(Unit)
     }
 
     /**
@@ -1123,6 +1156,7 @@ class PcLinkClient(
     fun reofferAudio() {
         if (audioCapability == null) return
         audioReofferPending = true
+        writerWake.trySend(Unit)
     }
 
     /** The audio format currently in force, or null when this stream carries none. */
@@ -1174,8 +1208,8 @@ class PcLinkClient(
 
             // "It worked" means frames actually arrived AND the session lasted: a server that
             // accepts the video connection and drops it a moment later (spent token, another
-            // client holding the stream) must still reach the error state instead of retrying
-            // twice a second forever.
+            // client holding the stream) must still back off and in the end reach the error
+            // state instead of retrying twice a second forever.
             if (sessionStreamed && nowMs() - sessionStartMs >= MIN_GOOD_SESSION_MS) {
                 attempt = 0
                 failingSince = 0L
@@ -1479,8 +1513,8 @@ class PcLinkClient(
                     is PcControlMessage.Config -> return msg.config
                     // Malformed JSON is a protocol error (§2) — the server is not speaking v1.
                     null -> throw IOException("malformed control JSON")
-                    // ping before config is legal; answer it on the next writer tick.
-                    is PcControlMessage.Ping -> pendingPong = msg.tUs
+                    // ping before config is legal; the writer answers it as soon as it starts.
+                    is PcControlMessage.Ping -> owePong(msg.tUs)
                     else -> Unit
                 }
             }
@@ -1516,7 +1550,7 @@ class PcLinkClient(
                 // something downstream tries to send.
                 when (val msg = PcLinkProtocol.parseControlLine(link.accept(line))) {
                     null -> throw IOException("malformed control JSON")
-                    is PcControlMessage.Ping -> pendingPong = msg.tUs
+                    is PcControlMessage.Ping -> owePong(msg.tUs)
                     is PcControlMessage.Pong -> {
                         lastRttUs = (nowMs() * 1000L - msg.tUs).coerceAtLeast(0L)
                         unansweredPings = 0
@@ -1840,8 +1874,12 @@ class PcLinkClient(
         const val RECONNECT_BASE_DELAY_MS = 500L
         const val RECONNECT_MAX_DELAY_MS = 5000L
 
-        /** How long failures may run back-to-back before the error is surfaced to the user. */
-        const val MAX_RETRY_WINDOW_MS = 30_000L
+        /**
+         * How long failures may run back-to-back before the client gives up. Nothing restarts it
+         * after that while the picture stays on the glasses, so this has to outlast a PC that
+         * reboots or sleeps for a while. An attempt every few seconds costs next to nothing.
+         */
+        const val MAX_RETRY_WINDOW_MS = 30 * 60_000L
 
         /** Shorter than this (even with frames) counts as a failure, not a working session. */
         const val MIN_GOOD_SESSION_MS = 3000L

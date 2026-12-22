@@ -119,6 +119,11 @@ class PcLinkPairingStore internal constructor(
      * Synchronized because two entry points can race for it (the connect flow and the reverse
      * -discovery responder, which needs the fingerprint for its probe reply) and generating two
      * identities would silently invalidate every existing pairing.
+     *
+     * Throws [IllegalStateException] when the stored identity is sealed and the Keystore does not
+     * work now, or did not when this store was built. Try again with a new store. A Keystore that
+     * has not worked for a day is not coming back, and then a new identity is made after all:
+     * otherwise this phone could never be paired again.
      */
     @Synchronized
     fun identity(): PcLinkPairingCrypto.Identity {
@@ -129,16 +134,57 @@ class PcLinkPairingStore internal constructor(
         // really gone (restored backup, wiped Keystore) never opens, and then a fresh identity is
         // the only way forward.
         if (sealed != null) {
+            var broken: IllegalStateException? = null
             repeat(IDENTITY_OPEN_ATTEMPTS) { attempt ->
-                cipher.open(sealed)?.let { PcLinkPairingCrypto.identityFromPrivateKey(it) }
-                    ?.let { return it }
+                try {
+                    broken = null
+                    open(sealed)?.let { PcLinkPairingCrypto.identityFromPrivateKey(it) }?.let {
+                        if (identityBacking.get(KEY_FAILING_SINCE) != null) identityBacking.remove(KEY_FAILING_SINCE)
+                        return it
+                    }
+                } catch (e: IllegalStateException) {
+                    broken = e
+                }
                 if (attempt < IDENTITY_OPEN_ATTEMPTS - 1) Thread.sleep(IDENTITY_OPEN_RETRY_MS)
             }
+            broken?.let { if (!failingForADay()) throw it }
         }
 
         val fresh = PcLinkPairingCrypto.generateIdentity()
         identityBacking.put(KEY_SECRET_KEY, cipher.seal(fresh.privateKey))
+        identityBacking.remove(KEY_FAILING_SINCE)
         return fresh
+    }
+
+    private fun failingForADay(): Boolean {
+        val now = now().epochSecond
+        val since = identityBacking.get(KEY_FAILING_SINCE)?.toLongOrNull()
+        // The clock may have been set back since.
+        if (since == null || since > now) {
+            identityBacking.put(KEY_FAILING_SINCE, now.toString())
+            return false
+        }
+        return now - since >= KEYSTORE_GIVE_UP_S
+    }
+
+    /** [SecretCipher.open], also when the Keystore failed while this store was being built. */
+    private fun open(sealed: String): ByteArray? {
+        if (cipher === PlainSecretCipher && sealed.startsWith("{")) {
+            throw IllegalStateException("Keystore unavailable, the stored value cannot be opened")
+        }
+        return cipher.open(sealed)
+    }
+
+    /** This PC is paired, and only the Keystore keeps us from reading its key at the moment. */
+    fun isLockedOut(serverId: String): Boolean {
+        val record = pairingBacking.get(serverId)?.let { runCatching { JSONObject(it) }.getOrNull() }
+        val sealed = record?.optString(FIELD_LTK)?.takeIf { it.isNotEmpty() } ?: return false
+        return try {
+            open(sealed)
+            false
+        } catch (e: IllegalStateException) {
+            true
+        }
     }
 
     /** Every stored pairing, newest-contact first — the order the UI wants for a "paired PCs" list. */
@@ -262,7 +308,8 @@ class PcLinkPairingStore internal constructor(
 
     private fun decode(serverId: String, json: String): PcLinkPairing? {
         val record = runCatching { JSONObject(json) }.getOrNull() ?: return null
-        val ltk = record.optString(FIELD_LTK).takeIf { it.isNotEmpty() }?.let { cipher.open(it) }
+        val ltk = record.optString(FIELD_LTK).takeIf { it.isNotEmpty() }
+            ?.let { runCatching { open(it) }.getOrNull() }
         if (ltk == null || ltk.size != PcLinkPairingCrypto.KEY_LEN) {
             // Unopenable (Keystore key rotated away, restored backup) or corrupt: report it as not
             // paired rather than handing the FSM a key that can only fail the server's proof.
@@ -333,7 +380,11 @@ class PcLinkPairingStore internal constructor(
     internal interface SecretCipher {
         fun seal(secret: ByteArray): String
 
-        /** Null when the value can't be recovered — the caller treats that as "not paired". */
+        /**
+         * Null when the value can't be recovered — the caller treats that as "not paired".
+         * Throws [IllegalStateException] when nothing can be opened at the moment, which says
+         * nothing about the value.
+         */
         fun open(sealed: String): ByteArray?
     }
 
@@ -377,9 +428,23 @@ class PcLinkPairingStore internal constructor(
                 cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
                 cipher.doFinal(ct)
             } catch (e: Exception) {
+                if (!works()) throw IllegalStateException("Keystore is not working", e)
                 Log.w(TAG, "Keystore open failed; treating the record as forgotten", e)
                 null
             }
+        }
+
+        /** The exception alone does not tell a lost key from a busy Keystore; trying does. */
+        private fun works(): Boolean = try {
+            val sealer = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, key) }
+            val sealed = sealer.doFinal(ByteArray(1))
+            val opener = Cipher.getInstance(TRANSFORMATION)
+            opener.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, sealer.iv))
+            opener.doFinal(sealed).size == 1
+        } catch (e: android.security.keystore.KeyPermanentlyInvalidatedException) {
+            true   // the key itself is gone, and so is everything sealed with it
+        } catch (e: Exception) {
+            false
         }
 
         companion object {
@@ -425,6 +490,8 @@ class PcLinkPairingStore internal constructor(
         internal const val PREFS_IDENTITY = "pc_link_identity"
         internal const val PREFS_PAIRINGS = "pc_link_pairings"
         internal const val KEY_SECRET_KEY = "secretKey"
+        internal const val KEY_FAILING_SINCE = "keystoreFailingSince"
+        private const val KEYSTORE_GIVE_UP_S = 24 * 3600L
         private const val IDENTITY_OPEN_ATTEMPTS = 3
         private const val IDENTITY_OPEN_RETRY_MS = 150L
 

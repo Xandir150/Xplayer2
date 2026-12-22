@@ -208,9 +208,10 @@ class PcLinkRemoteActivity : AppCompatActivity() {
         audioManager = getSystemService(AudioManager::class.java)
         haptics = RemoteHaptics(this)
         // Only go dark while frames are actually arriving: mid-reconnect, or with the link down,
-        // the user is looking at this screen to find out what happened.
+        // the user is looking at this screen to find out what happened. And never while control is
+        // on: every touch re-arms the timer, and a dark screen swallows the gesture (see [setControl]).
         dim = RemoteScreenDim(this, handler) {
-            PcLinkSession.stats()?.link == PcLinkSession.Link.STREAMING
+            !controlOn && PcLinkSession.stats()?.link == PcLinkSession.Link.STREAMING
         }
         dim.attach()
         setupSurface()
@@ -974,8 +975,16 @@ class PcLinkRemoteActivity : AppCompatActivity() {
         applySurfaceHint()
     }
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     override fun onResume() {
         super.onResume()
+        // The PC may have forgotten this phone while it was locked, when nobody could go and pair.
+        // Not in onStart: the lifecycle state it is checked against becomes STARTED after that.
+        val player = com.teleteh.xplayer2.player.PlayerActivity.currentInstance
+        if (player?.bouncePcLinkRepair() == true) return
+        // Behind this screen the player stays stopped, so nobody else would try again after a link
+        // that was given up on.
+        player?.reconnectPcLink()
         handler.removeCallbacks(tick)
         handler.post(tick)
         dim.schedule()

@@ -32,6 +32,18 @@
 -dontwarn jcifs.**
 -dontwarn org.slf4j.**
 -dontwarn org.bouncycastle.**
+# jcifs asks its own BouncyCastle provider for exactly two algorithms: the MD4 digest (every
+# password login) and the AESCMAC mac (signing on SMB 3.x). Everything else it takes from the
+# platform or calls directly. The provider finds an algorithm by gluing names together: it loads
+# "<package>.MD4$Mappings", which registers "<outer class name>$Digest", which is loaded by name in
+# turn. R8 sees none of that and removed all of it, and a missing Mappings class is skipped without
+# an error, so logins failed in release builds only. The outer classes are listed for their names.
+-keep class org.bouncycastle.jcajce.provider.digest.MD4
+-keep class org.bouncycastle.jcajce.provider.digest.MD4$Mappings { public <init>(); }
+-keep class org.bouncycastle.jcajce.provider.digest.MD4$Digest { public <init>(); }
+-keep class org.bouncycastle.jcajce.provider.symmetric.AES
+-keep class org.bouncycastle.jcajce.provider.symmetric.AES$Mappings { public <init>(); }
+-keep class org.bouncycastle.jcajce.provider.symmetric.AES$AESCMAC { public <init>(); }
 
 # Release builds drop informational logging: every Log.v/d/i call (and the string building feeding
 # it) is removed by R8. Warnings and errors stay, they are the only trace of a field failure.

@@ -2,6 +2,7 @@ package com.teleteh.xplayer2.data.network
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import org.json.JSONObject
 
 /** Login for one SMB server. An empty [user] means a guest connection. */
@@ -41,6 +42,8 @@ class SmbStorage(context: Context) {
         val json = JSONObject().put("u", c.user).put("p", c.password).put("d", c.domain)
         credPrefs.edit().putString(host.lowercase(), json.toString()).apply()
     }
+
+    fun forgetCredentials(host: String) = credPrefs.edit { remove(host.lowercase()) }
 
     fun credentialsFor(host: String): SmbCredentials {
         val raw = credPrefs.getString(host.lowercase(), null) ?: return SmbCredentials()

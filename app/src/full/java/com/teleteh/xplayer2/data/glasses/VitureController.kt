@@ -22,7 +22,8 @@ class VitureController(private val appContext: Context) {
         fun onChanged()
     }
 
-    private var manager: ArManager? = null
+    // Set on the init thread, read from the main thread.
+    @Volatile private var manager: ArManager? = null
     private var callback: ArCallback? = null
     private var callbackRegistered = false
     @Volatile private var initCode: Int = INIT_IDLE
@@ -39,9 +40,20 @@ class VitureController(private val appContext: Context) {
     /**
      * Initialise the SDK. On first use it may pop a USB-permission dialog; the authoritative init
      * result also arrives asynchronously via the callback (EVENT_ID_INIT). Returns the immediate
-     * init code. Safe to call repeatedly (idempotent re-init for reconnect/resume).
+     * init code, or [INIT_IDLE] if the SDK threw. Safe to call repeatedly (idempotent re-init for
+     * reconnect/resume).
      */
-    fun init(): Int {
+    fun init(): Int = try {
+        initSdk()
+    } catch (e: Throwable) {
+        // Throwable, not Exception: a native library that does not load is an Error. The caller's
+        // thread has no handler, so letting this out would crash the app.
+        Log.w(TAG, "VITURE init threw", e)
+        initCode = INIT_IDLE
+        INIT_IDLE
+    }
+
+    private fun initSdk(): Int {
         val mgr = manager ?: ArManager.getInstance(appContext).also { manager = it }
         if (callback == null) {
             callback = object : ArCallback() {
@@ -77,8 +89,13 @@ class VitureController(private val appContext: Context) {
     }
 
     /** True if the glasses are currently in 3D (SBS) mode. */
-    fun is3dOn(): Boolean =
+    fun is3dOn(): Boolean = try {
         (manager?.get3DState() ?: Constants.STATE_OFF) == Constants.STATE_ON
+    } catch (e: Throwable) {
+        // Called from the main thread on every state update, also after an init that threw.
+        Log.w(TAG, "get3DState threw: ${e.message}")
+        false
+    }
 
     /**
      * Switch the glasses to 2D or 3D (SBS). Returns true if the command was accepted. The panel

@@ -28,9 +28,7 @@
     <string name="volume_boost_with_value">Усиление: +%1$d дБ</string>
 
     <!-- Stereo modes -->
-    <string name="stereo_mode_normal">Режим: нормальный</string>
     <string name="sbs_toggle_description">Показывать интерфейс для обоих глаз</string>
-    <string name="stereo_mode_sbs">Режим: SBS</string>
 
     <!-- Player controls overlay -->
     <string name="player_more">Ещё настройки воспроизведения</string>
@@ -41,11 +39,9 @@
     <string name="player_rewind">Назад 10с</string>
     <string name="player_play_pause">Пауза/Воспроизведение</string>
     <string name="player_forward">Вперёд 10с</string>
-    <string name="player_stop_playback">Остановить</string>
 
     <!-- Remote control -->
     <string name="remote_now_playing">Воспроизводится</string>
-    <string name="remote_3d_mode">3D режим</string>
     <string name="remote_ou_to_sbs">OU→SBS</string>
     <string name="remote_auto">Авто</string>
     <string name="remote_head_lock_off">3DoF выкл</string>
@@ -65,7 +61,6 @@
     <string name="swap_eyes_off">Поменять местами изображения для левого и правого глаза (выкл.)</string>
     <string name="swap_eyes_on">Изображения для левого и правого глаза поменяны местами (вкл.)</string>
     <string name="remote_lazy3d">2D→3D</string>
-    <string name="remote_lazy3d_starting">2D→3D — запуск…</string>
     <string name="remote_audio_track">Аудиодорожка</string>
     <string name="remote_stop_playback">Остановить</string>
 
@@ -78,7 +73,6 @@
     <!-- VITURE: обычные 2D/3D без вариантов по герцовке -->
     <string name="glasses_mode_2d_plain">2D</string>
     <string name="glasses_mode_3d_plain">3D (SBS)</string>
-    <string name="glasses_disabled_while_playing">Поставьте на паузу для смены режима очков</string>
     <string name="glasses_needs_permission">Требуется разрешение USB для очков</string>
     <string name="glasses_not_3d_warning">Кажется, очки не в 3D-режиме — ничего не получится. Переключите очки в 3D-режим.</string>
     <string name="glasses_send_failed">Не удалось переключить режим очков</string>
@@ -97,7 +91,6 @@
     <string name="depth_model_download">Скачать</string>
     <string name="lazy3d_downloading">Загрузка модели 2D→3D (~65 МБ)…</string>
     <string name="lazy3d_downloaded">Модель 2D→3D готова</string>
-    <string name="lazy3d_download_failed">Не удалось загрузить модель 2D→3D</string>
     <string name="lazy3d_download_failed_host">Не удалось скачать модель 3D с %1$s — проверьте соединение</string>
     <!-- Lazy 3D: причины, по которым не удалось запуститься -->
     <string name="lazy3d_thermal_reduced">Качество 2D→3D снижено — устройство нагрелось</string>
@@ -105,7 +98,6 @@
 
     <!-- Depth model picker: TEMPORARY бета A/B-диалог выбора модели глубины Lazy 3D -->
     <string name="depth_model_picker_title">2D→3D — модель глубины</string>
-    <string name="depth_model_picker_subtitle">Бета-тест — выберите один вариант, чтобы сравнить</string>
     <string name="depth_model_label_midas">MiDaS small — быстрая (по умолчанию)</string>
     <string name="depth_model_label_v_model">V-Model — наша дистилляция DA-V2 (бета)</string>
 
@@ -119,6 +111,9 @@
     <string name="network_smb_password">Пароль</string>
     <string name="network_smb_domain">Домен (необязательно)</string>
     <string name="smb_login_title">Вход на %s</string>
+    <string name="smb_server_subtitle">Сетевой диск · %s</string>
+    <string name="shared_one_of">Открываю один из отправленных файлов</string>
+    <string name="smb_login_forgotten">Сохранённый логин удалён</string>
     <string name="smb_open_failed">Не удалось открыть шару: %s</string>
     <string name="network_enter_url_error">Введите ссылку</string>
     <string name="network_url_invalid">Некорректная ссылка</string>
@@ -126,6 +121,7 @@
     <string name="dlna_not_found">DLNA: ContentDirectory не найден</string>
     <string name="dlna_browse_failed">Ошибка DLNA browse: %1$s</string>
     <string name="dlna_list_truncated">Папка слишком большая, показаны только первые записи</string>
+    <string name="list_incomplete">Часть папки не загрузилась, список неполный</string>
 
     <!-- PC Link (стриминг рабочего стола ПК в очки) -->
     <string name="pclink_title">PC Link</string>
@@ -146,7 +142,6 @@
     <string name="pclink_ended_for_playback">PC Link отключён</string>
 
     <!-- Вкладка PC-Mirror: вход, когда ничего не транслируется. -->
-    <string name="pclink_find_pc">Найти компьютер</string>
     <string name="pclink_add_pc">Добавить компьютер</string>
     <string name="pclink_disconnect">Отключиться</string>
     <string name="pclink_state_connecting">Подключение…</string>
@@ -334,7 +329,6 @@
     <string name="vk_club_search_hint">Поиск по названию</string>
 
     <!-- Remote redesign section captions -->
-    <string name="remote_now_playing_label">Сейчас играет</string>
     <string name="remote_section_display">Изображение</string>
     <string name="remote_section_audio">Звук и субтитры</string>
     <string name="remote_touchpad_hint">Тап — пауза / плей\nСвайп ⇆ — ±10 с\nСвайп ⇅ — громкость\nЭкран гаснет сам — коснитесь, чтобы разбудить</string>

@@ -76,8 +76,9 @@
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|end"
         android:layout_margin="16dp"
+        android:contentDescription="@string/network_add_share"
         app:srcCompat="@drawable/ic_add_24"
-        app:tint="@android:color/white"
+        app:tint="?attr/colorOnPrimary"
         app:backgroundTint="?attr/colorPrimary"
         android:focusable="true"
         android:focusableInTouchMode="true" />

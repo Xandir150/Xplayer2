@@ -28,6 +28,7 @@ import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 
 /**
@@ -213,6 +214,37 @@ class PcLinkClientAuthTest {
         )
     }
 
+    // ---- a PC that is away -------------------------------------------------------------------------
+
+    /** A PC that reboots is gone for minutes, and nothing restarts a client that has given up. */
+    @Test
+    fun `an absent PC is retried for minutes and given up on only past the window`() {
+        val port = ServerSocket(0).use { it.localPort }   // closed again: connections are refused
+        val skippedMs = AtomicLong()
+        val listener = RecordingListener()
+        val client = PcLinkClient(
+            context = null,
+            host = "127.0.0.1",
+            controlPort = port,
+            videoPort = port,
+            listener = listener,
+            clientName = "Pixel 9 Pro",
+            codecs = codecs,
+            nowMs = { System.nanoTime() / 1_000_000 + skippedMs.get() },
+            authProvider = { null }
+        )
+        client.connect(scope)
+        assertTrue(listener.reconnecting.await(15, TimeUnit.SECONDS))
+
+        skippedMs.addAndGet(5 * 60_000L)
+        assertTrue("stopped retrying after five minutes", listener.retriedTwice.await(15, TimeUnit.SECONDS))
+        assertTrue(listener.states.toList().none { it is PcLinkState.Failed })
+
+        skippedMs.addAndGet(PcLinkClient.MAX_RETRY_WINDOW_MS)
+        assertTrue("never gave up", listener.failed.await(15, TimeUnit.SECONDS))
+        client.close()
+    }
+
     // ---- the unpaired M1 flow, unchanged ----------------------------------------------------------
 
     @Test
@@ -369,12 +401,18 @@ class PcLinkClientAuthTest {
         val authFailed = CountDownLatch(1)
         val streaming = CountDownLatch(1)
         val reconnecting = CountDownLatch(1)
+        val retriedTwice = CountDownLatch(2)
+        val failed = CountDownLatch(1)
 
         override fun onState(state: PcLinkState) {
             states += state
             if (state is PcLinkState.AuthFailed) authFailed.countDown()
             if (state is PcLinkState.Streaming) streaming.countDown()
-            if (state is PcLinkState.Reconnecting) reconnecting.countDown()
+            if (state is PcLinkState.Reconnecting) {
+                reconnecting.countDown()
+                retriedTwice.countDown()
+            }
+            if (state is PcLinkState.Failed) failed.countDown()
         }
 
         override fun onConfig(config: PcLinkStreamConfig) {

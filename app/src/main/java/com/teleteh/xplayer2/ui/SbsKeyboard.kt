@@ -55,6 +55,13 @@ class SbsKeyboard(context: Context) : LinearLayout(context) {
     private fun dp(v: Int) = (v * dm.density).toInt()
 
     private fun render() {
+        // The keys are rebuilt, the focused one too. Without this a D-pad would be thrown out of the
+        // keyboard by every capital letter.
+        val focused = focusedChild as? ViewGroup
+        val focusRow = indexOfChild(focused)
+        val focusCol = focused?.indexOfChild(focused.focusedChild) ?: -1
+        // Meanwhile the window focuses the first field it finds, which would then get the typing.
+        val field = target
         removeAllViews()
         page.rows.forEachIndexed { i, row ->
             val line = row()
@@ -77,6 +84,11 @@ class SbsKeyboard(context: Context) : LinearLayout(context) {
         bottom.addView(key("␣") { type(" ") }, keyLp(5f))
         bottom.addView(key(".") { type(".") }, keyLp(1f))
         addView(bottom)
+        if (focusRow >= 0 && focusCol >= 0) {
+            (getChildAt(focusRow) as? ViewGroup)
+                ?.let { it.getChildAt(minOf(focusCol, it.childCount - 1)) }?.requestFocus()
+            target = field
+        }
     }
 
     private fun label(c: String) = if (shift && page != Page.SYM) c.uppercase() else c
