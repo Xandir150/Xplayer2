@@ -1497,9 +1497,14 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                         }
                         val http = generateSequence<Throwable>(error) { it.cause }
                             .filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()
-                        val cause = PlaybackFailure.classify(error.errorCode, isLocalUri, http?.responseCode)
+                        // The film played up to the place where its download had stopped.
+                        val cut = sourceOpened && partialFile.withoutIndex && PartialFile.mayBeCut(error)
+                        val cause = if (cut) PlaybackFailure.INCOMPLETE
+                            else PlaybackFailure.classify(error.errorCode, isLocalUri, http?.responseCode)
                         saveProgress()
-                        setPlaybackFailure(PendingPlaybackFailure(cause, exo.currentPosition.coerceAtLeast(0L), isLocalUri))
+                        setPlaybackFailure(PendingPlaybackFailure(
+                            cause, exo.currentPosition.coerceAtLeast(0L), reselect = isLocalUri && !cut
+                        ))
                     }
                     override fun onPlaybackStateChanged(playbackState: Int) {
                         if (player === exo && playbackState == Player.STATE_READY) {

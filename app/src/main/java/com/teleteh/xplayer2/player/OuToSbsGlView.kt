@@ -907,7 +907,8 @@ class OuToSbsGlView @JvmOverloads constructor(
                 // edge-snap thus uses the freshest pixels; on fast motion the ~1-frame guide/depth
                 // offset can slightly mis-snap edges — an accepted real-time trade-off (conservative
                 // disparity + the forgiving luma-range weight keep it minor).
-                maybeReadbackFrame(newDecoderFrame)
+                // One picture for both eyes needs no depth.
+                if (!oneEyeOnly.get()) maybeReadbackFrame(newDecoderFrame)
                 if (consumePendingDepth()) {
                     refineDepth()
                     depthReady = true
@@ -1068,7 +1069,9 @@ class OuToSbsGlView @JvmOverloads constructor(
             GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, viewport, 0)
             // Auto (resizeMode == 0): stretch to the whole viewport, no aspect-preserving fit
             // — this matches the original pre-aspect-button behaviour which "was almost OK".
-            if (resizeMode == 0) {
+            // Not for a converted film on an upright phone: it was pulled up to the full height.
+            val converted = lazy3dStereoEnabled.get() && oneEyeOnly.get()
+            if (resizeMode == 0 && !converted) {
                 placeEye(FitRect(viewport[0], viewport[1], viewport[2], viewport[3]),
                     viewport[0], viewport[1], viewport[2], viewport[3])
                 drawTexture(1f, 1f, 0f, 0f)

@@ -587,8 +587,11 @@ class PcStreamDecoder(private val listener: Listener) {
         }
 
         override fun onOutputFormatChanged(c: MediaCodec, format: MediaFormat) {
-            val w = try { format.getInteger(MediaFormat.KEY_WIDTH) } catch (_: Throwable) { 0 }
-            val h = try { format.getInteger(MediaFormat.KEY_HEIGHT) } catch (_: Throwable) { 0 }
+            fun int(key: String): Int? = runCatching { format.getInteger(key) }.getOrNull()
+            // The buffer is often larger than the picture: 1080 lines are stored as 1088. Taken for
+            // the picture, it squeezed the desktop to 1905 of 1920 columns, and small text blurred.
+            val w = PcVideoSize.of(int(MediaFormat.KEY_WIDTH), int("crop-left"), int("crop-right"))
+            val h = PcVideoSize.of(int(MediaFormat.KEY_HEIGHT), int("crop-top"), int("crop-bottom"))
             if (w > 0 && h > 0) listener.onVideoSize(w, h)
         }
 

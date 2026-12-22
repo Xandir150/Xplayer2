@@ -6,6 +6,7 @@ import com.teleteh.xplayer2.R
 /** User-facing causes only. Do not display exception text, signed URLs or server responses. */
 internal enum class PlaybackFailure(val message: Int) {
     FILE(R.string.file_unavailable),
+    INCOMPLETE(R.string.playback_incomplete_file),
     NETWORK(R.string.playback_network_failure),
     LINK(R.string.playback_link_failure),
     FORMAT(R.string.playback_format_failure),
