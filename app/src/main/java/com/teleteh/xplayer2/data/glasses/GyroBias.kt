@@ -112,7 +112,12 @@ internal class GyroBias {
             var middle = 0f
             for (k in quarter until 3 * quarter) middle += r[k]
             middle /= 2 * quarter
-            if (abs(middle) > MAX_WATCHED) return
+            if (abs(middle - offset(i)) > MAX_WATCHED) {
+                // This axis is really turning, or its offset is out of reach. The others still learn.
+                agree = false
+                seen[i] = offset(i)
+                continue
+            }
             if (abs(middle - seen[i]) > WATCH_AGREE) agree = false
             seen[i] = middle
         }
@@ -133,8 +138,15 @@ internal class GyroBias {
         y += (seen[1] - y).coerceIn(-step, step)
         z += (seen[2] - z).coerceIn(-step, step)
         known = true
-        if (watched >= SURE_WINDOWS) sure = true
+        // Measurements that agree are not enough: the offset must have got there, or the small step
+        // would hold it back for minutes.
+        if (watched >= SURE_WINDOWS && reached(seen[0], seen[1], seen[2])) sure = true
     }
+
+    private fun offset(i: Int) = when (i) { 0 -> x; 1 -> y; else -> z }
+
+    private fun reached(mx: Float, my: Float, mz: Float) =
+        abs(mx - x) < WATCH_AGREE && abs(my - y) < WATCH_AGREE && abs(mz - z) < WATCH_AGREE
 
     private fun closeStill() {
         val still = spread(0) < STILL_DEG_SEC && spread(1) < STILL_DEG_SEC && spread(2) < STILL_DEG_SEC &&
@@ -169,7 +181,7 @@ internal class GyroBias {
         y += (my - y) * share
         z += (mz - z) * share
         known = true
-        sure = true
+        if (reached(mx, my, mz)) sure = true
         clearWatch()
     }
 
@@ -223,7 +235,7 @@ internal class GyroBias {
         private const val WATCH_STEP_UNSURE = 0.1f
         private const val WATCH_AGREE = 0.06f
         private const val SURE_WINDOWS = 3
-        /** More than this, for ten seconds of twenty, is a vehicle in a bend. */
+        /** Further than this from the offset, for ten seconds of twenty, is a vehicle in a bend. */
         private const val MAX_WATCHED = 1.2f
 
         /** Far above the offset of a working gyro. */

@@ -99,6 +99,16 @@ class GyroBiasTest {
         val b = GyroBias()
         b.start(0f, 0f, 0f)
         b.feed(130f, noise = 0.5f) { t -> 0.2f * sin(2 * PI.toFloat() * t / 5f) }
+        assertEquals(offset[0], b.x, 0.06f)
+        assertEquals(offset[1], b.y, 0.03f)
+        assertEquals(offset[2], b.z, 0.05f)
+    }
+
+    @Test
+    fun `an axis out of reach does not keep the others from learning`() {
+        val b = GyroBias()
+        b.start(offset[0] + 2f, 0f, 0f)
+        b.feed(130f, noise = 0.5f) { t -> 0.2f * sin(2 * PI.toFloat() * t / 5f) }
         assertEquals(offset[1], b.y, 0.03f)
         assertEquals(offset[2], b.z, 0.05f)
     }

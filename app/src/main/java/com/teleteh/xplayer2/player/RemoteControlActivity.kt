@@ -55,6 +55,7 @@ class RemoteControlActivity : AppCompatActivity() {
     private lateinit var seekBar: SeekBar
     private lateinit var btnPlayPause: ImageButton
     private lateinit var btnSbs: MaterialButton
+    private var pocketHint: androidx.appcompat.app.AlertDialog? = null
     private lateinit var btnShift: MaterialButton
     private lateinit var btnHeadLock: MaterialButton
     private lateinit var btnRecenter: MaterialButton
@@ -272,13 +273,13 @@ class RemoteControlActivity : AppCompatActivity() {
             // A toast shows two lines, and this is four. Once is enough.
             val prefs = getSharedPreferences(POCKET_PREFS, MODE_PRIVATE)
             if (on && !prefs.getBoolean(POCKET_EXPLAINED_KEY, false)) {
-                androidx.appcompat.app.AlertDialog.Builder(this)
+                pocketHint = androidx.appcompat.app.AlertDialog.Builder(this)
                     .setTitle(R.string.remote_pocket_mode)
                     .setMessage(R.string.remote_pocket_hint)
                     .setPositiveButton(android.R.string.ok) { _, _ ->
                         prefs.edit().putBoolean(POCKET_EXPLAINED_KEY, true).apply()
                     }
-                    .setOnDismissListener { dim.schedule() }
+                    .setOnDismissListener { pocketHint = null; dim.schedule() }
                     .show()
                 dim.cancel() // not while it is being read
             }
@@ -359,7 +360,10 @@ class RemoteControlActivity : AppCompatActivity() {
         // Dimming exists so the phone doesn't glow at the user while the picture is on the
         // goggles — only a concern while video is actually playing. Paused, keep the remote lit:
         // the user is very likely looking at it to decide what to do next.
-        dim = RemoteScreenDim(this, handler) { PlayerActivity.currentInstance?.isPlaying() == true }
+        dim = RemoteScreenDim(this, handler) {
+            // Nor behind the explanation of the pocket mode: touches there do not reach this window.
+            pocketHint?.isShowing != true && PlayerActivity.currentInstance?.isPlaying() == true
+        }
         dim.attach()
 
         // Make D-pad / TV focus obvious on every button (the default highlight is too subtle).

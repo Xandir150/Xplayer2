@@ -1299,6 +1299,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                     .build()
             )
         }
+        // Until this one has opened the film it knows no length, and must not save that.
+        sourceOpened = false
         player = playerBuilder.build().also { exo ->
                 // YouTube must adapt to bandwidth on Wi-Fi too; the glasses need at most 1080p.
                 val ffmpegAvailableForPrefs = try { FfmpegLibrary.isAvailable() } catch (_: Throwable) { false }
@@ -1347,7 +1349,12 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                     .build()
                 exo.setAudioAttributes(exoAttrs, true)
                 // Preserve resolved web titles in MediaSession metadata as well as the player UI.
-                val providedTitle = intent?.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() }
+                // A name found in the file itself stays when the player is built again after a pause
+                // in the background: the one we were given may be just "24.mkv".
+                val foundTitle = currentResolvedTitle
+                    ?.takeUnless { needsDisplayName(it, sourceUri?.lastPathSegment) }
+                val providedTitle = foundTitle
+                    ?: intent?.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() }
                     ?: extractedTitle
                 val meta = if (!providedTitle.isNullOrBlank()) {
                     currentResolvedTitle = providedTitle
