@@ -1025,7 +1025,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                         // Primary URL is always the highest variant; default selection = index 0.
                         streamVariants = extracted.variants
                         selectedVariantIndex = 0
-                        if (!extracted.title.isNullOrBlank()) {
+                        // The name we were given comes first: a page may only know its author.
+                        if (!extracted.title.isNullOrBlank() &&
+                            needsDisplayName(intent?.getStringExtra(EXTRA_TITLE), sourceUri?.lastPathSegment)
+                        ) {
                             currentResolvedTitle = extracted.title
                         }
                         initializePlayer()

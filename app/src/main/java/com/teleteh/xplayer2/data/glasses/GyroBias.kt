@@ -104,6 +104,7 @@ internal class GyroBias {
         val quarter = WATCH_WINDOWS / 4
         var agree = watched > 0
         var restless = false
+        var complete = true
         for (i in 0..2) {
             val r = rates[i]
             r.sort()
@@ -115,6 +116,7 @@ internal class GyroBias {
             if (abs(middle - offset(i)) > MAX_WATCHED) {
                 // This axis is really turning, or its offset is out of reach. The others still learn.
                 agree = false
+                complete = false
                 seen[i] = offset(i)
                 continue
             }
@@ -137,7 +139,8 @@ internal class GyroBias {
         x += (seen[0] - x).coerceIn(-step, step)
         y += (seen[1] - y).coerceIn(-step, step)
         z += (seen[2] - z).coerceIn(-step, step)
-        known = true
+        // An axis that was left out is not measured, and must not be saved as if it were.
+        if (complete) known = true
         // Measurements that agree are not enough: the offset must have got there, or the small step
         // would hold it back for minutes.
         if (watched >= SURE_WINDOWS && reached(seen[0], seen[1], seen[2])) sure = true

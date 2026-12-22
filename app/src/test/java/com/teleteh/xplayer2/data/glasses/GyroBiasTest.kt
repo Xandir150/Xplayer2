@@ -111,6 +111,10 @@ class GyroBiasTest {
         b.feed(130f, noise = 0.5f) { t -> 0.2f * sin(2 * PI.toFloat() * t / 5f) }
         assertEquals(offset[1], b.y, 0.03f)
         assertEquals(offset[2], b.z, 0.05f)
+        val fresh = GyroBias()
+        fresh.feed(65f, noise = 0.5f) { t -> 2f + 0.2f * sin(2 * PI.toFloat() * t / 5f) }
+        assertEquals(offset[1], fresh.y, 0.05f)
+        assertFalse("yaw was never measured", fresh.known)
     }
 
     @Test

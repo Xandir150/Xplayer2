@@ -829,6 +829,7 @@ class RemoteControlActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        pocketHint?.run { setOnDismissListener(null); dismiss() }
         if (currentInstance === this) currentInstance = null
     }
 
