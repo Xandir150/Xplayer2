@@ -1219,7 +1219,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             }
             // Media-remote / TV-remote transport keys (work alongside the MediaSession).
             KeyEvent.KEYCODE_MEDIA_PLAY -> { player?.let { Util.handlePlayButtonAction(it) }; true }
-            KeyEvent.KEYCODE_MEDIA_PAUSE -> { player?.pause(); true }
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> { pausedForPanel = false; player?.pause(); true }
             KeyEvent.KEYCODE_MEDIA_STOP -> { finishAndClose(); true }
             KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { seekRelative(-10000L); true }
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_NEXT -> { seekRelative(10000L); true }
@@ -1491,6 +1491,13 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                         if (player === exo && playbackState == Player.STATE_ENDED) saveProgress()
                     }
                     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                        // From a key, the notification or a retry: without a panel it only says what
+                        // happens when the panel is back.
+                        if (player === exo && playWhenReady && panelLostAtMs != 0L) {
+                            pausedForPanel = true
+                            exo.pause()
+                            return
+                        }
                         noisyPauseAtMs = if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY)
                             android.os.SystemClock.uptimeMillis() else 0L
                     }
@@ -2972,7 +2979,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
      */
     private fun matchGlassesToPicture() {
         if (!(getStereoSbs() || lazy3dEnabled)) {
-            autoSwitchedFor3d = false
+            // Between two presentations the layout is worked out for the phone, and that says nothing.
+            if (presentation != null && panelLostAtMs == 0L) autoSwitchedFor3d = false
             return
         }
         if (presentation == null || modesToTry != null || panelLostAtMs != 0L || autoSwitchedFor3d) return
@@ -3020,6 +3028,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 // RayNeo is opened by the first command that needs it, after a question to the user.
                 if (glasses.currentBrand() == GlassesController.Brand.RAYNEO && glasses.requestRayneoControl(mode) {
                         if (isFinishing || isDestroyed) return@requestRayneoControl
+                        wantedPanel3d = wide
                         modesToTry = modes.drop(1)
                         modeRequestedAtMs = android.os.SystemClock.uptimeMillis()
                         uiHandler.postDelayed(modeCheck, MODE_CHECK_MS)
@@ -3043,11 +3052,17 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             return
         }
         acquiredGlasses?.refreshDisplayMode()
-        val wide = wantedPanel3d ?: return
+        val wide = wantedPanel3d
+        if (wide == null) {
+            modesToTry = null
+            return
+        }
         if (activeDisplayIsUltrawide() == wide) {
             modesToTry = null
             modeToRestore = null
+            modeRequestedAtMs = 0L
             RemoteControlActivity.currentInstance?.syncControls()
+            matchGlassesToPicture() // another film may have been opened meanwhile
         } else switchGlasses(rest, wide)
     }
 
@@ -3073,6 +3088,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         modesToTry = null
         modeToRestore = null
         if (panelLostAtMs != 0L) return // nothing to look at, and the reconcile decides
+        modeRequestedAtMs = 0L
         if (wantedPanel3d == true) explainGlassesNot3d()
         else Toast.makeText(this, R.string.glasses_send_failed, Toast.LENGTH_SHORT).show()
     }
@@ -3180,7 +3196,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         }
         android.util.Log.i("XPlayer2", "The glasses are back after ${android.os.SystemClock.uptimeMillis() - panelLostAtMs} ms")
         panelLostAtMs = 0L
-        modeRequestedAtMs = 0L
+        // Until the check below, the display may go once more.
+        if (modesToTry == null) modeRequestedAtMs = 0L
         if (pausedForPanel) {
             pausedForPanel = false
             player?.play()
