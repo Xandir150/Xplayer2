@@ -11,11 +11,11 @@ Two product flavors (dimension `distribution`):
 
 `VitureController` is the real SDK wrapper in `src/full/` and a no-op stub in `src/play/`; the VITURE
 `.aar` (`app/libs/*.aar`) is a `fullImplementation` dependency, so the `play` flavor never pulls in
-`libsdk.so`. In Android Studio pick the variant (`playRelease`, `fullDebug`, …). CI workflows:
-`.github/workflows/android-ci.yml` (pull requests and `main`) and `android-release.yml`.
+`libsdk.so`. In Android Studio pick the variant (`playRelease`, `fullDebug`, …). The only workflow
+is `.github/workflows/android-release.yml`, started by a `v*` tag.
 
-`./gradlew test` and the `full` flavour need the VITURE AAR. Local checks without it:
-`./gradlew testPlayDebugUnitTest :app:assemblePlayDebug`.
+`./gradlew test` and the `full` flavour need the VITURE AAR. Local checks without it, to run
+before a merge: `./gradlew testPlayDebugUnitTest :app:assemblePlayDebug`, then `./gradlew :app:lintPlayDebug`.
 
 ## Media3: Maven artifacts + one prebuilt AAR
 
