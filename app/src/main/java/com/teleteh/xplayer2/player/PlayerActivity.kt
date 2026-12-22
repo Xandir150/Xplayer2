@@ -1291,8 +1291,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
         val isLocalUri = uri.scheme?.lowercase() in setOf("file", "content")
+        val partialFile = PartialFile()
         val playerBuilder = ExoPlayer.Builder(this, renderersFactory)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(mediaDataSourceFactory()))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(mediaDataSourceFactory(), partialFile))
             .setTrackSelector(selector)
             // ±10 s so the MediaSession (remote / lock-screen) and the default controller's rewind/
             // fast-forward match our own ±10 s seek.
@@ -1477,6 +1478,12 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 exo.addListener(object : Player.Listener {
                     override fun onPlayerError(error: PlaybackException) {
                         if (player !== exo || isFinishing || isDestroyed) return
+                        if (!sourceOpened && !partialFile.withoutIndex && PartialFile.mayBeCut(error)) {
+                            android.util.Log.w("XPlayer2", "The end of the file is missing, playing without the index")
+                            partialFile.withoutIndex = true
+                            exo.prepare()
+                            return
+                        }
                         val http = generateSequence<Throwable>(error) { it.cause }
                             .filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()
                         val cause = PlaybackFailure.classify(error.errorCode, isLocalUri, http?.responseCode)
@@ -1485,6 +1492,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                     }
                     override fun onPlaybackStateChanged(playbackState: Int) {
                         if (player === exo && playbackState == Player.STATE_READY) {
+                            if (!sourceOpened && partialFile.withoutIndex) {
+                                Toast.makeText(this@PlayerActivity, R.string.playback_partial_file, Toast.LENGTH_LONG).show()
+                            }
                             sourceOpened = true
                             if (playbackFailure != null) setPlaybackFailure(null)
                         }
