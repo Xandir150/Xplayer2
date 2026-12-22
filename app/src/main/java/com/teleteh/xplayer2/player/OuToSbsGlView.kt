@@ -368,6 +368,11 @@ class OuToSbsGlView @JvmOverloads constructor(
         renderer.frameReadbackListener = listener
     }
 
+    /** Fires on the GL thread when depth is asked for again after both eyes had one picture. */
+    fun setOnDepthResumedListener(listener: (() -> Unit)?) {
+        renderer.onDepthResumed = listener
+    }
+
     /**
      * Depth-readback pacing override: minimum interval between the source snapshots handed to
      * the depth worker. The thermal governor lengthens this when the device heats up — fewer
@@ -469,6 +474,8 @@ class OuToSbsGlView @JvmOverloads constructor(
         private var depthReady = false
         /** 2D→3D is on, but both eyes get one picture and no depth is asked for. GL thread. */
         private var depthPaused = false
+        /** Fires once when depth inference resumes after [depthPaused]. GL thread. */
+        @Volatile var onDepthResumed: (() -> Unit)? = null
         private var depthTexWidth: Int = 0
         private var depthTexHeight: Int = 0
         @Volatile private var pendingDepthBytes: ByteArray? = null
@@ -918,6 +925,7 @@ class OuToSbsGlView @JvmOverloads constructor(
                     pendingDepthBytes = null
                     depthReady = false
                     depthReadbackGate.reset()
+                    onDepthResumed?.invoke()
                 }
                 if (pair) maybeReadbackFrame(newDecoderFrame || pairAgain)
                 if (consumePendingDepth()) {

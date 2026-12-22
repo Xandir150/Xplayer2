@@ -1137,8 +1137,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             openPlaybackUri(share, intent = null, refreshLink = true)
         } else if (failure.cause == PlaybackFailure.INCOMPLETE) {
             // The download may have ended since: a new player looks for the index again.
+            restoredTrackParameters = player?.trackParametersForResume() ?: restoredTrackParameters
             releaseFailedPlayer()
             initializePlayer()
+            updatePlaybackService()
         } else {
             // SMB and direct URLs keep their media item. onStop may already have released it.
             val exo = player
@@ -3933,6 +3935,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 // Called on the GL thread when a fresh source snapshot is ready.
                 worker.submit(pixels, w, h, ts)
             }
+            // Resuming after both eyes showed one picture must not blend in the old scene's depth.
+            activeGlView()?.setOnDepthResumedListener { estimator.resetTemporal() }
             depthThermal = DepthThermalGovernor(applicationContext).also { it.start() }
             startDepthTick(session, worker, estimator)
             // Warm-up complete. Show the active label.
@@ -4053,6 +4057,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // split doesn't linger after a display switch or toggle-off.
         for (v in listOfNotNull(glView, presentation?.renderView)) {
             v.setOnFrameReadbackListener(null)
+            v.setOnDepthResumedListener(null)
             v.setLazy3dStereoEnabled(false)
         }
         android.util.Log.i("XPlayer2", "Lazy 3D disabled")
@@ -4081,6 +4086,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             v.setLazy3dStereoEnabled(true)
             v.setStereoParams(divergence = lazy3dDivergence, convergence = depthEstimator?.dynamicConvergence ?: 0.5f)
             v.setOnFrameReadbackListener { pixels, w, h, ts -> worker.submit(pixels, w, h, ts) }
+            v.setOnDepthResumedListener { depthEstimator?.resetTemporal() }
             // Carry the thermal pacing over (a fresh view defaults to full rate), and re-arm the
             // tick to re-push the latest depth map — with inference throttled/paused there may be
             // no new inference for a while, and the new view has no depth texture yet.
