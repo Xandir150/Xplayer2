@@ -164,7 +164,7 @@ class PcLinkPairingClientTest {
         serverThread.join(5_000)
         serverSocket.close()
 
-        assertEquals(PcLinkEnvelope.AEAD, server.offered)
+        assertEquals(PcLinkEnvelope.MEDIA, server.offered)
         assertEquals(PcLinkEnvelope.AEAD, server.selected)
         assertEquals("the six digits must not move", server.sas, listener.sas)
         assertTrue(server.clientConfirmValid)

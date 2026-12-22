@@ -116,7 +116,8 @@ sealed interface PairingOutcome {
      * `pair_confirm`).
      *
      * [encryption] is the version this session negotiated (§2.18.1): 1 for the plaintext transport,
-     * 2 once the control channel ran inside the `enc` envelope.
+     * 2 once the control channel ran inside the `enc` envelope, 3 when the video connection is
+     * sealed as well.
      */
     data class Success(
         val serverId: String,
@@ -300,7 +301,7 @@ class PairingSession private constructor(
     /** Whether [PairingEffect.EngageEncryption] has already gone out for this session. */
     private var encryptionEngaged = false
 
-    /** The version this session negotiated: 1 on the plaintext transport, 2 inside the envelope. */
+    /** The version this session negotiated: 1 plaintext, 2 the envelope, 3 sealed video as well. */
     val encryption: Int get() = encryptionSelected
 
     /**
@@ -315,7 +316,9 @@ class PairingSession private constructor(
         check(state == State.IDLE) { "PairingSession.start() called twice" }
         return when (mode) {
             is Mode.Pair -> {
-                clientNonce = random(PcLinkPairingCrypto.NONCE_LEN)
+                clientNonce = PcLinkVersionMarker.mark(
+                    random(PcLinkPairingCrypto.NONCE_LEN), encryptionOffer
+                )
                 val commitment = PcLinkPairingCrypto.commitment(identity.publicKey, clientNonce)
                 state = State.COMMIT_SENT
                 deadlineMs = clock() + STEP_TIMEOUT_MS
@@ -333,7 +336,9 @@ class PairingSession private constructor(
 
             is Mode.Authenticate -> {
                 if (mode.candidates.isEmpty()) return fail(PairingFailure.UNKNOWN_TO_PC)
-                clientNonce = random(PcLinkPairingCrypto.NONCE_LEN)
+                clientNonce = PcLinkVersionMarker.mark(
+                    random(PcLinkPairingCrypto.NONCE_LEN), encryptionOffer
+                )
                 state = State.CHALLENGE_SENT
                 deadlineMs = clock() + AUTH_TIMEOUT_MS
                 listOf(
@@ -435,10 +440,14 @@ class PairingSession private constructor(
         // above our offer is a peer talking past us. The ceremony's transcript is deliberately
         // unchanged across versions — a version-2 phone pairing with a version-1 PC must derive the
         // very code the PC displays — so the fields are not bound into the SAS, and a stripped offer
-        // during a *first* pairing yields a plaintext session both humans approve. §2.18.7's pin is
-        // what bounds that to the first ceremony.
+        // during a *first* pairing with a PC below version 3 yields a plaintext session both humans
+        // approve. §2.18.7's pin bounds that to the first ceremony, and between two ends of version 3
+        // the marker in the nonces, which the code does cover, closes it (§2.18.9).
         val selected = selectionOf(message) ?: return failProtocol()
         if (selected > encryptionOffer) return failProtocol()
+        // Before policy and the pin (§2.18.9): those would say the PC cannot do more, and its nonce
+        // says that it can.
+        if (!PcLinkVersionMarker.allows(nonce, encryptionOffer, selected)) return failProtocol()
         if (selected < PcLinkEnvelope.AEAD && requireEncryption) {
             // Announced rather than silently dropped: the ceremony is still in the clear and the
             // PC has a dialog up, so saying why takes it down now instead of in 90 seconds.
@@ -547,6 +556,9 @@ class PairingSession private constructor(
         // stripped negotiation looks like.
         val selected = selectionOf(message) ?: return failProtocol()
         if (selected > encryptionOffer) return failProtocol()
+        // Before policy and the pin (§2.18.9): those would say the PC cannot do more, and its nonce
+        // says that it can.
+        if (!PcLinkVersionMarker.allows(nonce, encryptionOffer, selected)) return failProtocol()
         if (selected < PcLinkEnvelope.AEAD &&
             (requireEncryption || candidates.all { it.requiresEncryption })
         ) {
@@ -685,7 +697,7 @@ class PairingSession private constructor(
     }
 
     /**
-     * [PairingEffect.EngageEncryption] when the session selected version 2, nothing when it didn't.
+     * [PairingEffect.EngageEncryption] when the session selected version 2 or higher, nothing when it didn't.
      *
      * [nonceC] and [nonceS] are whichever pair of handshake nonces this path owns (§2.18.3): the
      * §2.11/§2.12 auth nonces on a reconnect, the ceremony's two `pair_pubkey` nonces on a fresh

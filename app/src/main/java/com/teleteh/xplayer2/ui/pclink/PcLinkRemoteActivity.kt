@@ -1031,14 +1031,7 @@ class PcLinkRemoteActivity : AppCompatActivity() {
 
     private fun applyStats(stats: PcLinkSession.Stats) {
         tvTitle.text = stats.serverName
-        tvLinkState.setText(
-            when (stats.link) {
-                PcLinkSession.Link.CONNECTING -> R.string.pclink_state_connecting
-                PcLinkSession.Link.STREAMING -> R.string.pclink_state_streaming
-                PcLinkSession.Link.RECONNECTING -> R.string.pclink_state_reconnecting
-                PcLinkSession.Link.FAILED -> R.string.pclink_state_failed
-            }
-        )
+        tvLinkState.text = getString(stats.stateText).replaceFirstChar { it.titlecase() }
         // The dim policy is only consulted when the timer is armed, and every arming point on this
         // screen is a user action or onResume — which lands while the link is still CONNECTING. So
         // the tick that already runs once a second is what tells the timer the answer changed.
@@ -1182,7 +1175,7 @@ class PcLinkRemoteActivity : AppCompatActivity() {
     }
 
     /**
-     * Everything that answers "why isn't it working" — the phone's seven rows behind the door, and
+     * Everything that answers "why isn't it working" — the phone's own rows behind the door, and
      * under them the PC's own four (§2.21).
      */
     private fun applyDetails(stats: PcLinkSession.Stats) {
@@ -1225,6 +1218,11 @@ class PcLinkRemoteActivity : AppCompatActivity() {
             getString(R.string.pclink_stat_latency) to
                 (stats.rttMs?.let { getString(R.string.pclink_value_ms, "%.0f".format(it)) } ?: none),
             getString(R.string.pclink_stat_format) to format,
+            getString(R.string.pclink_stat_media_encryption) to when (stats.mediaEncrypted) {
+                true -> getString(R.string.pclink_value_encrypted)
+                false -> getString(R.string.pclink_value_not_encrypted)
+                null -> none
+            },
             getString(R.string.pclink_stat_dropped) to stats.droppedFrames.toString(),
             getString(R.string.pclink_stat_audio_output) to audioOut,
             getString(R.string.pclink_stat_audio_buffer) to

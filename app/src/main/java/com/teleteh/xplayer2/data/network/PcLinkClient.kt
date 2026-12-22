@@ -273,6 +273,9 @@ object PcLinkProtocol {
 
     // --- video preamble (§3.1) ---
 
+    /** Frame magic of a sealed video connection, "XPV2" (§3.5). */
+    val SEALED_MAGIC = byteArrayOf(0x58, 0x50, 0x56, 0x32)
+
     /** Video-connection preamble magic, "XPVT" — deliberately distinct from [MAGIC]. */
     val PREAMBLE_MAGIC = byteArrayOf(0x58, 0x50, 0x56, 0x54)
 
@@ -591,34 +594,30 @@ object PcLinkProtocol {
 }
 
 /**
- * Incremental XPV1 frame parser — a byte-for-byte port of the reference `FrameDecoder`
- * (`xpl-proto/src/framing.rs`), which is the normative behaviour:
- *
- * * feed arbitrary chunks (TCP splits frames anywhere, including mid-magic) and drain with
- *   [nextFrame] until it returns null;
- * * bytes that aren't part of a well-formed frame are skipped while scanning forward for the next
- *   magic, keeping a partial magic at the buffer's tail in case the rest arrives next;
- * * a header whose `len` exceeds the cap is corruption: skip exactly ONE byte and rescan (so a
- *   valid frame later in the stream is still found), and never buffer for the claimed length;
- * * [skippedBytes] counts everything discarded, for diagnostics.
- *
- * Pure: no sockets, no Android types.
+ * What the two framings of the video connection have in common: the buffer. Feed arbitrary chunks and
+ * drain with [nextFrame] until it returns null. The version of the session decides which one it is
+ * before the first byte (§3.5): [PcVideoFrameParser] up to version 2, [PcSealedFrameParser] from 3.
  */
-class PcVideoFrameParser(private val maxPayloadLen: Int = PcLinkProtocol.MAX_PAYLOAD_LEN) {
+abstract class PcFrameParser {
 
-    private var buf = ByteArray(INITIAL_CAPACITY)
-    private var size = 0
-    private var pos = 0
+    protected var buf = ByteArray(INITIAL_CAPACITY)
+        private set
+    protected var size = 0
+        private set
+    protected var pos = 0
 
     /** Total bytes discarded so far while resynchronizing. */
     var skippedBytes: Long = 0L
-        private set
+        protected set
 
     /** Bytes buffered but not yet consumed. */
     val pendingBytes: Int get() = size - pos
 
     /** Size of the backing buffer, for the tests. */
     internal val capacity: Int get() = buf.size
+
+    /** The next complete frame, or null when more bytes are needed. Call until it returns null. */
+    abstract fun nextFrame(): PcVideoFrame?
 
     fun feed(data: ByteArray, offset: Int = 0, length: Int = data.size - offset) {
         if (length <= 0) return
@@ -636,8 +635,59 @@ class PcVideoFrameParser(private val maxPayloadLen: Int = PcLinkProtocol.MAX_PAY
         size += length
     }
 
-    /** The next complete frame, or null when more bytes are needed. Call until it returns null. */
-    fun nextFrame(): PcVideoFrame? {
+    private fun ensureCapacity(needed: Int) {
+        if (needed <= buf.size) return
+        var cap = buf.size
+        while (cap < needed) cap = cap shl 1
+        buf = buf.copyOf(cap)
+    }
+
+    protected fun startsWith(magic: ByteArray, index: Int): Boolean {
+        for (i in magic.indices) if (buf[index + i] != magic[i]) return false
+        return true
+    }
+
+    protected fun readU32(index: Int): Long =
+        ((buf[index].toLong() and 0xFF) shl 24) or
+            ((buf[index + 1].toLong() and 0xFF) shl 16) or
+            ((buf[index + 2].toLong() and 0xFF) shl 8) or
+            (buf[index + 3].toLong() and 0xFF)
+
+    protected fun readU64(index: Int): Long {
+        var v = 0L
+        for (i in 0 until 8) v = (v shl 8) or (buf[index + i].toLong() and 0xFF)
+        return v
+    }
+
+    private companion object {
+        const val INITIAL_CAPACITY = 64 * 1024
+
+        /** Kept between frames: above a normal sync frame, small enough to hold for a session. */
+        const val RETAINED_CAPACITY = 1024 * 1024
+    }
+}
+
+/**
+ * Incremental XPV1 frame parser — a byte-for-byte port of the reference `FrameDecoder`
+ * (`xpl-proto/src/framing.rs`), which is the normative behaviour:
+ *
+ * * feed arbitrary chunks (TCP splits frames anywhere, including mid-magic) and drain with
+ *   [nextFrame] until it returns null;
+ * * bytes that aren't part of a well-formed frame are skipped while scanning forward for the next
+ *   magic, keeping a partial magic at the buffer's tail in case the rest arrives next;
+ * * a header whose `len` exceeds the cap is corruption: skip exactly ONE byte and rescan (so a
+ *   valid frame later in the stream is still found), and never buffer for the claimed length;
+ * * [skippedBytes] counts everything discarded, for diagnostics.
+ *
+ * Pure: no sockets, no Android types.
+ */
+class PcVideoFrameParser(
+    private val maxPayloadLen: Int = PcLinkProtocol.MAX_PAYLOAD_LEN
+) : PcFrameParser() {
+
+    private fun magicAt(index: Int): Boolean = startsWith(PcLinkProtocol.MAGIC, index)
+
+    override fun nextFrame(): PcVideoFrame? {
         while (true) {
             val avail = size - pos
             if (avail < PcLinkProtocol.MAGIC.size) return null
@@ -673,19 +723,6 @@ class PcVideoFrameParser(private val maxPayloadLen: Int = PcLinkProtocol.MAX_PAY
         }
     }
 
-    private fun ensureCapacity(needed: Int) {
-        if (needed <= buf.size) return
-        var cap = buf.size
-        while (cap < needed) cap = cap shl 1
-        buf = buf.copyOf(cap)
-    }
-
-    private fun magicAt(index: Int): Boolean {
-        val m = PcLinkProtocol.MAGIC
-        for (i in m.indices) if (buf[index + i] != m[i]) return false
-        return true
-    }
-
     /** Index (relative to [pos], always >= 1) of the next full magic, or -1. */
     private fun findMagic(avail: Int): Int {
         val m = PcLinkProtocol.MAGIC
@@ -715,25 +752,6 @@ class PcVideoFrameParser(private val maxPayloadLen: Int = PcLinkProtocol.MAX_PAY
     private fun skip(n: Int) {
         pos += n
         skippedBytes += n.toLong()
-    }
-
-    private fun readU32(index: Int): Long =
-        ((buf[index].toLong() and 0xFF) shl 24) or
-            ((buf[index + 1].toLong() and 0xFF) shl 16) or
-            ((buf[index + 2].toLong() and 0xFF) shl 8) or
-            (buf[index + 3].toLong() and 0xFF)
-
-    private fun readU64(index: Int): Long {
-        var v = 0L
-        for (i in 0 until 8) v = (v shl 8) or (buf[index + i].toLong() and 0xFF)
-        return v
-    }
-
-    private companion object {
-        const val INITIAL_CAPACITY = 64 * 1024
-
-        /** Kept between frames: above a normal sync frame, small enough to hold for a session. */
-        const val RETAINED_CAPACITY = 1024 * 1024
     }
 }
 
@@ -837,7 +855,8 @@ sealed class PcLinkState {
     /**
      * The PC refused our stored pairing. Terminal *without* retrying: another TCP connection would
      * present the same key and be refused the same way, and each attempt spends the server's
-     * per-IP auth budget (design §8.5).
+     * per-IP auth budget (design §8.5). Also the end of a sealed video connection that would not
+     * verify time after time, as [PairingFailure.AUTH_FAILED].
      *
      * [reason] is what the UI must branch on, and only two branches matter:
      * [PairingFailure.UNKNOWN_TO_PC] may offer a fresh ceremony behind an explicit tap, everything
@@ -847,7 +866,7 @@ sealed class PcLinkState {
 }
 
 /**
- * The PC Link client: owns the control (NDJSON) and video (XPV1) TCP connections for one session
+ * The PC Link client: owns the control (NDJSON) and video (XPV1 or XPV2) TCP connections for one session
  * and keeps re-establishing them while it runs.
  *
  * Shape of a session (protocol.md §4): connect control → `hello` → [authenticate, when paired] →
@@ -928,7 +947,7 @@ class PcLinkClient(
     /** Frames handed to [Listener.onVideoFrame]. */
     val videoFrames = AtomicLong(0)
 
-    /** Bytes discarded by the frame parser resyncing — non-zero means a corrupt stream. */
+    /** Bytes discarded by the frame parser resyncing: a corrupt stream. Always zero on a sealed one. */
     val resyncBytes = AtomicLong(0)
 
     /** Audio chunks handed to [Listener.onAudioChunk]. */
@@ -966,6 +985,20 @@ class PcLinkClient(
      * handshake nonces, and its counters and its terminal failure die with it.
      */
     @Volatile private var link = PcLinkSessionLink(PeerRole.CLIENT)
+
+    /** The keys of the handshake in flight, from [PairingEffect.EngageEncryption]. */
+    private var sessionKeys: PcLinkSessionKeys? = null
+
+    /** Whether picture and sound arrive encrypted; null until a session knows. */
+    @Volatile var mediaEncrypted: Boolean? = null
+        private set
+
+    /**
+     * True when they do not, although this PC encrypted them before: an older XPlayer Link was put
+     * back. It is served all the same (§2.18.7), but the user should know.
+     */
+    @Volatile var mediaDowngraded: Boolean = false
+        private set
 
     // Set by requestIdr(), which also wakes the control writer to drain it. A flag rather than a
     // queue: five "please resync" requests in a row still mean one IDR.
@@ -1174,6 +1207,10 @@ class PcLinkClient(
      * coming, and surface a terminal error once they have been continuous for
      * [MAX_RETRY_WINDOW_MS]. A session that actually streamed resets both the backoff and the
      * window, so a PC that drops once an hour never accumulates its way to "failed".
+     *
+     * A sealed connection that did not verify starts again the same way, with a whole new session and
+     * so a new key, and with the version always offered. When that keeps happening it is not the
+     * network (§3.5), and the client stops after [MAX_SEALED_FAILURES].
      */
     private suspend fun runSessions() {
         watchAudioRoute()
@@ -1187,9 +1224,11 @@ class PcLinkClient(
     private suspend fun runSessionsLoop() {
         var attempt = 0
         var failingSince = 0L
+        var sealedFailures = 0
         while (currentCoroutineContext().isActive) {
             emitState(PcLinkState.Connecting)
             var reason = "disconnected"
+            var sealBroken = false
             try {
                 runSession()
             } catch (ce: CancellationException) {
@@ -1201,19 +1240,25 @@ class PcLinkClient(
                 return
             } catch (t: Throwable) {
                 reason = t.message ?: t.javaClass.simpleName
+                sealBroken = t is PcSealedFrameException
             } finally {
                 closeSockets()
             }
             if (!currentCoroutineContext().isActive) return
+            val streamedMs = if (sessionStreamed) nowMs() - sessionStartMs else 0L
+            if (streamedMs >= SEALED_GOOD_SESSION_MS) sealedFailures = 0
+            if (sealBroken && ++sealedFailures >= MAX_SEALED_FAILURES) {
+                emitState(PcLinkState.AuthFailed(PairingFailure.AUTH_FAILED))
+                return
+            }
 
             // "It worked" means frames actually arrived AND the session lasted: a server that
             // accepts the video connection and drops it a moment later (spent token, another
             // client holding the stream) must still back off and in the end reach the error
-            // state instead of retrying twice a second forever.
-            if (sessionStreamed && nowMs() - sessionStartMs >= MIN_GOOD_SESSION_MS) {
-                attempt = 0
-                failingSince = 0L
-            }
+            // state instead of retrying twice a second forever. After a broken seal the wait before the
+            // next attempt goes on growing, unless the session was a long one.
+            if (streamedMs >= MIN_GOOD_SESSION_MS) failingSince = 0L
+            if (streamedMs >= if (sealBroken) SEALED_GOOD_SESSION_MS else MIN_GOOD_SESSION_MS) attempt = 0
             if (failingSince == 0L) failingSince = nowMs()
             if (nowMs() - failingSince >= MAX_RETRY_WINDOW_MS) {
                 emitState(PcLinkState.Failed(reason))
@@ -1311,6 +1356,9 @@ class PcLinkClient(
         unansweredPings = 0
         lastRxMs = nowMs()
         link = PcLinkSessionLink(PeerRole.CLIENT)
+        sessionKeys = null
+        mediaEncrypted = null
+        mediaDowngraded = false
 
         // Resolved BEFORE the socket, not after `hello`: this reads the pairing store, and on the
         // first call of a session that can mean unsealing a Keystore key. A server running with
@@ -1341,7 +1389,7 @@ class PcLinkClient(
 
             // Paired PC: authenticate before anything else. A server implementing §2.6 sends no
             // `config` at all until it has, and §2.2 forbids opening the video connection first.
-            val authToken = if (auth == null) null else authenticate(auth, input, output, splitter)
+            val admission = if (auth == null) null else authenticate(auth, input, output, splitter)
 
             val config = awaitConfig(input, splitter)
             audioFormat = config.audio
@@ -1352,13 +1400,20 @@ class PcLinkClient(
             // mandatory, and the only other way to be issued one — asking with `video_token`
             // (§2.15) — is something this client never does. So `config`'s token IS the most recent
             // one, whether the server repeated the still-unspent `auth_ok` token (the same token,
-            // not a reuse) or minted a fresh one that supersedes it. `authToken` covers only the
+            // not a reuse) or minted a fresh one that supersedes it. `auth_ok`'s covers only the
             // case of a `config` arriving without a token of its own. Should this client ever send
             // `video_token`, that reply becomes the most recent and this has to become a slot the
             // later message overwrites rather than a two-way fallback.
-            val videoToken = config.videoToken.ifEmpty { authToken.orEmpty() }
+            val videoToken = config.videoToken.ifEmpty { admission?.videoToken.orEmpty() }
             val preamble = PcLinkProtocol.videoPreamble(videoToken)
                 ?: throw IOException("server sent an invalid videoToken")
+            // Which framing it is follows from the session alone and is settled before the first byte
+            // (§3.5). The key is made from the very token bytes this connection's preamble carries.
+            val parser = admission?.mediaKeys?.let { keys ->
+                PcSealedFrameParser(keys.mediaKey(preamble.copyOfRange(PcLinkProtocol.PREAMBLE_MAGIC.size, preamble.size)))
+            } ?: PcVideoFrameParser()
+            mediaEncrypted = parser is PcSealedFrameParser
+            mediaDowngraded = admission?.downgraded == true
             val video = openSocket(videoPort, VIDEO_READ_TIMEOUT_MS)
             videoSocket = video
             video.getOutputStream().apply { write(preamble); flush() }
@@ -1373,7 +1428,7 @@ class PcLinkClient(
             coroutineScope {
                 launch { readControl(input, splitter) }
                 launch { writeControl(output) }
-                launch { readVideo(video.getInputStream()) }
+                launch { readVideo(video.getInputStream(), parser) }
             }
         } finally {
             closeSockets()
@@ -1382,7 +1437,7 @@ class PcLinkClient(
 
     /**
      * Runs the reconnect-authentication exchange (§2.11–§2.14) on the control socket and returns
-     * the `auth_ok` video token (null when the server sent none — `config` still carries one).
+     * what it admitted us with.
      *
      * Drives the very same [PairingSession] the pairing screen uses, in its `authenticate()` mode:
      * [PairingEffect.Send] effects become lines, received lines go to [PairingSession.onLine], and
@@ -1400,7 +1455,7 @@ class PcLinkClient(
         input: InputStream,
         output: OutputStream,
         splitter: PcLinkLineSplitter
-    ): String? {
+    ): Admission {
         val session = PairingSession.authenticate(
             identity = auth.identity,
             candidates = auth.candidates,
@@ -1433,7 +1488,13 @@ class PcLinkClient(
         }
 
         return when (val result = outcome) {
-            is PairingOutcome.Success -> result.videoToken
+            is PairingOutcome.Success -> Admission(
+                videoToken = result.videoToken,
+                mediaKeys = sessionKeys.takeIf { result.encryption >= PcLinkEnvelope.MEDIA },
+                downgraded = result.encryption < PcLinkEnvelope.MEDIA && auth.candidates.any {
+                    it.serverId == result.serverId && it.encryption >= PcLinkEnvelope.MEDIA
+                }
+            )
             is PairingOutcome.Failure -> throw authFailure(result.reason)
             // Only reachable by cancellation, which unwinds through the scope anyway.
             null -> throw CancellationException("cancelled")
@@ -1469,7 +1530,10 @@ class PcLinkClient(
                 is PairingEffect.Send -> writeLine(output, effect.line + "\n")
                 // In sequence, not sorted: the send above it was our last plaintext line and
                 // everything after it is sealed (§2.18.4).
-                is PairingEffect.EngageEncryption -> link.engage(effect.keys)
+                is PairingEffect.EngageEncryption -> {
+                    sessionKeys = effect.keys
+                    link.engage(effect.keys)
+                }
                 // The §2.18.7 pin out of `auth_ok`, written before the session proceeds. Never a
                 // new pairing: this path only ever raises the encryption version of one that is
                 // already stored.
@@ -1495,6 +1559,16 @@ class PcLinkClient(
             "${PairingSession.AUTH_TIMEOUT_MS} ms")
         else -> AuthRefusedException(reason)
     }
+
+    /** What a verified handshake gives the video connection. */
+    private class Admission(
+        /** The `auth_ok` token, or null when the server sent none: `config` still carries one. */
+        val videoToken: String?,
+        /** Set when the session is of version 3: the frames are sealed. */
+        val mediaKeys: PcLinkSessionKeys?,
+        /** This PC has sealed its frames before and does not now. */
+        val downgraded: Boolean
+    )
 
     /** A terminal authentication answer, carried out to [runSessions] to become an error state. */
     private class AuthRefusedException(val failure: PairingFailure) :
@@ -1721,8 +1795,7 @@ class PcLinkClient(
     }
 
     /** Reads the video socket into the frame parser and pushes access units to the listener. */
-    private suspend fun readVideo(input: InputStream) {
-        val parser = PcVideoFrameParser()
+    private suspend fun readVideo(input: InputStream, parser: PcFrameParser) {
         val buf = ByteArray(VIDEO_READ_BUFFER)
         var lastSkipped = 0L
         while (currentCoroutineContext().isActive) {
@@ -1736,6 +1809,7 @@ class PcLinkClient(
             videoBytes.addAndGet(n.toLong())
             parser.feed(buf, 0, n)
             while (true) {
+                // Throws on a sealed connection that was tampered with, which ends the session.
                 val frame = parser.nextFrame() ?: break
                 // Route on the AUDIO bit BEFORE anything else touches the frame: an audio chunk
                 // that reached the video decoder would be fed to MediaCodec as an access unit,
@@ -1883,6 +1957,12 @@ class PcLinkClient(
 
         /** Shorter than this (even with frames) counts as a failure, not a working session. */
         const val MIN_GOOD_SESSION_MS = 3000L
+
+        /** Sessions ended by a frame that did not verify, with no good one between, before giving up. */
+        const val MAX_SEALED_FAILURES = 4
+
+        /** After a session this long, the next broken seal counts as the first. */
+        const val SEALED_GOOD_SESSION_MS = 10 * 60_000L
 
         private const val CONTROL_READ_TIMEOUT_MS = 1000
         private const val VIDEO_READ_TIMEOUT_MS = 1000
