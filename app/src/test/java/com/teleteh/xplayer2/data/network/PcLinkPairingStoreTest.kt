@@ -7,6 +7,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
@@ -64,6 +65,16 @@ class PcLinkPairingStoreTest {
         val identity = store().identity()
         assertEquals(32, identity.privateKey.size)
         assertEquals(Hex.encode(identity.privateKey), identityBacking.get(PcLinkPairingStore.KEY_SECRET_KEY))
+    }
+
+    /** The Keystore was down when the store was built: the real identity must outlive that. */
+    @Test
+    fun aSealedIdentityIsNeverReplacedByAStoreWithoutAKeystoreKey() {
+        val sealed = JSONObject().put("iv", "00").put("ct", "11").toString()
+        identityBacking.put(PcLinkPairingStore.KEY_SECRET_KEY, sealed)
+
+        assertThrows(IllegalStateException::class.java) { store().identity() }
+        assertEquals(sealed, identityBacking.get(PcLinkPairingStore.KEY_SECRET_KEY))
     }
 
     @Test
@@ -201,6 +212,43 @@ class PcLinkPairingStoreTest {
         assertNull(broken.findByHost("192.168.1.10"))
         // A fresh identity too, rather than an exception on a null private key.
         assertEquals(32, broken.identity().privateKey.size)
+    }
+
+    @Test
+    fun anIdentityIsKeptWhileTheKeystoreIsNotWorking() {
+        val before = store().identity()
+        val stored = LinkedHashMap(identityBacking.map)
+        val failing = object : PcLinkPairingStore.SecretCipher {
+            override fun seal(secret: ByteArray): String = Hex.encode(secret)
+            override fun open(sealed: String): ByteArray? = throw IllegalStateException("busy")
+        }
+
+        store().addOrUpdate("a".repeat(64), "PC A", ltk(0x01))
+        assertTrue(runCatching { store(failing).identity() }.exceptionOrNull() is IllegalStateException)
+        assertEquals(emptyList<PcLinkPairing>(), store(failing).getAll())
+        assertTrue(store(failing).isLockedOut("a".repeat(64)))
+        assertEquals(stored, identityBacking.map - PcLinkPairingStore.KEY_FAILING_SINCE)
+
+        // It works again: same identity, and the outage is forgotten.
+        assertArrayEquals(before.privateKey, store().identity().privateKey)
+        assertEquals(stored, identityBacking.map)
+        clock = clock.plusSeconds(48 * 3600)
+        assertTrue(runCatching { store(failing).identity() }.isFailure)
+        clock = clock.plusSeconds(3600)
+        assertTrue(runCatching { store(failing).identity() }.isFailure)
+
+        // Broken for more than a day: pairing has to be possible again.
+        clock = clock.plusSeconds(24 * 3600)
+        assertNotEquals(before, store(failing).identity())
+        assertFalse(identityBacking.map.containsKey(PcLinkPairingStore.KEY_FAILING_SINCE))
+    }
+
+    @Test
+    fun anUnreadableOrMissingPairingIsNotLockedOut() {
+        store().addOrUpdate("a".repeat(64), "PC A", ltk(0x01))
+        assertFalse(store().isLockedOut("a".repeat(64)))
+        assertFalse(store(BrokenCipher).isLockedOut("a".repeat(64)))
+        assertFalse(store().isLockedOut("b".repeat(64)))
     }
 
     @Test

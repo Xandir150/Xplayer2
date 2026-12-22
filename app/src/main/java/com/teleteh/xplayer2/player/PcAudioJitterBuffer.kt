@@ -241,6 +241,7 @@ class PcAudioJitterBuffer(
         }
 
         if (!playing) {
+            dropStrandedRuns()
             if (format.msForBytes(currentRunBytes()) < prebufferMs) {
                 return silence(out, PcAudioPull.PREBUFFER)
             }
@@ -296,6 +297,20 @@ class PcAudioJitterBuffer(
         }
         if (out != null && written < chunkBytes) out.fill(0.toByte(), written, chunkBytes)
         return took
+    }
+
+    /**
+     * Drops runs at the head that are too short to start playing and can never grow, because a newer
+     * run is already queued behind them. Waiting on one would mean silence until the queue ceiling.
+     */
+    private fun dropStrandedRuns() {
+        while (true) {
+            val runBytes = currentRunBytes()
+            if (runBytes >= queuedBytes || format.msForBytes(runBytes) >= prebufferMs) return
+            do {
+                queuedBytes -= queue.removeFirst().remaining
+            } while (!queue.first().startsRun)
+        }
     }
 
     private fun silence(out: ByteArray, reason: PcAudioPull): PcAudioPull {

@@ -120,6 +120,8 @@ class NetworkAdapter(
 
         fun bind(item: NetworkItem) {
             current = item
+            // A recycled row may still be loading a DLNA device's icon, which would land on this one.
+            icon.dispose()
             when (item) {
                 is NetworkItem.SmbShare -> {
                     title.text = item.name
@@ -142,7 +144,6 @@ class NetworkAdapter(
                     sub.text = if (item.isDirectory) sub.context.getString(R.string.dlna_folder_subtitle)
                     else android.text.format.Formatter.formatShortFileSize(sub.context, item.size)
                     iconBg.setImageResource(R.drawable.bg_circle_smb)
-                    icon.dispose()
                     icon.setImageResource(
                         when {
                             item.isDirectory -> R.drawable.ic_folder_24
@@ -204,9 +205,6 @@ class NetworkAdapter(
                     // padding + centerInside, so they scale down to the row size (never intrinsic).
                     // No circular background here (the logos are self-contained), so clear it.
                     iconBg.setImageDrawable(null)
-                    // Cancel any in-flight Coil load bound to this recycled view (a DLNA device icon)
-                    // before setting the static brand logo, so it can't get overwritten asynchronously.
-                    icon.dispose()
                     icon.setImageResource(
                         when (item.type) {
                             WebSourceType.YADISK_FOLDER -> R.drawable.ic_source_yadisk

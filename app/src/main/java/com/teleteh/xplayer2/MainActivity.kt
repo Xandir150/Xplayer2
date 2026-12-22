@@ -25,6 +25,7 @@ import androidx.viewpager2.widget.ViewPager2
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.tabs.TabLayoutMediator
+import com.teleteh.xplayer2.player.GlassesStage
 import com.teleteh.xplayer2.data.depth.DepthModelManager
 import com.teleteh.xplayer2.data.glasses.GlassesController
 import com.teleteh.xplayer2.ui.MainPages
@@ -60,8 +61,13 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private val glasses: GlassesController by lazy {
-        GlassesController(applicationContext).also { glassesControllerForPlayback = it }
+        // One per process: a second instance of this activity (a theme or language change recreates
+        // it) with a controller of its own would claim the USB interfaces away from the player.
+        glassesControllerForPlayback
+            ?: GlassesController(applicationContext).also { glassesControllerForPlayback = it }
     }
+    // Per instance: while the activity is recreated, the old one stops after the new one has started.
+    private val imuOwner = "menu@${System.identityHashCode(this)}"
     private var glassesMenuItem: MenuItem? = null
     // The swap-eyes switch just left of it — see updateSwapEyesMenu.
     private var swapEyesMenuItem: MenuItem? = null
@@ -79,6 +85,9 @@ class MainActivity : AppCompatActivity() {
         override fun onDisplayRemoved(displayId: Int) = reconcileGlassesMenu()
         override fun onDisplayChanged(displayId: Int) {
             reconcileGlassesMenu()
+            // Our listener may run before the presentation's own, which cancels it when the panel
+            // changed shape. Look again once that has happened.
+            scheduleMenuRecheck()
             // The panel just renegotiated its mode (this fires on the exact "external display
             // connected/changed" event, e.g. right after a manual switch causes it to re-EDID) —
             // the toolbar chip was otherwise only catching up on the NEXT onResume/onStart, so a
@@ -130,7 +139,7 @@ class MainActivity : AppCompatActivity() {
                 imuAskEvery = if (glasses.latestImuDebug() != null) IMU_ASK_TICKS
                     else (imuAskEvery * 2).coerceAtMost(IMU_ASK_MAX_TICKS)
                 imuAskIn = imuAskEvery
-                glasses.setImuStreaming(true)
+                glasses.setImuStreaming(true, imuOwner)
             }
             val imu = glasses.latestImuDebug()
             if (imu != null && imu.size >= 3) {
@@ -170,8 +179,20 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null && !isTaskRoot &&
+            intent?.action == android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED
+        ) {
+            // Plugging in the glasses starts a new instance on top of whatever the app is showing,
+            // which stopped the film. The screen below hears about the glasses itself, except a
+            // player opened from another app: nothing has made a controller for it yet.
+            glasses
+            com.teleteh.xplayer2.player.PlayerActivity.currentInstance?.acquireGlasses()
+            finish()
+            return
+        }
 
         // Enable edge-to-edge before setting content view
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -515,13 +536,26 @@ class MainActivity : AppCompatActivity() {
         else -> super.onOptionsItemSelected(item)
     }
 
+    private val glassesListener = GlassesController.Listener { _, _ ->
+        updateGlassesMenu()
+        // xbx a01 / a01+: say how to turn on 3D with the glasses' own button, once per plug-in.
+        com.teleteh.xplayer2.ui.XbxGuide.maybeShowOnConnect(this, glasses)
+    }
+    private val menuRecheck = Runnable { reconcileGlassesMenu() }
+    private var menuRetries = 0
+    private val panelReleased: () -> Unit = { scheduleMenuRecheck() }
+
+    /** Late enough for a player that only swaps its presentation to have the new one up. */
+    private fun scheduleMenuRecheck() {
+        gestureHandler.removeCallbacks(menuRecheck)
+        gestureHandler.postDelayed(menuRecheck, MENU_RECHECK_MS)
+    }
+
     override fun onStart() {
         super.onStart()
-        glasses.setListener { _, _ ->
-            updateGlassesMenu()
-            // xbx a01 / a01+: say how to turn on 3D with the glasses' own button, once per plug-in.
-            com.teleteh.xplayer2.ui.XbxGuide.maybeShowOnConnect(this, glasses)
-        }
+        menuRetries = 0
+        glasses.setListener(glassesListener)
+        GlassesStage.onPanelReleased = panelReleased
         glasses.register()
         // Ask the panel what mode it's ACTUALLY in (not what we last remember sending) — covers
         // app restart and this screen being (re)entered while already connected.
@@ -536,7 +570,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
-        glasses.setListener(null)
+        // A newer instance may have started already, and then both are its own.
+        glasses.clearListener(glassesListener)
+        if (GlassesStage.onPanelReleased === panelReleased) GlassesStage.onPanelReleased = null
+        gestureHandler.removeCallbacks(menuRecheck)
         glasses.unregister()
         // Give the external display back (PlayerActivity will put video on it, or it returns to
         // mirroring once nothing owns it).
@@ -566,7 +603,8 @@ class MainActivity : AppCompatActivity() {
      */
     private fun reconcileGlassesMenu() {
         val ext = DisplayUtils.findUltraWideExternalDisplay(this)
-        if (ext == null) { dismissGlassesMenu(); return }
+        // A film or a desktop goes on playing there while the user looks through the library.
+        if (ext == null || GlassesStage.panelInUse) { dismissGlassesMenu(); return }
         // `isShowing`: the system cancels a presentation whose display went away or changed shape, and
         // the display can come back under the same id.
         if (menuPresentation?.isShowing == true && menuPresentation?.display?.displayId == ext.displayId) {
@@ -577,11 +615,14 @@ class MainActivity : AppCompatActivity() {
         try {
             MenuMirrorPresentation(this, ext) { glasses.latestImuDebug() }
                 .also { it.show(); menuPresentation = it }
+            menuRetries = 0
             refreshGlassesMenu()
             startGestureLoop()
         } catch (t: Throwable) {
             android.util.Log.w("MainActivity", "Menu presentation failed: ${t.message}")
             dismissGlassesMenu()
+            // Android 17 allows one presentation per display, and the player's may still be going.
+            if (menuRetries++ < MENU_MAX_RETRIES) scheduleMenuRecheck()
         }
     }
 
@@ -738,13 +779,17 @@ class MainActivity : AppCompatActivity() {
     private var lastBackAt = 0L
 
     /** On the main screen a single Back — hardware button or head-tilt-left — doesn't exit: it warns,
-     *  and only a second Back within 2 s actually leaves the app. */
+     *  and only a second Back within 2 s actually leaves the app.
+     *  Registered without a lifecycle owner: with one it is added again at every start, on top of the
+     *  pages' own callbacks, and Back would exit instead of going up a folder. */
     private fun registerDoubleBackToExit() {
-        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+        onBackPressedDispatcher.addCallback(object : androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 val now = android.os.SystemClock.elapsedRealtime()
                 if (now - lastBackAt in 1..2000) {
-                    finish()
+                    // The player is below us while its film is on the glasses, and finishing would
+                    // only bring it and its remote back up. Leave with the film going on.
+                    if (GlassesStage.panelInUse) moveTaskToBack(true) else finish()
                 } else {
                     lastBackAt = now
                     menuPresentation?.showGesture("↩×2 exit")
@@ -761,13 +806,13 @@ class MainActivity : AppCompatActivity() {
         pitchDir = 0; yawDir = 0; rollDir = 0; pitchFireNs = 0L; yawFireNs = 0L; rollFireNs = 0L
         imuAskEvery = IMU_ASK_TICKS
         imuAskIn = IMU_ASK_TICKS
-        glasses.setImuStreaming(true)   // start the IMU only while the head-gesture menu is shown
+        glasses.setImuStreaming(true, imuOwner)   // start the IMU only while the head-gesture menu is shown
         gestureHandler.post(gestureTick)
     }
 
     private fun stopGestureLoop() {
         gestureHandler.removeCallbacks(gestureTick)
-        glasses.setImuStreaming(false)  // stop the IMU when the menu goes away — no idle drain
+        glasses.setImuStreaming(false, imuOwner)  // stop the IMU when the menu goes away — no idle drain
     }
 
     private fun fmtMs(ms: Long): String {
@@ -955,6 +1000,8 @@ class MainActivity : AppCompatActivity() {
         /** How often the menu asks for the IMU again, in 50 ms gesture ticks: 2 s, up to 30 s. */
         private const val IMU_ASK_TICKS = 40
         private const val IMU_ASK_MAX_TICKS = 600
+        private const val MENU_RECHECK_MS = 500L
+        private const val MENU_MAX_RETRIES = 6
 
         /**
          * Exposed for [com.teleteh.xplayer2.player.PlayerActivity] / RemoteControlActivity so

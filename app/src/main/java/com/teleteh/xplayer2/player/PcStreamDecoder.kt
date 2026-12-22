@@ -311,14 +311,17 @@ class PcStreamDecoder(private val listener: Listener) {
      * async mode, so this only enqueues and opportunistically fills a free input buffer).
      */
     fun submit(frame: PcVideoFrame) {
-        var requestIdr: Boolean
+        var requestIdr = false
         synchronized(lock) {
             if (released) return
             if (frame.hasCodecConfig && csd == null) {
                 val m = mime
                 if (m != null) {
                     csd = PcAnnexB.extractCsd(frame.payload, m)
-                    if (csd != null && surface != null && codec == null) createCodecLocked()
+                    if (csd != null && surface != null && codec == null) {
+                        lastCreateRetryNs = System.nanoTime()
+                        createCodecLocked()
+                    }
                 }
             }
             // A codec that failed to start (decoder busy, vendor error) used to stay dead until the
@@ -329,26 +332,32 @@ class PcStreamDecoder(private val listener: Listener) {
                 val now = System.nanoTime()
                 if (now - lastCreateRetryNs >= CREATE_RETRY_INTERVAL_NS) {
                     lastCreateRetryNs = now
-                    createCodecLocked()
+                    // Nothing was kept while there was no codec, so it can only start from a sync
+                    // frame. This one may be it.
+                    if (createCodecLocked() && !frame.isIdr && !frame.hasCodecConfig) {
+                        lastIdrNudgeNs = now
+                        requestIdr = true
+                    }
                 }
             }
-            // The codec is waiting out its back-off. Frames kept now would only overflow the queue,
-            // and each overflow asks for an IDR; [delayedRebuild] asks for one when it is time.
-            if (rebuildPending) return
-            // With no surface, or a decoder that can't keep up, the queue overflows over and over.
+            // No surface, no codec yet, or a codec waiting out its back-off. Frames kept now would
+            // only overflow the queue, and each overflow asks for an IDR. Whoever ends the wait
+            // asks for one: [setSurface], [delayedRebuild] or the retry above.
+            if (csd != null && codec == null) return
+            // With a decoder that can't keep up, the queue overflows over and over.
             // The queue reports an overflow once, so a request held back here is owed.
             val overflowed = queue.offer(frame)
-            requestIdr = overflowed && throttledIdrRequestLocked(IDR_OVERFLOW_INTERVAL_NS)
-            if (overflowed) overflowIdrOwed = !requestIdr
+            if (overflowed) {
+                requestIdr = throttledIdrRequestLocked(IDR_OVERFLOW_INTERVAL_NS)
+                overflowIdrOwed = !requestIdr
+            }
             if (csd == null) {
                 // Nothing can decode before the parameter sets arrive: hold the queue empty and
                 // wait for a codec-config frame instead of buffering units nothing will consume.
                 queue.reset(requireIdr = true)
-            } else if (codec != null) {
+            } else {
                 pumpLocked()
             }
-            // csd but no codec = no surface right now; the drop policy caps the wait for one.
-            //
             // Frames arriving while we can't use any of them means our earlier request never
             // produced a sync frame (lost, rate-limited, or we joined mid-stream and the server is
             // waiting to be asked). Nudge it again, at most once a second.
@@ -408,8 +417,9 @@ class PcStreamDecoder(private val listener: Listener) {
         // Realtime priority: this is a live link, not a file being transcoded.
         try { format.setInteger(MediaFormat.KEY_PRIORITY, 0) } catch (_: Throwable) { }
 
+        var created: MediaCodec? = null
         return try {
-            val created = createCodecForMime(m)
+            created = createCodecForMime(m)
             created.setCallback(callback, h)
             created.configure(format, s, null, 0)
             created.start()
@@ -420,7 +430,9 @@ class PcStreamDecoder(private val listener: Listener) {
             true
         } catch (t: Throwable) {
             android.util.Log.e(TAG, "Failed to start decoder for $m ${width}x$height", t)
-            releaseCodecLocked()
+            // Not in [codec] yet, so nobody else will release it, and a leaked instance can keep the
+            // only hardware decoder busy for every later attempt.
+            try { created?.release() } catch (_: Throwable) { }
             listener.onDecoderError(t.message ?: "decoder init failed")
             false
         }
@@ -499,8 +511,8 @@ class PcStreamDecoder(private val listener: Listener) {
     }
 
     /**
-     * Rebuilds the codec after an error and asks for a fresh sync point. The first failure since a
-     * rendered frame is rebuilt on the spot; repeated ones wait longer each time and are reported,
+     * Rebuilds the codec after an error and asks for a fresh sync point. The first failure since
+     * steady rendering is rebuilt on the spot; repeated ones wait longer each time and are reported,
      * see [PcDecoderRecoveryPolicy].
      */
     private fun recoverLocked(reason: String) {
@@ -565,7 +577,9 @@ class PcStreamDecoder(private val listener: Listener) {
                 c.releaseOutputBuffer(index, true)
                 framesRendered++
                 lastRenderedPtsUs = info.presentationTimeUs
-                synchronized(lock) { if (codec === c) recovery.reset() }
+                synchronized(lock) {
+                    if (codec === c) recovery.onFrameRendered(System.nanoTime() / 1_000_000L)
+                }
                 listener.onFrameRendered(info.presentationTimeUs)
             } catch (t: Throwable) {
                 android.util.Log.w(TAG, "releaseOutputBuffer failed", t)

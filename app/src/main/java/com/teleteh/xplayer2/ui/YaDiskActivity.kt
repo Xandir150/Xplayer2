@@ -27,6 +27,7 @@ import com.teleteh.xplayer2.data.network.WebSourceType
 import com.teleteh.xplayer2.player.InternalLaunch
 import com.teleteh.xplayer2.player.PlayerActivity
 import com.teleteh.xplayer2.util.YaDiskApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
@@ -50,6 +51,7 @@ class YaDiskActivity : AppCompatActivity() {
     private lateinit var publicKey: String
     private var path: String? = null
     private var rememberUrl: String? = null   // set only on the first open → remember a folder once
+    private var resolving: Job? = null        // the video being opened
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -86,7 +88,9 @@ class YaDiskActivity : AppCompatActivity() {
         progress.visibility = View.VISIBLE
         empty.visibility = View.GONE
         lifecycleScope.launch {
-            val listing = runCatching { YaDiskApi.browse(publicKey, path) }.getOrNull()
+            // No runCatching around the API calls here: they answer null on failure themselves, and it
+            // would swallow the cancellation, so the player opened after the user had left the screen.
+            val listing = YaDiskApi.browse(publicKey, path)
             if (listing == null) {
                 progress.visibility = View.GONE
                 showEmpty(getString(R.string.yadisk_error))
@@ -116,12 +120,24 @@ class YaDiskActivity : AppCompatActivity() {
             }
             progress.visibility = View.GONE
             adapter.submit(listing.entries)
-            showEmpty(if (listing.entries.isEmpty()) getString(R.string.yadisk_empty) else null)
+            if (listing.truncated) {
+                Toast.makeText(this@YaDiskActivity, R.string.list_incomplete, Toast.LENGTH_SHORT).show()
+            }
+            showEmpty(
+                when {
+                    listing.entries.isNotEmpty() -> null
+                    listing.truncated -> getString(R.string.list_incomplete)
+                    else -> getString(R.string.yadisk_empty)
+                }
+            )
         }
     }
 
     private fun onEntry(e: YaDiskApi.Entry) {
         if (e.isDir) {
+            // Or the player would open on top of the folder.
+            resolving?.cancel()
+            progress.visibility = View.GONE
             startActivity(Intent(this, YaDiskActivity::class.java).apply {
                 putExtra(EXTRA_PUBLIC_KEY, publicKey)
                 putExtra(EXTRA_PATH, e.path)
@@ -141,12 +157,13 @@ class YaDiskActivity : AppCompatActivity() {
         downloadPath: String?, name: String?, direct: String?,
         recentUri: String?, streamKey: String?, streamPath: String?, finishAfter: Boolean,
     ) {
+        resolving?.cancel()
         progress.visibility = View.VISIBLE
-        lifecycleScope.launch {
+        resolving = lifecycleScope.launch {
             // Prefer Yandex's per-quality HLS renditions (a quality menu like VK/OK); fall back to the
             // single original-file href when the internal streams API is unavailable.
             val streams = if (streamKey != null && !streamPath.isNullOrEmpty())
-                runCatching { YaDiskApi.getVideoStreams(publicKey, streamKey, streamPath) }.getOrDefault(emptyList())
+                YaDiskApi.getVideoStreams(publicKey, streamKey, streamPath)
             else emptyList()
 
             val intent = Intent(this@YaDiskActivity, PlayerActivity::class.java).apply {
@@ -161,7 +178,7 @@ class YaDiskActivity : AppCompatActivity() {
                 intent.putExtra(PlayerActivity.EXTRA_STREAM_LABELS, streams.map { it.label }.toTypedArray())
                 intent.putExtra(PlayerActivity.EXTRA_STREAM_URLS, streams.map { it.url }.toTypedArray())
             } else {
-                val href = runCatching { YaDiskApi.resolveHref(publicKey, downloadPath) }.getOrNull() ?: direct
+                val href = YaDiskApi.resolveHref(publicKey, downloadPath) ?: direct
                 if (href.isNullOrBlank()) {
                     progress.visibility = View.GONE
                     Toast.makeText(this@YaDiskActivity, R.string.yadisk_error, Toast.LENGTH_SHORT).show()

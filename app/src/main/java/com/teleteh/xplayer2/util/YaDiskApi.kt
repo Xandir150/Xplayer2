@@ -56,6 +56,7 @@ object YaDiskApi {
         val filePath: String?,          // single-file resource's path ("/" typically)
         val entries: List<Entry>,       // folder contents when !isFile (dirs first, then videos)
         val folderName: String? = null, // the folder's own display name on Yandex Disk (when !isFile)
+        val truncated: Boolean = false, // a later page failed, so [entries] is only the beginning
     )
 
     fun isYaDiskUrl(uri: Uri?): Boolean {
@@ -103,7 +104,8 @@ object YaDiskApi {
 
     /**
      * Browse a public link. [publicKey] is the full share URL; [path] is the relative folder path
-     * inside it (null/"/" = root). Folders paginate over every page. Returns null on network error.
+     * inside it (null/"/" = root). Folders paginate over every page. Returns null on network error;
+     * if only a later page fails, what was read comes back as [Listing.truncated].
      */
     suspend fun browse(publicKey: String, path: String?): Listing? = withContext(Dispatchers.IO) {
         val base = "$API?public_key=${enc(publicKey)}&limit=$PAGE&sort=name" +
@@ -119,7 +121,13 @@ object YaDiskApi {
                 entries = emptyList(),
             )
         }
+        readFolder(root) { offset -> httpGetJson("$base&offset=$offset") }
+    }
+
+    /** All pages of a folder: [root] is the first, [fetch] gets the one at an offset (null = failed). */
+    internal fun readFolder(root: JSONObject, fetch: (offset: Int) -> JSONObject?): Listing {
         val out = ArrayList<Entry>()
+        var truncated = false
         var offset = 0
         var total = Int.MAX_VALUE
         var page: JSONObject? = root
@@ -127,7 +135,10 @@ object YaDiskApi {
             val emb = page?.optJSONObject("_embedded") ?: break
             total = emb.optInt("total", out.size)
             val items = emb.optJSONArray("items") ?: break
-            if (items.length() == 0) break
+            if (items.length() == 0) {
+                truncated = offset < total
+                break
+            }
             for (i in 0 until items.length()) {
                 val it = items.optJSONObject(i) ?: continue
                 val name = it.optString("name")
@@ -154,13 +165,18 @@ object YaDiskApi {
             }
             offset += items.length()
             if (offset >= total) break
-            page = httpGetJson("$base&offset=$offset")
+            page = fetch(offset)
+            if (page?.optJSONObject("_embedded")?.optJSONArray("items") == null) {
+                truncated = true
+                break
+            }
         }
-        Listing(
+        return Listing(
             isFile = false, fileName = null, fileDirectUrl = null, filePublicKey = null,
             filePath = null, entries = out,
             // The browsed resource's own name = the folder's display name on Yandex Disk.
             folderName = root.optString("name").takeIf { it.isNotBlank() },
+            truncated = truncated,
         )
     }
 

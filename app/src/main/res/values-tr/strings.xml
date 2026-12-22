@@ -113,6 +113,7 @@
     <string name="dlna_not_found">DLNA: ContentDirectory bulunamadı</string>
     <string name="dlna_browse_failed">DLNA\'da gezinilemedi: %1$s</string>
     <string name="dlna_list_truncated">Klasör çok büyük; yalnızca ilk öğeler gösteriliyor</string>
+    <string name="list_incomplete">Klasörün bir kısmı yüklenemedi; liste eksik</string>
 
     <!-- PC Link (PC -> glasses desktop streaming) -->
     <string name="pclink_title">PC Link</string>

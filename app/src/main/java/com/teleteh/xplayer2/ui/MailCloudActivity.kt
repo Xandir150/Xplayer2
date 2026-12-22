@@ -25,6 +25,7 @@ import com.teleteh.xplayer2.data.network.WebSourceType
 import com.teleteh.xplayer2.player.InternalLaunch
 import com.teleteh.xplayer2.player.PlayerActivity
 import com.teleteh.xplayer2.util.MailCloudApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
@@ -47,6 +48,7 @@ class MailCloudActivity : AppCompatActivity() {
     private lateinit var empty: TextView
     private lateinit var weblink: String
     private var rememberUrl: String? = null   // set only on the first open → remember a folder once
+    private var resolving: Job? = null        // the video being opened
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -83,7 +85,9 @@ class MailCloudActivity : AppCompatActivity() {
         progress.visibility = View.VISIBLE
         empty.visibility = View.GONE
         lifecycleScope.launch {
-            val listing = runCatching { MailCloudApi.browse(weblink) }.getOrNull()
+            // No runCatching around the API calls here: they answer null on failure themselves, and it
+            // would swallow the cancellation, so the player opened after the user had left the screen.
+            val listing = MailCloudApi.browse(weblink)
             if (listing == null) {
                 progress.visibility = View.GONE
                 showEmpty(getString(R.string.mailru_error))
@@ -106,12 +110,24 @@ class MailCloudActivity : AppCompatActivity() {
             }
             progress.visibility = View.GONE
             adapter.submit(listing.entries)
-            showEmpty(if (listing.entries.isEmpty()) getString(R.string.mailru_empty) else null)
+            if (listing.truncated) {
+                Toast.makeText(this@MailCloudActivity, R.string.list_incomplete, Toast.LENGTH_SHORT).show()
+            }
+            showEmpty(
+                when {
+                    listing.entries.isNotEmpty() -> null
+                    listing.truncated -> getString(R.string.list_incomplete)
+                    else -> getString(R.string.mailru_empty)
+                }
+            )
         }
     }
 
     private fun onEntry(e: MailCloudApi.Entry) {
         if (e.isDir) {
+            // Or the player would open on top of the folder.
+            resolving?.cancel()
+            progress.visibility = View.GONE
             startActivity(Intent(this, MailCloudActivity::class.java).apply {
                 putExtra(EXTRA_PUBLIC_KEY, e.weblink)
                 putExtra(EXTRA_TITLE, e.name)
@@ -123,9 +139,10 @@ class MailCloudActivity : AppCompatActivity() {
 
     /** Resolve a fresh stream URL for [fileWeblink] and open it in the player. */
     private fun playFile(fileWeblink: String, name: String?, finishAfter: Boolean) {
+        resolving?.cancel()
         progress.visibility = View.VISIBLE
-        lifecycleScope.launch {
-            val href = runCatching { MailCloudApi.resolveHref(fileWeblink) }.getOrNull()
+        resolving = lifecycleScope.launch {
+            val href = MailCloudApi.resolveHref(fileWeblink)
             progress.visibility = View.GONE
             if (href.isNullOrBlank()) {
                 Toast.makeText(this@MailCloudActivity, R.string.mailru_error, Toast.LENGTH_SHORT).show()

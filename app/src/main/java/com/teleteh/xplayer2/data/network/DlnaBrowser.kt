@@ -1,14 +1,20 @@
 package com.teleteh.xplayer2.data.network
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import java.io.BufferedReader
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.regex.Pattern
 
-class DlnaBrowser {
+class DlnaBrowser(
+    /** For one whole answer, however slowly it trickles in. */
+    private val descriptionDeadlineMs: Long = 20_000L,
+    private val pageDeadlineMs: Long = 30_000L
+) {
     companion object {
         const val PAGE_SIZE = 200
         /** Hard stops, so a server that never ends its paging cannot loop or exhaust memory. */
@@ -18,31 +24,26 @@ class DlnaBrowser {
 
     suspend fun resolveContentDirectoryControlUrl(deviceDescriptionUrl: String): String? =
         withContext(Dispatchers.IO) {
-            if (!NetLimits.isHttpUrl(deviceDescriptionUrl)) return@withContext null
+            val location = NetLimits.httpUrl(deviceDescriptionUrl) ?: return@withContext null
             try {
-                val xml = fetchText(deviceDescriptionUrl) ?: return@withContext null
+                val xml = fetchText(location) ?: return@withContext null
                 // Extract optional base URL (URLBase/baseURL)
-                val base = extractTagCI(xml, "URLBase") ?: extractTagCI(xml, "baseURL")
+                val base = tagText(xml, "URLBase", ignoreCase = true) ?: tagText(xml, "baseURL", ignoreCase = true)
                 // Iterate all <service> blocks and find ContentDirectory
-                val servicePattern = Pattern.compile(
-                    "<service[\\s\\S]*?</service>",
-                    Pattern.CASE_INSENSITIVE or Pattern.DOTALL
-                )
-                val m = servicePattern.matcher(xml)
-                while (m.find()) {
-                    val block = m.group()
-                    val type = extractTagCI(block, "serviceType")
-                    val serviceId = extractTagCI(block, "serviceId")
+                for (service in elements(xml, "service", ignoreCase = true)) {
+                    val type = tagText(service.text, "serviceType", ignoreCase = true)
+                    val serviceId = tagText(service.text, "serviceId", ignoreCase = true)
                     val isContentDir =
                         (type?.contains("ContentDirectory", ignoreCase = true) == true) ||
                                 (serviceId?.contains("ContentDirectory", ignoreCase = true) == true)
                     if (isContentDir) {
-                        val controlRel = extractTagCI(block, "controlURL") ?: continue
-                        return@withContext resolveControl(deviceDescriptionUrl, base, controlRel)
-                            .takeIf { NetLimits.isHttpUrl(it) }
+                        val controlRel = tagText(service.text, "controlURL", ignoreCase = true) ?: continue
+                        return@withContext NetLimits.httpUrl(resolveControl(location, base, controlRel))
                     }
                 }
                 null
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 null
             }
@@ -60,14 +61,14 @@ class DlnaBrowser {
     @Throws(DlnaBrowseException::class)
     suspend fun browse(controlUrl: String, objectId: String): BrowseResult =
         withContext(Dispatchers.IO) {
-            if (!NetLimits.isHttpUrl(controlUrl)) throw DlnaBrowseException("Bad control URL")
+            val control = NetLimits.httpUrl(controlUrl) ?: throw DlnaBrowseException("Bad control URL")
             val containers = mutableListOf<Container>()
             val items = mutableListOf<Item>()
             var start = 0
             var pages = 0
             var truncated = false
             while (true) {
-                val page = browsePage(controlUrl, objectId, start, PAGE_SIZE)
+                val page = browsePage(control, objectId, start, PAGE_SIZE)
                 containers += page.result.containers
                 items += page.result.items
                 start += page.numberReturned
@@ -87,7 +88,7 @@ class DlnaBrowser {
 
     private class Page(val result: BrowseResult, val numberReturned: Int, val totalMatches: Int)
 
-    private fun browsePage(controlUrl: String, objectId: String, start: Int, count: Int): Page {
+    private suspend fun browsePage(controlUrl: String, objectId: String, start: Int, count: Int): Page {
         val soapAction = "\"urn:schemas-upnp-org:service:ContentDirectory:1#Browse\""
         val envelope = """
             <?xml version="1.0" encoding="utf-8"?>
@@ -104,52 +105,54 @@ class DlnaBrowser {
               </s:Body>
             </s:Envelope>
         """.trimIndent()
-        var conn: HttpURLConnection? = null
         try {
-            conn = (URL(controlUrl).openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = 8000
-                readTimeout = 15000
-                doOutput = true
-                setRequestProperty("Content-Type", "text/xml; charset=utf-8")
-                setRequestProperty("SOAPAction", soapAction)
+            val conn = URL(controlUrl).openConnection() as HttpURLConnection
+            return NetLimits.withDeadline(conn, pageDeadlineMs) { expired ->
+                try {
+                    conn.requestMethod = "POST"
+                    conn.connectTimeout = 8000
+                    conn.readTimeout = 15000
+                    conn.doOutput = true
+                    conn.setRequestProperty("Content-Type", "text/xml; charset=utf-8")
+                    conn.setRequestProperty("SOAPAction", soapAction)
+                    conn.outputStream.use { os ->
+                        OutputStreamWriter(os, Charsets.UTF_8).use { it.write(envelope) }
+                    }
+                    val code = conn.responseCode
+                    if (code !in 200..299) {
+                        // A SOAP fault arrives as HTTP 500 with the reason in the body.
+                        val body = conn.errorStream?.use {
+                            runCatching { NetLimits.readTextLimited(it, expired = expired) }.getOrNull()
+                        }
+                        throw DlnaBrowseException(faultText(body) ?: "HTTP $code")
+                    }
+                    val body = conn.inputStream.use { NetLimits.readTextLimited(it, expired = expired) }
+                    // Microsoft's server puts a data type attribute on every one of these tags.
+                    val result = elements(body, "Result").firstOrNull()
+                        ?: throw DlnaBrowseException(faultText(body) ?: "No result in server answer")
+                    Page(
+                        parseDidl(result.text),
+                        tagText(body, "NumberReturned")?.toIntOrNull()?.coerceAtLeast(0) ?: 0,
+                        tagText(body, "TotalMatches")?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+                    )
+                } finally {
+                    try { conn.disconnect() } catch (_: Exception) { }
+                }
             }
-            conn.outputStream.use { os ->
-                OutputStreamWriter(os, Charsets.UTF_8).use { it.write(envelope) }
-            }
-            val code = conn.responseCode
-            if (code !in 200..299) {
-                // A SOAP fault arrives as HTTP 500 with the reason in the body.
-                val body = conn.errorStream?.use { runCatching { NetLimits.readTextLimited(it) }.getOrNull() }
-                throw DlnaBrowseException(faultText(body) ?: "HTTP $code")
-            }
-            val body = conn.inputStream.use { NetLimits.readTextLimited(it) }
-            if (!body.contains("<Result>")) {
-                throw DlnaBrowseException(faultText(body) ?: "No result in server answer")
-            }
-            return Page(
-                parseDidlFromSoap(body),
-                intTag(body, "NumberReturned") ?: 0,
-                intTag(body, "TotalMatches") ?: 0
-            )
         } catch (e: DlnaBrowseException) {
             throw e
         } catch (e: java.io.IOException) {
+            // Cancelling closes the connection, which is not a failure of the server.
+            currentCoroutineContext().ensureActive()
             throw DlnaBrowseException(e.message ?: e.javaClass.simpleName, e)
-        } finally {
-            try { conn?.disconnect() } catch (_: Exception) { }
         }
     }
-
-    private fun intTag(soap: String, tag: String): Int? =
-        Regex("<(?:\\w+:)?$tag>\\s*(\\d+)\\s*</").find(soap)?.groupValues?.get(1)?.toIntOrNull()
 
     /** The UPnP `errorDescription`/`errorCode` of a SOAP fault, or null if [body] has none. */
     private fun faultText(body: String?): String? {
         if (body == null) return null
-        val desc = Regex("<errorDescription>(.*?)</errorDescription>", RegexOption.DOT_MATCHES_ALL)
-            .find(body)?.groupValues?.get(1)?.trim()
-        val code = Regex("<errorCode>(.*?)</errorCode>").find(body)?.groupValues?.get(1)?.trim()
+        val desc = tagText(body, "errorDescription")
+        val code = tagText(body, "errorCode")
         return when {
             !desc.isNullOrEmpty() && !code.isNullOrEmpty() -> "$desc ($code)"
             !desc.isNullOrEmpty() -> desc
@@ -170,12 +173,8 @@ class DlnaBrowser {
     data class Container(val id: String, val parentId: String?, val title: String)
     data class Item(val title: String, val resUrl: String, val mime: String?)
 
-    private fun parseDidlFromSoap(soap: String): BrowseResult {
-        // Extract Result content (escaped DIDL)
-        val resultStart = soap.indexOf("<Result>")
-        val resultEnd = soap.indexOf("</Result>")
-        if (resultStart < 0 || resultEnd < 0) return BrowseResult(emptyList(), emptyList())
-        val escaped = soap.substring(resultStart + 8, resultEnd)
+    /** [escaped] is the content of `Result`: DIDL as escaped text. */
+    private fun parseDidl(escaped: String): BrowseResult {
         val didl = escaped
             .replace("&lt;", "<")
             .replace("&gt;", ">")
@@ -184,27 +183,18 @@ class DlnaBrowser {
         val containers = mutableListOf<Container>()
         val items = mutableListOf<Item>()
         // Containers
-        val contPattern = Pattern.compile(
-            "<container[^>]*id=\"([^\"]+)\"[^>]*parentID=\"([^\"]*)\"[^>]*>(.*?)</container>",
-            Pattern.DOTALL
-        )
-        val contMatcher = contPattern.matcher(didl)
-        while (contMatcher.find()) {
-            val id = contMatcher.group(1)
-            val parent = contMatcher.group(2)
-            val block = contMatcher.group(3)
-            val title = extractTag(block, "dc:title") ?: extractTag(block, "title") ?: id
-            containers.add(Container(id, parent, title))
+        for (container in elements(didl, "container")) {
+            val id = extractAttr(container.attrs, "id")?.takeIf { it.isNotEmpty() }?.let { xmlUnescape(it) } ?: continue
+            val parent = extractAttr(container.attrs, "parentID")?.let { xmlUnescape(it) } ?: continue
+            containers.add(Container(id, parent, titleOf(container.text) ?: id))
         }
         // Items
-        val itemPattern = Pattern.compile("<item[^>]*>(.*?)</item>", Pattern.DOTALL)
-        val itemMatcher = itemPattern.matcher(didl)
-        while (itemMatcher.find()) {
-            val block = itemMatcher.group(1)
-            val title = extractTag(block, "dc:title") ?: extractTag(block, "title") ?: "Item"
-            val resBlock = extractTagRaw(block, "res")
-            val url = resBlock?.second?.takeIf { NetLimits.isHttpUrl(it) } ?: continue
-            val mime = extractAttr(resBlock.first, "protocolInfo")?.let { proto ->
+        for (item in elements(didl, "item")) {
+            val title = titleOf(item.text) ?: "Item"
+            val res = elements(item.text, "res").firstOrNull() ?: continue
+            // A media URL has no use for a fragment, so a `#` can only be part of the file name.
+            val url = NetLimits.httpUrl(xmlUnescape(res.text).replace("#", "%23")) ?: continue
+            val mime = extractAttr(res.attrs, "protocolInfo")?.let { proto ->
                 // protocolInfo like: http-get:*:video/mp4:*
                 val parts = proto.split(":")
                 if (parts.size >= 3) parts[2] else null
@@ -214,19 +204,12 @@ class DlnaBrowser {
         return BrowseResult(containers, items)
     }
 
-    private fun extractTag(block: String, tag: String): String? {
-        val start = block.indexOf("<$tag")
-        if (start < 0) return null
-        val gt = block.indexOf('>', start)
-        if (gt < 0) return null
-        val end = block.indexOf("</$tag>", gt + 1)
-        if (end < 0) return null
-        return xmlUnescape(block.substring(gt + 1, end).trim())
-    }
+    private fun titleOf(block: String): String? =
+        (tagText(block, "dc:title") ?: tagText(block, "title"))?.let { xmlUnescape(it) }
 
     /**
      * The DIDL is XML inside the SOAP envelope's own XML text, so it is escaped twice. The first
-     * pass (in [parseDidlFromSoap]) restores the DIDL markup; what is left in a value, such as the
+     * pass (in [parseDidl]) restores the DIDL markup; what is left in a value, such as the
      * `&amp;` between URL parameters, is the DIDL's own escaping and has to be undone here.
      */
     private fun xmlUnescape(v: String): String {
@@ -242,26 +225,57 @@ class DlnaBrowser {
             .replace("&amp;", "&")
     }
 
-    private fun extractTagCI(block: String, tag: String): String? {
-        val p = Pattern.compile("<${tag}[^>]*>([\\s\\S]*?)</${tag}>", Pattern.CASE_INSENSITIVE)
-        val m = p.matcher(block)
-        return if (m.find()) m.group(1).trim() else null
+    private class Element(val attrs: String, val text: String)
+
+    /**
+     * The [name] elements of [src] in order, with or without a namespace prefix. It only ever moves
+     * forward and gives up at the first element that never closes: a lazy regex retries from every
+     * opening tag, which on a hostile 2 MB answer takes minutes.
+     */
+    private fun elements(src: String, name: String, ignoreCase: Boolean = false): Sequence<Element> = sequence {
+        var from = 0
+        while (true) {
+            val attrs = findTag(src, "<", name, from, ignoreCase)?.last ?: break
+            val gt = src.indexOf('>', attrs)
+            if (gt < 0) break
+            if (src[gt - 1] == '/') {
+                yield(Element(src.substring(attrs, maxOf(attrs, gt - 1)), ""))
+                from = gt + 1
+                continue
+            }
+            val close = findTag(src, "</", name, gt + 1, ignoreCase) ?: break
+            yield(Element(src.substring(attrs, gt), src.substring(gt + 1, close.first)))
+            from = close.last
+        }
     }
 
-    private fun extractTagRaw(block: String, tag: String): Pair<String, String>? {
-        val start = block.indexOf("<$tag")
-        if (start < 0) return null
-        val gt = block.indexOf('>', start)
-        if (gt < 0) return null
-        val attrs = block.substring(start, gt + 1)
-        val end = block.indexOf("</$tag>", gt + 1)
-        if (end < 0) return null
-        val value = xmlUnescape(block.substring(gt + 1, end).trim())
-        return attrs to value
+    /** The next tag [name] that begins with [lead]: where it starts and where its name ends. */
+    private fun findTag(src: String, lead: String, name: String, from: Int, ignoreCase: Boolean): IntRange? {
+        fun nameEnd(at: Int): Int? {
+            val end = at + name.length
+            val matches = src.regionMatches(at, name, 0, name.length, ignoreCase) && end < src.length &&
+                (src[end] == '>' || src[end] == '/' || src[end].isWhitespace())
+            return if (matches) end else null
+        }
+        var lt = src.indexOf(lead, from)
+        while (lt >= 0) {
+            val at = lt + lead.length
+            var colon = at
+            while (colon < src.length && (src[colon].isLetterOrDigit() || src[colon] in "_-.")) colon++
+            val end = nameEnd(at)
+                ?: if (colon > at && colon < src.length && src[colon] == ':') nameEnd(colon + 1) else null
+            if (end != null) return lt..end
+            lt = src.indexOf(lead, at)
+        }
+        return null
     }
+
+    /** The trimmed text of the first [tag] in [block], or null when it is missing or blank. */
+    private fun tagText(block: String, tag: String, ignoreCase: Boolean = false): String? =
+        elements(block, tag, ignoreCase).firstOrNull()?.text?.trim()?.takeIf { it.isNotEmpty() }
 
     private fun extractAttr(tagOpen: String, attr: String): String? {
-        val p = Pattern.compile("$attr=\"([^\"]*)\"")
+        val p = Pattern.compile("(?<!\\S)$attr=\"([^\"]*)\"")
         val m = p.matcher(tagOpen)
         return if (m.find()) m.group(1) else null
     }
@@ -309,23 +323,24 @@ class DlnaBrowser {
         }
     }
 
-    private fun fetchText(urlStr: String): String? {
-        var conn: HttpURLConnection? = null
-        return try {
-            val url = URL(urlStr)
-            conn = (url.openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 8000
-                readTimeout = 10000
-                setRequestProperty("Accept", "application/xml, text/xml, */*;q=0.8")
-                setRequestProperty("User-Agent", "XPlayer2/1.0 (Android)")
+    private suspend fun fetchText(urlStr: String): String? = try {
+        val conn = URL(urlStr).openConnection() as HttpURLConnection
+        NetLimits.withDeadline(conn, descriptionDeadlineMs) { expired ->
+            try {
+                conn.requestMethod = "GET"
+                conn.connectTimeout = 8000
+                conn.readTimeout = 10000
+                conn.setRequestProperty("Accept", "application/xml, text/xml, */*;q=0.8")
+                conn.setRequestProperty("User-Agent", "XPlayer2/1.0 (Android)")
+                conn.inputStream.use { NetLimits.readTextLimited(it, expired = expired) }
+            } finally {
+                try { conn.disconnect() } catch (_: Exception) { }
             }
-            conn.inputStream.use { NetLimits.readTextLimited(it) }
-        } catch (_: Exception) {
-            null
-        } finally {
-            try { conn?.disconnect() } catch (_: Exception) { }
         }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
     }
 
     private fun escapeXml(s: String): String = s

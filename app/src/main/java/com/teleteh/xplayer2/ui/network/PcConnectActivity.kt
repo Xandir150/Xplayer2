@@ -230,6 +230,8 @@ class PcConnectActivity : AppCompatActivity() {
                     pendingServer = null
                     hideOverlay()
                     toast(R.string.pclink_pair_failed)
+                } else if (pendingRepair != null) {
+                    toast(R.string.pclink_pair_failed)
                 }
                 return@launch
             }

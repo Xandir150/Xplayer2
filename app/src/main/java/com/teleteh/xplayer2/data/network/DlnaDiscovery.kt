@@ -1,11 +1,8 @@
 package com.teleteh.xplayer2.data.network
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -17,7 +14,6 @@ import java.net.InetAddress
 import java.net.URL
 import java.nio.charset.Charset
 import java.util.Locale
-import java.util.concurrent.atomic.AtomicBoolean
 
 class DlnaDiscovery {
     /**
@@ -64,7 +60,7 @@ class DlnaDiscovery {
                         socket.receive(resp)
                         val text = String(resp.data, 0, resp.length, Charset.forName("UTF-8"))
                         val headers = parseHeaders(text)
-                        val location = headers["location"]?.takeIf { NetLimits.isHttpUrl(it) } ?: continue
+                        val location = NetLimits.httpUrl(headers["location"]) ?: continue
                         val usn = headers["usn"]
                         // By location, not by USN: one device answers `ssdp:all` once per service
                         // it offers, all with the same location, and each would cost a fetch and a
@@ -109,7 +105,6 @@ class DlnaDiscovery {
 
         /** For one whole description, however slowly it trickles in. */
         const val FETCH_DEADLINE_MS = 10_000L
-        const val DISCONNECT_RETRY_MS = 500L
     }
 
     private fun parseHeaders(raw: String): Map<String, String> {
@@ -125,41 +120,14 @@ class DlnaDiscovery {
         return map
     }
 
-    /**
-     * Name and icon of the device at [location], or nulls when it can't be read in time.
-     *
-     * The read timeout restarts with every byte, so a peer that trickles its headers could hold a
-     * fetch slot for ever, with no way to look at the clock from inside the blocked call. A watchdog
-     * closes the connection instead, at the deadline or when the search is cancelled. It repeats until
-     * the read is over, because a disconnect that comes before the socket exists does nothing.
-     */
-    private suspend fun fetchDeviceInfo(location: String): Pair<String?, String?> = coroutineScope {
-        val conn = try {
-            URL(location).openConnection() as HttpURLConnection
-        } catch (_: Exception) {
-            return@coroutineScope Pair(null, null)
-        }
-        val deadline = System.nanoTime() + FETCH_DEADLINE_MS * 1_000_000L
-        val done = AtomicBoolean(false)
-        // Undispatched, so that it is already inside `try` if the scope is cancelled right away.
-        val watchdog = launch(Dispatchers.IO, CoroutineStart.UNDISPATCHED) {
-            try {
-                delay(FETCH_DEADLINE_MS)
-            } finally {
-                withContext(NonCancellable) {
-                    while (!done.get()) {
-                        try { conn.disconnect() } catch (_: Exception) { }
-                        delay(DISCONNECT_RETRY_MS)
-                    }
-                }
-            }
-        }
-        try {
-            readDeviceInfo(conn, location, expired = { System.nanoTime() - deadline >= 0 })
-        } finally {
-            done.set(true)
-            watchdog.cancel()
-        }
+    /** Name and icon of the device at [location], or nulls when it can't be read in time. */
+    private suspend fun fetchDeviceInfo(location: String): Pair<String?, String?> = try {
+        val conn = URL(location).openConnection() as HttpURLConnection
+        NetLimits.withDeadline(conn, FETCH_DEADLINE_MS) { expired -> readDeviceInfo(conn, location, expired) }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        Pair(null, null)
     }
 
     private fun readDeviceInfo(
@@ -190,7 +158,7 @@ class DlnaDiscovery {
                             val rel = block.substring(uStart + 5, uEnd).trim()
                             // Only a real http(s) URL is ever handed to the image loader.
                             try {
-                                URL(URL(location), rel).toString().takeIf { NetLimits.isHttpUrl(it) }
+                                NetLimits.httpUrl(URL(URL(location), rel).toString())
                             } catch (_: Exception) {
                                 null
                             }

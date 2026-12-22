@@ -58,6 +58,10 @@ class GlassesController(private val appContext: Context) {
         appContext.getSystemService(Context.USB_SERVICE) as UsbManager
     private val prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val mainHandler = Handler(Looper.getMainLooper())
+    // One thread, so two quick picks reach the glasses in the order they were made.
+    // Replaced with the connection, so a call that never returns blocks only its own glasses.
+    @Volatile private var modeWorker = newModeWorker()
+    private fun newModeWorker() = Executors.newSingleThreadExecutor { r -> Thread(r, "GlassesSetMode") }
 
     private var device: UsbDevice? = null
     private var connection: UsbDeviceConnection? = null
@@ -85,6 +89,7 @@ class GlassesController(private val appContext: Context) {
     @Volatile private var imuAz = 0f
     @Volatile private var imuTemp = 0f
     @Volatile private var imuHasSample = false
+    @Volatile private var imuSampleAtNs = 0L
     // VITURE glasses switch 2D/3D through their own SDK (ArManager), not our HID MCU. Created on
     // connect for a VITURE device (the SDK owns the USB link + permission); null otherwise.
     @Volatile private var viture: VitureController? = null
@@ -157,6 +162,7 @@ class GlassesController(private val appContext: Context) {
                         }
                     } else {
                         Log.w(TAG, "USB permission denied for ${dev.deviceName}")
+                        pendingMode = null   // not to be applied by some later connect
                         notifyState()
                     }
                 }
@@ -167,6 +173,11 @@ class GlassesController(private val appContext: Context) {
     fun setListener(l: Listener?) {
         listener = l
         notifyState()
+    }
+
+    /** Takes [l] off, unless another screen has put its own listener there meanwhile. */
+    fun clearListener(l: Listener) {
+        if (listener === l) listener = null
     }
 
     /**
@@ -336,8 +347,10 @@ class GlassesController(private val appContext: Context) {
      */
     fun setDisplayMode(mode: Int, callback: ((Boolean) -> Unit)? = null) {
         val brand = currentBrand()
-        Thread({
-            val ok = try { when (brand) {
+        val worker = modeWorker
+        worker.execute {
+            // The glasses this was meant for may be gone by the time it is its turn.
+            val ok = if (worker !== modeWorker) false else try { when (brand) {
                 // XREAL: HID MCU "write display mode".
                 Brand.XREAL -> sendMcuCommand(GlassesProtocol.MCU_MSG_W_DISP_MODE, byteArrayOf(mode.toByte()))
                 // VITURE: SDK binary 2D/3D toggle — any SBS mode means "3D on".
@@ -365,7 +378,7 @@ class GlassesController(private val appContext: Context) {
                 }
                 callback?.invoke(ok)
             }
-        }, "GlassesSetMode").start()
+        }
     }
 
     fun lastMode(): Int = when (currentBrand()) {
@@ -565,8 +578,8 @@ class GlassesController(private val appContext: Context) {
     fun requestRayneoControl(mode: Int): Boolean {
         if (!rayneoToggleCapable()) return false
         val dev = device ?: findAttachedGlasses() ?: return false
-        pendingMode = mode        // apply this exact pick once the device opens (no persistence)
-        lastReportedMode = mode
+        // Applied once the device opens (no persistence), and reported only when it took.
+        pendingMode = mode
         if (usbManager.hasPermission(dev)) openDevice(dev) else requestUsbPermission(dev)
         return true
     }
@@ -589,6 +602,7 @@ class GlassesController(private val appContext: Context) {
         val conn = usbManager.openDevice(dev)
         if (conn == null) {
             Log.e(TAG, "openDevice failed for ${dev.deviceName}")
+            pendingMode = null
             device = null
             notifyState()
             return
@@ -725,6 +739,9 @@ class GlassesController(private val appContext: Context) {
         // result posts (their callbacks silently never fired) and VITURE state updates.
         pendingModePush?.let { mainHandler.removeCallbacks(it) }
         pendingModePush = null
+        pendingMode = null
+        modeWorker.shutdown()   // what is queued still runs, and reports false
+        modeWorker = newModeWorker()
         closeConnection(releaseInterfaces = true)
         device = null
     }
@@ -784,6 +801,7 @@ class GlassesController(private val appContext: Context) {
                 headOrientation.accumulate(gx, gy, gz, ax, ay, az, t)
                 imuGx = gx; imuGy = gy; imuGz = gz
                 imuAx = ax; imuAy = ay; imuAz = az; imuTemp = temp
+                imuSampleAtNs = System.nanoTime()
                 imuHasSample = true
             }
             if (ok) {
@@ -829,7 +847,8 @@ class GlassesController(private val appContext: Context) {
     /** Latest raw IMU sample [gx,gy,gz, ax,ay,az, tempRaw] for the debug HUD, or null. Allocates
      *  only when polled (~20 Hz), not per IMU packet. */
     fun latestImuDebug(): FloatArray? =
-        if (imuReader != null && imuHasSample)
+        // A stream that stopped mid-turn would otherwise repeat that turn's gesture for ever.
+        if (imuReader != null && imuHasSample && System.nanoTime() - imuSampleAtNs < IMU_STALE_NS)
             floatArrayOf(imuGx, imuGy, imuGz, imuAx, imuAy, imuAz, imuTemp)
         else null
 
@@ -1043,6 +1062,7 @@ class GlassesController(private val appContext: Context) {
     companion object {
         private const val TAG = "GlassesController"
         private const val PREFS = "glasses_prefs"
+        private const val IMU_STALE_NS = 500_000_000L
         private const val KEY_DISPLAY_MODE = "display_mode"
         // Small delay after enumeration before pushing the saved mode — gives the MCU time to
         // come up so the command isn't dropped on the floor right after attach.

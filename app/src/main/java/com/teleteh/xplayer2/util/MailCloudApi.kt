@@ -56,6 +56,7 @@ object MailCloudApi {
         val fileWeblink: String?,   // weblink of the single file (to resolve its stream)
         val entries: List<Entry>,   // folder contents when !isFile (dirs first, then videos)
         val folderName: String? = null, // the folder's own display name (when !isFile)
+        val truncated: Boolean = false, // the rest couldn't be read, so [entries] is only the beginning
     )
 
     /** True for `https://cloud.mail.ru/public/<a>/<b>…` public share links. */
@@ -128,7 +129,8 @@ object MailCloudApi {
 
     /**
      * Browse a public [weblink] (the part after `/public/`). Paginates folders fully. Returns null on
-     * network error. Tries v4 first, falls back to the legacy v2 folder endpoint.
+     * network error; if only a later page fails, what was read comes back as [Listing.truncated].
+     * Tries v4 first, falls back to the legacy v2 folder endpoint.
      */
     suspend fun browse(weblink: String): Listing? = withContext(Dispatchers.IO) {
         val first = fetchV4(weblink, 0) ?: return@withContext browseV2(weblink)
@@ -141,7 +143,13 @@ object MailCloudApi {
                 entries = emptyList(),
             )
         }
+        readFolder(node) { offset -> fetchV4(weblink, offset)?.let { unwrap(it) } }
+    }
+
+    /** All pages of a folder: [node] is the first, [fetch] gets the one at an offset (null = failed). */
+    internal fun readFolder(node: JSONObject, fetch: (offset: Int) -> JSONObject?): Listing {
         val out = ArrayList<Entry>()
+        var truncated = false
         var page: JSONObject? = node
         var offset = 0
         while (page != null) {
@@ -150,11 +158,16 @@ object MailCloudApi {
             for (i in 0 until n) arr.optJSONObject(i)?.let { o -> addEntry(out, o) }
             if (n < PAGE) break
             offset += n
-            page = fetchV4(weblink, offset)?.let { unwrap(it) }
+            page = fetch(offset)
+            if (page?.optJSONArray("list") == null) {
+                truncated = true
+                break
+            }
         }
-        Listing(
+        return Listing(
             isFile = false, fileName = null, fileWeblink = null, entries = out,
             folderName = node.optString("name").takeIf { it.isNotBlank() },
+            truncated = truncated,
         )
     }
 
@@ -170,7 +183,11 @@ object MailCloudApi {
         val arr = body.optJSONArray("list") ?: JSONArray()
         val out = ArrayList<Entry>()
         for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { addEntry(out, it) }
-        return Listing(false, null, null, out, body.optString("name").takeIf { it.isNotBlank() })
+        // Only one page is read here, so a full one means there may be more.
+        return Listing(
+            false, null, null, out, body.optString("name").takeIf { it.isNotBlank() },
+            truncated = arr.length() >= PAGE,
+        )
     }
 
     /**

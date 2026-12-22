@@ -867,7 +867,7 @@ class PcLinkClient(
     private val host: String,
     private val controlPort: Int,
     private val videoPort: Int,
-    private val listener: Listener,
+    listener: Listener,
     private val clientName: String = Build.MODEL ?: "XPlayer2",
     /** Injectable for tests; defaults to what this device's MediaCodecs can actually decode. */
     private val codecs: List<PcCodecCapability> = deviceCodecs(),
@@ -917,6 +917,8 @@ class PcLinkClient(
         /** The PC's own stream figures (§2.21), at the message rate. Main thread. Default no-op. */
         fun onPcStats(stats: PcStreamStats) {}
     }
+
+    @Volatile private var listener: Listener = listener
 
     private val appContext: Context? = context?.applicationContext
 
@@ -1076,6 +1078,18 @@ class PcLinkClient(
     }
 
     /** Tears everything down; the client is not reusable afterwards. */
+    /**
+     * From here on this client reports to nobody. For one that is only kept open until its last
+     * message is out, while its owner may already be listening to the next session.
+     */
+    fun detachListener() {
+        listener = object : Listener {
+            override fun onState(state: PcLinkState) = Unit
+            override fun onConfig(config: PcLinkStreamConfig) = Unit
+            override fun onVideoFrame(frame: PcVideoFrame) = Unit
+        }
+    }
+
     fun close() {
         job?.cancel()
         job = null
@@ -1194,8 +1208,8 @@ class PcLinkClient(
 
             // "It worked" means frames actually arrived AND the session lasted: a server that
             // accepts the video connection and drops it a moment later (spent token, another
-            // client holding the stream) must still reach the error state instead of retrying
-            // twice a second forever.
+            // client holding the stream) must still back off and in the end reach the error
+            // state instead of retrying twice a second forever.
             if (sessionStreamed && nowMs() - sessionStartMs >= MIN_GOOD_SESSION_MS) {
                 attempt = 0
                 failingSince = 0L
@@ -1860,8 +1874,12 @@ class PcLinkClient(
         const val RECONNECT_BASE_DELAY_MS = 500L
         const val RECONNECT_MAX_DELAY_MS = 5000L
 
-        /** How long failures may run back-to-back before the error is surfaced to the user. */
-        const val MAX_RETRY_WINDOW_MS = 30_000L
+        /**
+         * How long failures may run back-to-back before the client gives up. Nothing restarts it
+         * after that while the picture stays on the glasses, so this has to outlast a PC that
+         * reboots or sleeps for a while. An attempt every few seconds costs next to nothing.
+         */
+        const val MAX_RETRY_WINDOW_MS = 30 * 60_000L
 
         /** Shorter than this (even with frames) counts as a failure, not a working session. */
         const val MIN_GOOD_SESSION_MS = 3000L

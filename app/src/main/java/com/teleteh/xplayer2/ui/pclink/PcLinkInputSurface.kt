@@ -14,7 +14,6 @@ import com.teleteh.xplayer2.data.network.PcLinkInputProtocol
 import com.teleteh.xplayer2.data.network.PcLinkInputSender
 import com.teleteh.xplayer2.data.network.PcPointerScaler
 import com.teleteh.xplayer2.data.network.PcWheelAccumulator
-import kotlin.math.abs
 
 /**
  * The remote's pad, while it is driving the PC (`protocol.md` §2.19).
@@ -73,9 +72,10 @@ class PcLinkInputSurface(
     /** Whether a tap points at the desktop (absolute) instead of clicking where the cursor is. */
     var absoluteTaps = false
 
-    private val touchSlop = ViewConfiguration.get(surface.context).scaledTouchSlop
     private val longPressTimeoutMs = ViewConfiguration.getLongPressTimeout().toLong()
-    private val tapRule = PcTapRule(longPressTimeoutMs)
+    private val tapRule = PcTapRule(
+        longPressTimeoutMs, ViewConfiguration.get(surface.context).scaledTouchSlop
+    )
 
     private val touchScaler = PcPointerScaler()
     private val mouseScaler = PcPointerScaler()
@@ -124,8 +124,12 @@ class PcLinkInputSurface(
                 lastY = event.y
                 movedBeyondSlop = false
                 maxPointers = 1
-                holdingLeft = false
+                // The last gesture's UP may never have reached us, and forgetting the button here
+                // would leave it down on the PC.
+                cancelLongPress()
+                releaseHeldLeft(s)
                 tapRule.down()
+                tapRule.anchor(event.x, event.y)
                 touchScaler.reset()
                 touchWheel.reset()
                 surface.postDelayed(longPress, longPressTimeoutMs)
@@ -138,7 +142,15 @@ class PcLinkInputSurface(
                 releaseHeldLeft(s)
                 lastX = centroidX(event)
                 lastY = centroidY(event)
+                tapRule.anchor(lastX, lastY)
                 touchWheel.reset()
+            }
+
+            MotionEvent.ACTION_POINTER_UP -> {
+                // The event still lists the finger that is leaving; the next move will not.
+                lastX = centroidX(event, leaving = event.actionIndex)
+                lastY = centroidY(event, leaving = event.actionIndex)
+                tapRule.anchor(lastX, lastY)
             }
 
             MotionEvent.ACTION_MOVE -> {
@@ -149,9 +161,7 @@ class PcLinkInputSurface(
                 val dy = y - lastY
                 lastX = x
                 lastY = y
-                if (!movedBeyondSlop &&
-                    (abs(x - downX) > touchSlop || abs(y - downY) > touchSlop)
-                ) {
+                if (!movedBeyondSlop && tapRule.isBeyondSlop(x, y)) {
                     movedBeyondSlop = true
                     tapRule.rejectTap()
                     if (!holdingLeft) cancelLongPress()
@@ -217,14 +227,17 @@ class PcLinkInputSurface(
         onTap()
     }
 
-    private fun centroidX(event: MotionEvent): Float {
-        if (event.pointerCount < 2) return event.x
-        return (event.getX(0) + event.getX(1)) / 2f
+    /** The first finger, or the middle of the first two, not counting the one at [leaving]. */
+    private fun centroidX(event: MotionEvent, leaving: Int = -1): Float {
+        val fingers = (0 until event.pointerCount).filter { it != leaving }
+        if (fingers.size < 2) return event.getX(fingers.firstOrNull() ?: 0)
+        return (event.getX(fingers[0]) + event.getX(fingers[1])) / 2f
     }
 
-    private fun centroidY(event: MotionEvent): Float {
-        if (event.pointerCount < 2) return event.y
-        return (event.getY(0) + event.getY(1)) / 2f
+    private fun centroidY(event: MotionEvent, leaving: Int = -1): Float {
+        val fingers = (0 until event.pointerCount).filter { it != leaving }
+        if (fingers.size < 2) return event.getY(fingers.firstOrNull() ?: 0)
+        return (event.getY(fingers[0]) + event.getY(fingers[1])) / 2f
     }
 
     // ---------------------------------------------------------------------------------------

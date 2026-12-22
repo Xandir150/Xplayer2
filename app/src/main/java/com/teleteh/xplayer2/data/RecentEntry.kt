@@ -47,7 +47,7 @@ data class RecentEntry(
             
             return when {
                 // VK video
-                host.contains("vk.com") || host.contains("vkvideo.ru") -> SourceType.VK
+                host.contains("vk.com") || host == "vk.ru" || host.endsWith(".vk.ru") || host.contains("vkvideo.ru") -> SourceType.VK
                 // OK.ru
                 host.contains("ok.ru") -> SourceType.OK
                 // Yandex Disk public links (the durable yadi.sk/i/… we store for recents)

@@ -130,6 +130,7 @@
     <string name="dlna_not_found">DLNA: ContentDirectory not found</string>
     <string name="dlna_browse_failed">DLNA browse failed: %1$s</string>
     <string name="dlna_list_truncated">Folder is too large; showing the first entries only</string>
+    <string name="list_incomplete">Part of this folder couldn\'t be loaded, the list is incomplete</string>
 
     <!-- PC Link (PC -> glasses desktop streaming) -->
     <string name="pclink_title">PC Link</string>

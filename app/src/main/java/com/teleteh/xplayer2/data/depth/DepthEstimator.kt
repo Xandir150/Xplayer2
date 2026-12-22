@@ -142,17 +142,29 @@ class DepthEstimator(
         // CompatibilityList — NNAPI offers no such probe). Guard it with a persisted CANARY that
         // survives a process crash: arm a flag on disk immediately before the native init and disarm
         // it immediately after. If a later launch finds the flag still armed, the previous attempt
-        // took the process down → permanently ban NNAPI on this device and go straight to the GPU.
-        // One crash maximum per device, then self-healed.
+        // did not get to the end. That is a crash, or the system killing the app for memory at the
+        // wrong moment, so only the second time in a row bans NNAPI, until the next system update
+        // brings another driver.
         val prefs = context.getSharedPreferences(DELEGATE_PREFS, Context.MODE_PRIVATE)
         if (prefs.getBoolean(KEY_NNAPI_BANNED, false)) {
+            when (prefs.getString(KEY_NNAPI_BANNED_ON, null)) {
+                android.os.Build.FINGERPRINT -> Unit
+                // Banned by a version that did not note the system: count from here.
+                null -> prefs.edit().putString(KEY_NNAPI_BANNED_ON, android.os.Build.FINGERPRINT).commit()
+                else -> prefs.edit().remove(KEY_NNAPI_BANNED).remove(KEY_NNAPI_BANNED_ON).commit()
+            }
+        }
+        val unfinished = if (prefs.getBoolean(KEY_NNAPI_PROBING, false)) prefs.getInt(KEY_NNAPI_UNFINISHED, 0) + 1 else 0
+        if (prefs.getBoolean(KEY_NNAPI_BANNED, false)) {
             Log.i(TAG, "Lazy 3D: NNAPI banned on this device (prior native crash) — using GPU/CPU")
-        } else if (prefs.getBoolean(KEY_NNAPI_PROBING, false)) {
-            // Flag left armed by a previous run = NNAPI native-crashed during init last time.
-            prefs.edit().putBoolean(KEY_NNAPI_BANNED, true).putBoolean(KEY_NNAPI_PROBING, false).commit()
-            Log.w(TAG, "Lazy 3D: NNAPI crashed on a previous launch — banning it on this device")
+        } else if (unfinished >= 2) {
+            prefs.edit().putBoolean(KEY_NNAPI_BANNED, true)
+                .putString(KEY_NNAPI_BANNED_ON, android.os.Build.FINGERPRINT)
+                .remove(KEY_NNAPI_PROBING).remove(KEY_NNAPI_UNFINISHED).commit()
+            Log.w(TAG, "Lazy 3D: NNAPI took the app down twice in a row — banning it on this device")
         } else {
-            prefs.edit().putBoolean(KEY_NNAPI_PROBING, true).commit()   // must hit disk BEFORE the native call
+            prefs.edit().putBoolean(KEY_NNAPI_PROBING, true)
+                .putInt(KEY_NNAPI_UNFINISHED, unfinished).commit()   // must hit disk BEFORE the native call
             val ok = tryInit(buffer) { o ->
                 val opts = NnApiDelegate.Options().apply {
                     // LOW_POWER, deliberately: depth runs continuously for the length of a movie,
@@ -167,7 +179,7 @@ class DepthEstimator(
                 }
                 val d = NnApiDelegate(opts); nnApiDelegate = d; o.addDelegate(d); "NNAPI"
             }
-            prefs.edit().putBoolean(KEY_NNAPI_PROBING, false).commit()
+            prefs.edit().remove(KEY_NNAPI_PROBING).remove(KEY_NNAPI_UNFINISHED).commit()
             if (ok) return true
         }
         // 2) GPU (Adreno / Mali / Xclipse / PowerVR) — portable fallback, but only for gpu-safe
@@ -415,6 +427,8 @@ class DepthEstimator(
         private const val DELEGATE_PREFS = "lazy3d_delegate"
         private const val KEY_NNAPI_PROBING = "nnapi_probing"
         private const val KEY_NNAPI_BANNED = "nnapi_banned"
+        private const val KEY_NNAPI_BANNED_ON = "nnapi_banned_on"
+        private const val KEY_NNAPI_UNFINISHED = "nnapi_unfinished"
         // Robust-normalisation parameters (see estimate/percentileRange).
         private const val HIST_BINS = 256
         private const val PCT_CLIP = 0.02f   // clip 2% at each end of the depth histogram

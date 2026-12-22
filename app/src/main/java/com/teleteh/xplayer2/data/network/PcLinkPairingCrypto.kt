@@ -5,6 +5,7 @@ import com.teleteh.xplayer2.util.crypto.Hkdf
 import com.teleteh.xplayer2.util.crypto.X25519
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.Locale
 
 /**
  * The PC Link pairing derivations (`pairingVersion` 1), transcribed from the canonical spec —
@@ -195,7 +196,8 @@ object PcLinkPairingCrypto {
     fun sas(prk: ByteArray): String {
         val raw = Hkdf.expand(prk, ascii("XPL2 sas"), 8)
         val value = ByteBuffer.wrap(raw).order(ByteOrder.BIG_ENDIAN).long
-        return String.format("%06d", java.lang.Long.remainderUnsigned(value, 1_000_000L))
+        // Without a locale the digits follow the phone's language, and the PC shows 0-9.
+        return String.format(Locale.ROOT, "%06d", java.lang.Long.remainderUnsigned(value, 1_000_000L))
     }
 
     /** Display grouping for the sheet: `"893122"` → `"893 122"`. */

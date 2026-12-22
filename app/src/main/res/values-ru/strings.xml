@@ -118,6 +118,7 @@
     <string name="dlna_not_found">DLNA: ContentDirectory не найден</string>
     <string name="dlna_browse_failed">Ошибка DLNA browse: %1$s</string>
     <string name="dlna_list_truncated">Папка слишком большая, показаны только первые записи</string>
+    <string name="list_incomplete">Часть папки не загрузилась, список неполный</string>
 
     <!-- PC Link (стриминг рабочего стола ПК в очки) -->
     <string name="pclink_title">PC Link</string>

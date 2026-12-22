@@ -8,7 +8,7 @@ import kotlin.random.Random
 
 class ReadbackPixelsTest {
 
-    /** The byte-by-byte conversion this replaced: the output must stay identical to it. */
+    /** The byte-by-byte conversion this replaced: the output must stay identical to it, rows aside. */
     private fun reference(bytes: ByteArray) = IntArray(bytes.size / 4) { i ->
         val r = bytes[i * 4].toInt() and 0xFF
         val g = bytes[i * 4 + 1].toInt() and 0xFF
@@ -25,9 +25,28 @@ class ReadbackPixelsTest {
         val bytes = byteArrayOf(0x11, 0x22, 0x33, 0xFF.toByte(), 0xFE.toByte(), 0x80.toByte(), 0x01, 0x00)
         val out = IntArray(2)
 
-        ReadbackPixels.rgbaToArgb(direct(bytes).apply { rewind() }.asIntBuffer(), out)
+        ReadbackPixels.rgbaToArgb(direct(bytes).apply { rewind() }.asIntBuffer(), out, 2)
 
         assertArrayEquals(intArrayOf(0xFF112233.toInt(), 0x00FE8001), out)
+    }
+
+    @Test
+    fun `the bottom row GL reads first ends up last`() {
+        val bytes = ByteArray(2 * 2 * 4)
+        bytes[0] = 1   // red of the first pixel GL wrote: bottom left
+        val out = IntArray(4)
+
+        ReadbackPixels.rgbaToArgb(direct(bytes).apply { rewind() }.asIntBuffer(), out, 2)
+
+        assertArrayEquals(intArrayOf(0, 0, 0x00010000, 0), out)
+    }
+
+    @Test
+    fun `flipping rows turns a map upside down`() {
+        assertArrayEquals(
+            byteArrayOf(5, 6, 3, 4, 1, 2),
+            ReadbackPixels.flipRows(byteArrayOf(1, 2, 3, 4, 5, 6), width = 2, height = 3)
+        )
     }
 
     @Test
@@ -40,9 +59,10 @@ class ReadbackPixelsTest {
             buffer.rewind()
             buffer.put(bytes)
 
-            ReadbackPixels.rgbaToArgb(ints, out)
+            ReadbackPixels.rgbaToArgb(ints, out, 16)
 
-            assertArrayEquals(reference(bytes), out)
+            val expected = reference(bytes).toList().chunked(16).reversed().flatten().toIntArray()
+            assertArrayEquals(expected, out)
         }
     }
 }
