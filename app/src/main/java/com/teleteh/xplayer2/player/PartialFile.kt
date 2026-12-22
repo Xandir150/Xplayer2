@@ -1,7 +1,9 @@
 package com.teleteh.xplayer2.player
 
 import android.net.Uri
+import androidx.annotation.OptIn
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSourceException
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.upstream.Loader
@@ -18,6 +20,7 @@ import java.io.EOFException
  * place does not exist: the reader looks for the index before the first frame, and the film does not
  * open at all. Without the index it plays up to where the file ends, only it cannot be wound.
  */
+@OptIn(UnstableApi::class)
 internal class PartialFile : ExtractorsFactory {
 
     /** The index is not to be looked for. Read when the source is prepared (loading thread). */
