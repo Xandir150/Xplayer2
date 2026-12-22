@@ -1132,16 +1132,15 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         if (share != null) {
             // The failed player's factory may contain expired headers or a separate signed audio
             // track. Rebuild through the normal extraction path, retaining the durable history key.
-            releaseLoudnessEnhancer()
-            playerView.player = null
-            presentation?.setPlayer(null)
-            glView?.setOnSurfaceReadyListener { glSurface = it }
-            player?.clearVideoSurface()
-            player?.release()
-            player = null
-            trackSelector = null
+            releaseFailedPlayer()
             resolvedStreamUri = null
             openPlaybackUri(share, intent = null, refreshLink = true)
+        } else if (failure.cause == PlaybackFailure.INCOMPLETE) {
+            // The download may have ended since: a new player looks for the index again.
+            restoredTrackParameters = player?.trackParametersForResume() ?: restoredTrackParameters
+            releaseFailedPlayer()
+            initializePlayer()
+            updatePlaybackService()
         } else {
             // SMB and direct URLs keep their media item. onStop may already have released it.
             val exo = player
@@ -1153,6 +1152,17 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 exo.play()
             }
         }
+    }
+
+    private fun releaseFailedPlayer() {
+        releaseLoudnessEnhancer()
+        playerView.player = null
+        presentation?.setPlayer(null)
+        glView?.setOnSurfaceReadyListener { glSurface = it }
+        player?.clearVideoSurface()
+        player?.release()
+        player = null
+        trackSelector = null
     }
 
     private fun hideSystemBars() {
@@ -1497,9 +1507,14 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                         }
                         val http = generateSequence<Throwable>(error) { it.cause }
                             .filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()
-                        val cause = PlaybackFailure.classify(error.errorCode, isLocalUri, http?.responseCode)
+                        // The film played up to the place where its download had stopped.
+                        val cut = sourceOpened && partialFile.withoutIndex && PartialFile.mayBeCut(error)
+                        val cause = if (cut) PlaybackFailure.INCOMPLETE
+                            else PlaybackFailure.classify(error.errorCode, isLocalUri, http?.responseCode)
                         saveProgress()
-                        setPlaybackFailure(PendingPlaybackFailure(cause, exo.currentPosition.coerceAtLeast(0L), isLocalUri))
+                        setPlaybackFailure(PendingPlaybackFailure(
+                            cause, exo.currentPosition.coerceAtLeast(0L), reselect = isLocalUri && !cut
+                        ))
                     }
                     override fun onPlaybackStateChanged(playbackState: Int) {
                         if (player === exo && playbackState == Player.STATE_READY) {
@@ -3920,6 +3935,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 // Called on the GL thread when a fresh source snapshot is ready.
                 worker.submit(pixels, w, h, ts)
             }
+            // Resuming after both eyes showed one picture must not blend in the old scene's depth.
+            activeGlView()?.setOnDepthResumedListener { estimator.resetTemporal() }
             depthThermal = DepthThermalGovernor(applicationContext).also { it.start() }
             startDepthTick(session, worker, estimator)
             // Warm-up complete. Show the active label.
@@ -4040,6 +4057,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // split doesn't linger after a display switch or toggle-off.
         for (v in listOfNotNull(glView, presentation?.renderView)) {
             v.setOnFrameReadbackListener(null)
+            v.setOnDepthResumedListener(null)
             v.setLazy3dStereoEnabled(false)
         }
         android.util.Log.i("XPlayer2", "Lazy 3D disabled")
@@ -4068,6 +4086,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             v.setLazy3dStereoEnabled(true)
             v.setStereoParams(divergence = lazy3dDivergence, convergence = depthEstimator?.dynamicConvergence ?: 0.5f)
             v.setOnFrameReadbackListener { pixels, w, h, ts -> worker.submit(pixels, w, h, ts) }
+            v.setOnDepthResumedListener { depthEstimator?.resetTemporal() }
             // Carry the thermal pacing over (a fresh view defaults to full rate), and re-arm the
             // tick to re-push the latest depth map — with inference throttled/paused there may be
             // no new inference for a while, and the new view has no depth texture yet.

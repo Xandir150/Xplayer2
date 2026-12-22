@@ -368,6 +368,11 @@ class OuToSbsGlView @JvmOverloads constructor(
         renderer.frameReadbackListener = listener
     }
 
+    /** Fires on the GL thread when depth is asked for again after both eyes had one picture. */
+    fun setOnDepthResumedListener(listener: (() -> Unit)?) {
+        renderer.onDepthResumed = listener
+    }
+
     /**
      * Depth-readback pacing override: minimum interval between the source snapshots handed to
      * the depth worker. The thermal governor lengthens this when the device heats up — fewer
@@ -467,6 +472,10 @@ class OuToSbsGlView @JvmOverloads constructor(
         // Single-channel depth texture (re-uploaded each new inference, default 256x256).
         private var depthTextureId: Int = 0
         private var depthReady = false
+        /** 2D→3D is on, but both eyes get one picture and no depth is asked for. GL thread. */
+        private var depthPaused = false
+        /** Fires once when depth inference resumes after [depthPaused]. GL thread. */
+        @Volatile var onDepthResumed: (() -> Unit)? = null
         private var depthTexWidth: Int = 0
         private var depthTexHeight: Int = 0
         @Volatile private var pendingDepthBytes: ByteArray? = null
@@ -907,7 +916,18 @@ class OuToSbsGlView @JvmOverloads constructor(
                 // edge-snap thus uses the freshest pixels; on fast motion the ~1-frame guide/depth
                 // offset can slightly mis-snap edges — an accepted real-time trade-off (conservative
                 // disparity + the forgiving luma-range weight keep it minor).
-                maybeReadbackFrame(newDecoderFrame)
+                // One picture for both eyes needs no depth. Back to a pair, the last map is of
+                // another scene, and a paused film has no new frame to ask for one.
+                val pair = !oneEyeOnly.get()
+                val pairAgain = pair && depthPaused
+                depthPaused = !pair
+                if (pairAgain) {
+                    pendingDepthBytes = null
+                    depthReady = false
+                    depthReadbackGate.reset()
+                    onDepthResumed?.invoke()
+                }
+                if (pair) maybeReadbackFrame(newDecoderFrame || pairAgain)
                 if (consumePendingDepth()) {
                     refineDepth()
                     depthReady = true
@@ -1068,7 +1088,9 @@ class OuToSbsGlView @JvmOverloads constructor(
             GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, viewport, 0)
             // Auto (resizeMode == 0): stretch to the whole viewport, no aspect-preserving fit
             // — this matches the original pre-aspect-button behaviour which "was almost OK".
-            if (resizeMode == 0) {
+            // Not for a converted film on an upright phone: it was pulled up to the full height.
+            val converted = lazy3dStereoEnabled.get() && oneEyeOnly.get()
+            if (resizeMode == 0 && !converted) {
                 placeEye(FitRect(viewport[0], viewport[1], viewport[2], viewport[3]),
                     viewport[0], viewport[1], viewport[2], viewport[3])
                 drawTexture(1f, 1f, 0f, 0f)

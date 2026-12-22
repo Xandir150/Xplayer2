@@ -380,8 +380,9 @@ class RemoteControlActivity : AppCompatActivity() {
         // Stop button - finish both activities
         findViewById<MaterialButton>(R.id.btnStop).setOnClickListener {
             hapticHeavy()
-            PlayerActivity.currentInstance?.finishAndClose()
+            // This one first: the film then is alone in its task and can take the task with it.
             finish()
+            PlayerActivity.currentInstance?.finishAndClose()
         }
         
         // Dimming exists so the phone doesn't glow at the user while the picture is on the
