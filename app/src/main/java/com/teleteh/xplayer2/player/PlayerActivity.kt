@@ -191,16 +191,18 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
          * up as it is, and the library would show instead of the film.
          */
         fun libraryIntent(activity: android.app.Activity): Intent {
-            val begunByLink = runCatching {
-                activity.getSystemService(android.app.ActivityManager::class.java).appTasks
-                    .mapNotNull { it.taskInfo }.firstOrNull { it.taskId == activity.taskId }
-                    ?.baseIntent?.component?.className == PlayerActivity::class.java.name
-            }.getOrDefault(false)
-            return Intent(activity, MainActivity::class.java).addFlags(
-                if (begunByLink) Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK
-                else Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            )
+            val library = Intent(activity, MainActivity::class.java)
+            // As the launcher starts it, so that its icon later finds this task and not a second one.
+            return if (begunByLink(activity)) library.setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+            else library.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
+
+        private fun begunByLink(activity: android.app.Activity): Boolean = runCatching {
+            activity.getSystemService(android.app.ActivityManager::class.java).appTasks
+                .mapNotNull { it.taskInfo }.firstOrNull { it.taskId == activity.taskId }
+                ?.baseIntent?.component?.className == PlayerActivity::class.java.name
+        }.getOrDefault(false)
 
         // Current instance for remote control access. Newest of the live ones rather than "the
         // last one created": a second PlayerActivity is routine (see LiveInstances and
@@ -1109,10 +1111,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         setPlaybackFailure(null)
         if (!retry || failure.reselect) {
             if (retry) {
-                val files = Intent(this, MainActivity::class.java).apply {
-                    putExtra(MainActivity.EXTRA_TAB, MainPages.FILES)
-                    addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                }
+                val files = libraryIntent(this).putExtra(MainActivity.EXTRA_TAB, MainPages.FILES)
                 DisplayUtils.startOnPrimaryDisplay(this, files)
             }
             if (currentInstance === this) RemoteControlActivity.currentInstance?.finish()
@@ -1501,7 +1500,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                     }
                     override fun onPlaybackStateChanged(playbackState: Int) {
                         if (player === exo && playbackState == Player.STATE_READY) {
-                            if (!sourceOpened && partialFile.withoutIndex) {
+                            if (!sourceOpened && partialFile.withoutIndex && !exo.isCurrentMediaItemSeekable) {
                                 Toast.makeText(this@PlayerActivity, R.string.playback_partial_file, Toast.LENGTH_LONG).show()
                             }
                             sourceOpened = true
@@ -2777,7 +2776,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         val entry = RecentEntry(
             uri = keyUri.toString(),
             title = title,
-            lastPositionMs = progress.resumeMs,
+            // It always starts from the beginning when it cannot be wound: the place reached before is kept.
+            lastPositionMs = if (progress.completed || exo.isCurrentMediaItemSeekable) progress.resumeMs
+                else maxOf(progress.resumeMs, RecentStore(this).find(keyUri.toString())?.lastPositionMs ?: 0L),
             completed = progress.completed,
             durationMs = duration,
             lastPlayedAt = System.currentTimeMillis(),
@@ -3657,12 +3658,17 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         }
     }
 
+    /** Where nothing can be wound, a seek would start the film from the beginning. */
+    private fun canSeek(): Boolean = !sourceOpened || player?.isCurrentMediaItemSeekable == true
+
     fun seekTo(positionMs: Long) {
+        if (!canSeek()) return
         player?.seekTo(positionMs.coerceAtLeast(0))
         flashGlassesOsd()
     }
 
     fun seekRelative(deltaMs: Long) {
+        if (!canSeek()) return
         player?.let { exo ->
             // duration is C.TIME_UNSET (negative) for live streams and while buffering: no upper
             // bound then, or every relative seek would clamp to 0.
@@ -4193,6 +4199,11 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
      * stereo/resize state. Routed to the same in-process player the goggles render from.
      */
     fun selectQuality(index: Int) = switchQuality(index)
+
+    /** The task of a link holds nothing else: it does not stay behind among the recent apps. */
+    override fun finish() {
+        if (isTaskRoot && begunByLink(this)) finishAndRemoveTask() else super.finish()
+    }
 
     fun finishAndClose() {
         dismissPresentation()

@@ -1462,6 +1462,9 @@ void main() {
   disparity = clamp(disparity, -0.045, 0.045);
   vec2 sampleUv = tcSrc + vec2(disparity, 0.0);
   vec3 col = texture2D(uSource, sampleUv).rgb;
+  // Past the side of the frame there is nothing to show; the last column would be smeared over it.
+  float u = vTexCoord.x + disparity;
+  col *= smoothstep(-0.001, 0.0, u) * (1.0 - smoothstep(1.0, 1.001, u));
   gl_FragColor = vec4(col + ditherTPDF(gl_FragCoord.xy) * uDitherAmp, 1.0);
 }
 """
