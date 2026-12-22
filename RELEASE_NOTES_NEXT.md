@@ -21,11 +21,12 @@
 
 - A film stops when you take the glasses off, unplug them or go back to the library, and goes on
   from the same place later.
-- A partly downloaded mkv plays up to where it ends.
+- A partly downloaded mkv plays up to where it ends, and says so there.
 - Links to video files and playlists by their extension open in the app.
 - The same link can be opened again after the film was closed.
 
 ## Network
 
 - Old network drives are found again. Logins for network sources are saved.
+- The PC desktop is shown at its true size, so small text is sharper.
 - PC Link is encrypted. Update the server on the PC as well.
