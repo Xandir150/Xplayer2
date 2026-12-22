@@ -66,7 +66,7 @@ class DepthModelManager(
         // a second copy under a new name for no benefit).
         MIDAS(
             "midas_v21_small.tflite", "$REL/midas_v21_small.tflite",
-            256, true, 1.0f, 0.90f, R.string.depth_model_label_midas
+            256, true, 1.0f, 0.85f, R.string.depth_model_label_midas
         ),
         // DORMANT (selectable=false, asset no longer bundled): the ORIGINAL "V-Model" — our
         // first DA-V2 distillation attempt — lost its beta A/B to tuned MiDaS and was pulled in

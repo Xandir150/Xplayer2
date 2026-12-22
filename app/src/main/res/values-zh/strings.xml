@@ -55,6 +55,10 @@
     <string name="remote_tilt_lock">躺着</string>
     <string name="remote_curved">曲面</string>
     <string name="remote_lock_screen">锁定屏幕</string>
+    <string name="remote_lock">锁定</string>
+    <string name="remote_depth">深度 %1$d%%</string>
+    <string name="remote_depth_less">减小深度</string>
+    <string name="remote_depth_more">增大深度</string>
     <string name="remote_lock_hint">按住锁图标即可解锁</string>
     <string name="remote_pocket_mode">口袋模式</string>
     <string name="remote_pocket_hint">遮住手机顶部（放进口袋或屏幕朝下），手机屏幕会关闭，眼镜继续播放。按电源键会连眼镜一起关闭。</string>

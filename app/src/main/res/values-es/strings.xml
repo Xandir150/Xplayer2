@@ -55,6 +55,10 @@
     <string name="remote_tilt_lock">Acostado</string>
     <string name="remote_curved">Curva</string>
     <string name="remote_lock_screen">Bloquear pantalla</string>
+    <string name="remote_lock">Bloquear</string>
+    <string name="remote_depth">Profundidad %1$d%%</string>
+    <string name="remote_depth_less">Menos profundidad</string>
+    <string name="remote_depth_more">Más profundidad</string>
     <string name="remote_lock_hint">Mantén pulsado el candado para desbloquear</string>
     <string name="remote_pocket_mode">Modo bolsillo</string>
     <string name="remote_pocket_hint">Cubre la parte superior del teléfono (en el bolsillo o boca abajo): su pantalla se apaga y las gafas siguen reproduciendo. El botón de encendido apagaría también las gafas.</string>

@@ -126,7 +126,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-@UnstableApi
+@androidx.annotation.OptIn(UnstableApi::class)
 class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession.Host {
 
     companion object {
@@ -177,11 +177,30 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // Lazy-3D depth→stereo strength (max per-eye UV shift as a fraction of frame width).
         // Single tuning knob: higher = more "pop" but a wider disocclusion smear at object
         // edges; lower = gentler 3D with cleaner edges. iw3 default-ish is ~0.02; we run a bit
-        // softer for comfort on a synthesised (mono-depth) pair.
-        const val LAZY3D_DIVERGENCE = 0.013f
+        // softer for comfort on a synthesised (mono-depth) pair. The least the viewer can choose.
+        const val LAZY3D_DIVERGENCE = 0.017f
+        private const val LAZY3D_PREFS = "lazy3d"
+        private const val LAZY3D_STRENGTH_KEY = "strength_percent"
         // Default loudness boost (millibels; +6 dB) for new ONLINE clips — online streams are often
         // quiet cinema mixes (~ -20 LUFS vs ~ -14 of streaming apps). User-overridable per clip.
         const val DEFAULT_ONLINE_BOOST_MB = 600
+
+        /**
+         * Opens the library from the player or its remote. A task that a link from another app began
+         * is left for a new one: the system answers the same link with "that task is already here", brings it
+         * up as it is, and the library would show instead of the film.
+         */
+        fun libraryIntent(activity: android.app.Activity): Intent {
+            val begunByLink = runCatching {
+                activity.getSystemService(android.app.ActivityManager::class.java).appTasks
+                    .mapNotNull { it.taskInfo }.firstOrNull { it.taskId == activity.taskId }
+                    ?.baseIntent?.component?.className == PlayerActivity::class.java.name
+            }.getOrDefault(false)
+            return Intent(activity, MainActivity::class.java).addFlags(
+                if (begunByLink) Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK
+                else Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            )
+        }
 
         // Current instance for remote control access. Newest of the live ones rather than "the
         // last one created": a second PlayerActivity is routine (see LiveInstances and
@@ -279,9 +298,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             return
         }
         // Bring MainActivity to foreground on primary display then finish this player
-        val intent = Intent(this, MainActivity::class.java)
-        intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        DisplayUtils.startOnPrimaryDisplay(this, intent)
+        DisplayUtils.startOnPrimaryDisplay(this, libraryIntent(this))
         // If we explicitly leave playback, dismiss the external presentation so the second screen clears
         dismissPresentation()
         finish()
@@ -330,6 +347,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     // Effective stereo divergence for the current Lazy-3D session: the base LAZY3D_DIVERGENCE
     // scaled by the active model's divergenceScale (set when the estimator loads).
     private var lazy3dDivergence = LAZY3D_DIVERGENCE
+    private var lazy3dModelScale = 1f
     private var pendingDepthTick: Runnable? = null
     // Thermal-aware depth throttling (see DepthThermalGovernor): lives exactly as long as the
     // depth worker; the depth tick polls it and applies the rate to the active GL view.
@@ -1203,15 +1221,6 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
                 if (!isOverlayVisible && !isControllerVisible && !isAudioMenuVisible) {
                     seekRelative(10000L); true
-                } else super.onKeyDown(keyCode, event)
-            }
-            KeyEvent.KEYCODE_BACK -> {
-                if (isAudioMenuVisible) {
-                    hideTrackMenu(); true
-                } else if (closePlayerActions()) {
-                    true
-                } else if (isOverlayVisible || isControllerVisible) {
-                    playerView.hideController(); true
                 } else super.onKeyDown(keyCode, event)
             }
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_SPACE -> {
@@ -2835,10 +2844,14 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         v.setSourceIsSbs(renderSourceIsSbs)
         v.setDuplicateMonoToSbs(renderDuplicateMono)
         // Glasses known to be in 2D show the same to both eyes. Unknown screens keep the pair: they
-        // may be a 3D television, or glasses that part a half-width pair themselves.
+        // may be a 3D television, or glasses that part a half-width pair themselves. On the phone
+        // itself an upright pair would be two thin strips.
         v.setOneEyeOnly(
-            presentation != null && !activeDisplayIsUltrawide() &&
+            if (presentation != null) !activeDisplayIsUltrawide() &&
                 (acquiredGlasses?.offeredModes()?.isNotEmpty() == true || GlassesController.attachedSelfManagedLabel(this) != null)
+            else isInPictureInPictureMode || resources.configuration.let {
+                SourceLayoutRule.tooNarrowForPair(it.screenWidthDp, it.screenHeightDp)
+            }
         )
         v.setSwapEyes(rendererSwapFlag())
         v.updateResizeMode(resizeMode)
@@ -3615,6 +3628,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         updateSbsUi()
+        // Turned by hand, a pair becomes one picture and back.
+        if (presentation == null && !isPcLinkMode) applyRenderConfig()
     }
 
 
@@ -3699,6 +3714,21 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
 
     /** Whether the Lazy-3D toggle is currently on. */
     fun isLazy3dEnabled(): Boolean = lazy3dEnabled
+
+    /** Depth of the converted picture in percent of the default, remembered across films. */
+    fun lazy3dStrength(): Int = Lazy3dStrength.sane(
+        getSharedPreferences(LAZY3D_PREFS, MODE_PRIVATE).getInt(LAZY3D_STRENGTH_KEY, Lazy3dStrength.MIN)
+    )
+
+    /** Remote-control entry point: one notch deeper ([steps] > 0) or flatter. */
+    fun stepLazy3dStrength(steps: Int) {
+        val next = Lazy3dStrength.step(lazy3dStrength(), steps)
+        getSharedPreferences(LAZY3D_PREFS, MODE_PRIVATE).edit().putInt(LAZY3D_STRENGTH_KEY, next).apply()
+        lazy3dDivergence = LAZY3D_DIVERGENCE * lazy3dModelScale * next / 100f
+        // A paused film gets no new depth map that would bring the value along.
+        activeGlView()?.setStereoParams(lazy3dDivergence, depthEstimator?.dynamicConvergence ?: 0.5f)
+        activeGlView()?.requestRender()
+    }
 
     /**
      * Coarse status for the remote to show feedback right after the toggle is tapped, so the
@@ -3828,7 +3858,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             // Loading the TFLite model + GPU init takes a couple of seconds — do it off the
             // main thread so the toggle doesn't freeze. GL wiring happens back on the main thread.
             val m = DepthModelManager.activeModel(applicationContext)
-            lazy3dDivergence = LAZY3D_DIVERGENCE * m.divergenceScale
+            lazy3dModelScale = m.divergenceScale
+            lazy3dDivergence = LAZY3D_DIVERGENCE * lazy3dModelScale * lazy3dStrength() / 100f
             val estimator = DepthEstimator(m.inputSize, m.gpuSafe, m::mapDepth, m.convergencePct)
             val worker = DepthFrameWorker(estimator, applicationContext)
             startingWorker = worker
@@ -4886,9 +4917,13 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     /** Whether the screen is pinned right now — the wish is on and the glasses are reporting. */
     fun isHeadLockTracking(): Boolean = presentation?.renderView?.isHeadTracking() == true
 
-    /** Remote-control entry point: off → pinned → follow → off. Returns the new mode. */
+    /** Remote-control entry point: off → follow → pinned → off. Returns the new mode. */
     fun cycleHeadLockMode(): Int {
-        val next = (headLockMode() + 1) % 3
+        val next = when (headLockMode()) {
+            HEAD_LOCK_OFF -> HEAD_LOCK_FOLLOW
+            HEAD_LOCK_FOLLOW -> HEAD_LOCK_PINNED
+            else -> HEAD_LOCK_OFF
+        }
         getSharedPreferences(HEAD_LOCK_PREFS, MODE_PRIVATE).edit().putInt(HEAD_LOCK_MODE_KEY, next).apply()
         updatePcLinkImu()
         return next
@@ -4918,9 +4953,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         return on
     }
 
-    /** Curved screen: the pinned screen is wrapped round the viewer instead of lying flat. */
+    /** Curved screen: the pinned screen is wrapped round the viewer instead of lying flat. The default. */
     fun isCurvedScreenEnabled(): Boolean =
-        getSharedPreferences(HEAD_LOCK_PREFS, MODE_PRIVATE).getBoolean(HEAD_LOCK_CURVED_KEY, false)
+        getSharedPreferences(HEAD_LOCK_PREFS, MODE_PRIVATE).getBoolean(HEAD_LOCK_CURVED_KEY, true)
 
     fun toggleCurvedScreen(): Boolean {
         val on = !isCurvedScreenEnabled()

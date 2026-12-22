@@ -2,6 +2,7 @@
 <!-- Toolbar action view for the glasses mode item: glasses icon + the current mode
      ("3D 90Hz" / "2D 60Hz"). Tapping anywhere opens the mode picker. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="wrap_content"
     android:layout_height="match_parent"
     android:orientation="horizontal"
@@ -27,7 +28,7 @@
         android:layout_width="24dp"
         android:layout_height="24dp"
         android:src="@drawable/ic_glasses"
-        android:tint="@android:color/white"
+        app:tint="@android:color/white"
         android:contentDescription="@string/glasses_mode" />
 
     <TextView

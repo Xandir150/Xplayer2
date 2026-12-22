@@ -54,6 +54,10 @@
     <string name="remote_tilt_lock">Yatarak izle</string>
     <string name="remote_curved">Kavisli</string>
     <string name="remote_lock_screen">Ekranı kilitle</string>
+    <string name="remote_lock">Kilitle</string>
+    <string name="remote_depth">Derinlik %1$d%%</string>
+    <string name="remote_depth_less">Derinliği azalt</string>
+    <string name="remote_depth_more">Derinliği artır</string>
     <string name="remote_lock_hint">Açmak için kilide basılı tutun</string>
     <string name="remote_pocket_mode">Cep modu</string>
     <string name="remote_pocket_hint">Telefonun üst kısmını kapatın (cebe koyun ya da yüzüstü bırakın): telefonun ekranı kapanır, gözlük oynatmaya devam eder. Güç tuşu gözlüğü de kapatır.</string>

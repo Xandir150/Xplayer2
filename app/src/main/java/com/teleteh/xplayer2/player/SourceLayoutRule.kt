@@ -48,6 +48,12 @@ object SourceLayoutRule {
     fun mayBeOrdinary(frameAspect: Float): Boolean = frameAspect in OU_MIN_ASPECT..OU_MAX_ASPECT && frameAspect !in 0.86f..0.92f
 
     /**
+     * Whether a window on the phone itself is too narrow for both pictures side by side. Lying down
+     * the pair stays: the phone may be mirrored to glasses, or sit in a headset.
+     */
+    fun tooNarrowForPair(width: Int, height: Int): Boolean = width < height * 1.5f
+
+    /**
      * The shape one eye should see. Half of the frame has it, unless that gives a shape no film
      * has: then both pictures were squeezed to fit an ordinary frame, and it is the frame's own.
      */

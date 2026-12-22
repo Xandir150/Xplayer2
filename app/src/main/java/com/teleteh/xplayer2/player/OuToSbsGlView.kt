@@ -393,7 +393,7 @@ class OuToSbsGlView @JvmOverloads constructor(
         val duplicateMonoToSbs = AtomicBoolean(false)
         val oneEyeOnly = AtomicBoolean(false)
         val lazy3dStereoEnabled = AtomicBoolean(false)
-        @Volatile var stereoDivergence: Float = 0.013f   // fallback; PlayerActivity sets LAZY3D_DIVERGENCE
+        @Volatile var stereoDivergence: Float = 0.017f   // fallback; PlayerActivity sets LAZY3D_DIVERGENCE
         @Volatile var stereoConvergence: Float = 0.5f
         @Volatile var frameReadbackListener: ((IntArray, Int, Int, Long) -> Unit)? = null
         // Current depth-readback pacing; the thermal governor raises it (up to MAX_VALUE =
@@ -863,7 +863,8 @@ class OuToSbsGlView @JvmOverloads constructor(
             GLES20.glEnableVertexAttribArray(l3dTexLoc)
             GLES20.glVertexAttribPointer(l3dTexLoc, 2, GLES20.GL_FLOAT, false, 16, meshData)
 
-            // Left eye — sign -1 → samples to the right of the pixel (foreground floats left).
+            // Left eye — sign -1 → a near pixel is taken from its left and so drawn further right,
+            // as the left eye sees it.
             // Swapped eyes exchange the two signs, so each eye is shown the other's view; the
             // rects stay with the physical eye (see StereoEyeSwap).
             val swap = swapEyes.get()
@@ -1091,10 +1092,10 @@ class OuToSbsGlView @JvmOverloads constructor(
             val viewport = IntArray(4)
             GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, viewport, 0)
             val sbs = sourceIsSbs.get()
-            val rect = if (resizeMode == 0) FitRect(viewport[0], viewport[1], viewport[2], viewport[3])
-            else calculateFitRect(
+            val shape = SourceLayoutRule.eyeAspect(videoAspectRatio, sbs)
+            val rect = calculateFitRect(
                 viewport[0], viewport[1], viewport[2], viewport[3],
-                getTargetAspectRatio(resizeMode, SourceLayoutRule.eyeAspect(videoAspectRatio, sbs))
+                if (resizeMode == 0) shape else getTargetAspectRatio(resizeMode, shape)
             )
             placeEye(rect, viewport[0], viewport[1], viewport[2], viewport[3])
             if (sbs) drawTexture(0.5f, 1f, 0f, 0f) else drawTexture(1f, 0.5f, 0f, 0.5f)
@@ -1439,7 +1440,8 @@ void main() {
   // silhouette so it covers the disocclusion band the warp opens along edges — the main
   // source of the "smear/halo at object borders". Span ±3 depth-texels ≈ the max disparity
   // at the current divergence, so the foreground edge wins instead of stretched background.
-  float dpx = uDepthTexel.x;
+  // A stronger effect opens wider bands.
+  float dpx = uDepthTexel.x * max(1.0, uDivergence / 0.017);
   float d = texture2D(uDepth, vTexCoord).r;
   d = max(d, texture2D(uDepth, vTexCoord + vec2(dpx, 0.0)).r);
   d = max(d, texture2D(uDepth, vTexCoord - vec2(dpx, 0.0)).r);
@@ -1451,7 +1453,8 @@ void main() {
   float dn = d - uConvergence;
   // Asymmetric comfort: recession (behind the screen) is the less comfortable direction on
   // far-focus glasses AND opens the widest disocclusions, so compress it relative to pop-out.
-  if (dn < 0.0) dn *= 0.7;
+  // A stronger setting grows mostly towards the viewer: eyes do not turn outwards.
+  if (dn < 0.0) dn *= 0.7 * sqrt(0.017 / max(uDivergence, 0.017));
   float disparity = dn * uDivergence * uEyeSign;
   // Hard safety clamp on per-eye shift (fraction of width) so a depth outlier can't tear the
   // image. ±0.045 leaves headroom for the boosted per-model divergence (V-Model runs at
