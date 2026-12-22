@@ -162,6 +162,10 @@
     <string name="pclink_details_hide">Ocultar detalles</string>
     <string name="pclink_stat_latency">Latencia de red</string>
     <string name="pclink_stat_format">Formato de transmisión</string>
+    <string name="pclink_stat_media_encryption">Imagen y sonido</string>
+    <string name="pclink_value_encrypted">cifrados</string>
+    <string name="pclink_value_not_encrypted">sin cifrar</string>
+    <string name="pclink_media_downgraded">Imagen y sonido ya no se cifran: el PC tiene un XPlayer Link antiguo.</string>
     <string name="pclink_stat_dropped">Fotogramas perdidos</string>
     <string name="pclink_stat_audio_output">Salida de audio</string>
     <string name="pclink_stat_audio_buffer">Búfer de audio</string>

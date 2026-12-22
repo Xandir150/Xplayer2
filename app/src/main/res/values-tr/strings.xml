@@ -150,6 +150,10 @@
     <string name="pclink_details_hide">Ayrıntıları gizle</string>
     <string name="pclink_stat_latency">Ağ gecikmesi</string>
     <string name="pclink_stat_format">Yayın biçimi</string>
+    <string name="pclink_stat_media_encryption">Görüntü ve ses</string>
+    <string name="pclink_value_encrypted">şifreli</string>
+    <string name="pclink_value_not_encrypted">şifresiz</string>
+    <string name="pclink_media_downgraded">Görüntü ve ses artık şifreli değil: PC\'de eski XPlayer Link var.</string>
     <string name="pclink_stat_dropped">Atlanan kareler</string>
     <string name="pclink_stat_audio_output">Ses çıkışı</string>
     <string name="pclink_stat_audio_buffer">Ses arabelleği</string>

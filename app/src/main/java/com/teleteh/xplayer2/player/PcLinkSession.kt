@@ -92,7 +92,9 @@ object PcLinkSession {
          * The PC's own figures for the stream it is sending (§2.21), or null before the first
          * `stats` — a dash on the phone, never a made-up zero.
          */
-        val pcStats: com.teleteh.xplayer2.data.network.PcStreamStats? = null
+        val pcStats: com.teleteh.xplayer2.data.network.PcStreamStats? = null,
+        /** Whether picture and sound arrive encrypted; null while the link has not settled it. */
+        val mediaEncrypted: Boolean? = null
     )
 
     /**

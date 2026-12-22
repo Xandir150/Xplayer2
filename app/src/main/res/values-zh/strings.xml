@@ -162,6 +162,10 @@
     <string name="pclink_details_hide">隐藏详情</string>
     <string name="pclink_stat_latency">网络延迟</string>
     <string name="pclink_stat_format">串流格式</string>
+    <string name="pclink_stat_media_encryption">画面和声音</string>
+    <string name="pclink_value_encrypted">已加密</string>
+    <string name="pclink_value_not_encrypted">未加密</string>
+    <string name="pclink_media_downgraded">这台 PC 传来的画面和声音不再加密：它装的是旧版本的 XPlayer Link。</string>
     <string name="pclink_stat_dropped">丢帧数</string>
     <string name="pclink_stat_audio_output">音频输出</string>
     <string name="pclink_stat_audio_buffer">音频缓冲</string>

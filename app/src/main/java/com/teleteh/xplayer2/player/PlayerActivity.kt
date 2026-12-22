@@ -4286,7 +4286,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             // Same rule as `input`: `depth` is a standing statement the PC re-sends whenever anything
             // in it changes (§2.20.2), so it is read fresh rather than remembered.
             depth = client?.depthState,
-            pcStats = client?.pcStats
+            pcStats = client?.pcStats,
+            mediaEncrypted = client?.mediaEncrypted
         )
     }
 
@@ -4451,6 +4452,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         presentation?.renderView?.recenter()
     }
 
+    /** Said once per screen, not on every reconnect. */
+    private var pcDowngradeShown = false
+
     private val pcLinkListener = object : PcLinkClient.Listener {
         /**
          * Whether what a client is saying still concerns us.
@@ -4472,6 +4476,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 }
                 is PcLinkState.Streaming -> {
                     pcLinkLink = PcLinkSession.Link.STREAMING
+                    if (pcLinkClient?.mediaDowngraded == true && !pcDowngradeShown) {
+                        pcDowngradeShown = true
+                        Toast.makeText(this@PlayerActivity, R.string.pclink_media_downgraded, Toast.LENGTH_LONG).show()
+                    }
                     setPcLinkStatus(pcLinkServerName, dim = true)
                 }
                 is PcLinkState.Reconnecting -> {

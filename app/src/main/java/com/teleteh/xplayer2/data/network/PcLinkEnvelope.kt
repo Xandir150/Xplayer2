@@ -41,19 +41,25 @@ object PcLinkEnvelope {
     /** The ChaCha20-Poly1305 envelope of §2.18. */
     const val AEAD = 2
 
+    /** [AEAD], and the frames of the video connection sealed as well (§3.5). */
+    const val MEDIA = 3
+
     /**
      * The highest encryption version this client speaks — what it offers in `pair_start` /
      * `auth_challenge`. Drops to [PLAINTEXT] on a device with no ChaCha20-Poly1305 provider, because
      * §2.18.1's offer is a promise: offering an envelope we cannot open would turn a working v1
      * session into a dead v2 one.
      */
-    val VERSION: Int get() = if (ChaCha20Poly1305.isAvailable) AEAD else PLAINTEXT
+    val VERSION: Int get() = if (ChaCha20Poly1305.isAvailable) MEDIA else PLAINTEXT
 
     /** HKDF info string for the client→server key. */
     const val C2S_INFO = "XPL2 v2 c2s"
 
     /** HKDF info string for the server→client key. */
     const val S2C_INFO = "XPL2 v2 s2c"
+
+    /** HKDF info prefix for the key of one video connection; the 32 token bytes follow it. */
+    const val MEDIA_INFO = "XPL2 v3 media"
 
     const val KEY_LEN = 32
     const val NONCE_LEN = ChaCha20Poly1305.NONCE_LEN
@@ -98,7 +104,22 @@ object PcLinkEnvelope {
  * session can derive its keys — that is §2.6's trust model unchanged, and accepting it is what lets
  * version 2 ship with no new handshake and no pairing change.
  */
-class PcLinkSessionKeys(val c2s: ByteArray, val s2c: ByteArray) {
+class PcLinkSessionKeys private constructor(
+    val c2s: ByteArray,
+    val s2c: ByteArray,
+    private val prk: ByteArray
+) {
+
+    /**
+     * The key of one video connection at version 3 (§3.5), from the 32 token bytes in the preamble
+     * of **that** connection. Never kept for the session: another connection has another token.
+     */
+    fun mediaKey(token: ByteArray): ByteArray {
+        require(token.size == PcLinkProtocol.TOKEN_LEN) { "a video token is 32 bytes" }
+        return Hkdf.expand(
+            prk, PcLinkEnvelope.MEDIA_INFO.toByteArray(Charsets.US_ASCII) + token, PcLinkEnvelope.KEY_LEN
+        )
+    }
 
     /** The phone's half: seals with `k_c2s`, opens with `k_s2c`. */
     fun clientLink(): PcLinkEnvelopeLink =
@@ -128,9 +149,41 @@ class PcLinkSessionKeys(val c2s: ByteArray, val s2c: ByteArray) {
             val prk = Hkdf.extract(nonceC + nonceS, ltk)
             return PcLinkSessionKeys(
                 c2s = Hkdf.expand(prk, PcLinkEnvelope.C2S_INFO.toByteArray(Charsets.US_ASCII), PcLinkEnvelope.KEY_LEN),
-                s2c = Hkdf.expand(prk, PcLinkEnvelope.S2C_INFO.toByteArray(Charsets.US_ASCII), PcLinkEnvelope.KEY_LEN)
+                s2c = Hkdf.expand(prk, PcLinkEnvelope.S2C_INFO.toByteArray(Charsets.US_ASCII), PcLinkEnvelope.KEY_LEN),
+                prk = prk
             )
         }
+    }
+}
+
+/**
+ * The version marker in the handshake nonces, §2.18.9. The offer and the selection of a first pairing
+ * travel outside what the ceremony authenticates; the nonces do not. So from version 3 each side
+ * writes its version into the first four bytes of the nonce it makes, `"XPL"` and the version, and an
+ * edited offer or selection no longer fits it. Older builds see a nonce like any other.
+ */
+object PcLinkVersionMarker {
+
+    private val PREFIX = byteArrayOf(0x58, 0x50, 0x4c)
+
+    /** [nonce] with [version] marked in it, or unchanged below version 3. */
+    fun mark(nonce: ByteArray, version: Int): ByteArray {
+        if (version < PcLinkEnvelope.MEDIA) return nonce
+        val marked = nonce.copyOf()
+        PREFIX.copyInto(marked)
+        marked[PREFIX.size] = version.toByte()
+        return marked
+    }
+
+    /**
+     * The client's check: whether the PC's [nonce] allows [selected] for our [offered]. A PC with a
+     * marker must have selected exactly the lower of the two versions; one without a marker is a
+     * released build and cannot have selected 3.
+     */
+    fun allows(nonce: ByteArray, offered: Int, selected: Int): Boolean {
+        if (offered < PcLinkEnvelope.MEDIA) return true
+        if (PREFIX.indices.any { nonce[it] != PREFIX[it] }) return selected < PcLinkEnvelope.MEDIA
+        return selected == minOf(offered, nonce[PREFIX.size].toInt() and 0xFF)
     }
 }
 

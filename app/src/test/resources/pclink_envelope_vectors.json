@@ -46,6 +46,16 @@
       "selected": 2,
       "proofServer": "c96b02bffe4595640dd594f1f76b20b6df9d904093187029bb9970ebb0d80f07",
       "proofClient": "63b26ffe81afa7060dfd73f3cae52d3d5357978f58685828f88f91442356fb7b"
+    },
+    {
+      "name": "offered 3 selected 3",
+      "ltk": "d744403b2350c525154ceb371584487c4345d884945074fedd31b52ca19a0315",
+      "nonceC": "202122232425262728292a2b2c2d2e2f",
+      "nonceS": "303132333435363738393a3b3c3d3e3f",
+      "offered": 3,
+      "selected": 3,
+      "proofServer": "4319ec0da51233a8a413aaefa84fbb593bd016ccee01439c3865f53bbb07969b",
+      "proofClient": "dc5cfa7f9f2600ef646978cbd31c3a6e9a2c005c8cf5463ce6b9220de99dae3b"
     }
   ],
   "seal": [

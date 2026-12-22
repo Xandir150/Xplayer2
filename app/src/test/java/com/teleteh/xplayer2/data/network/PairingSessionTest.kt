@@ -624,13 +624,13 @@ class PairingSessionTest {
     fun bothOpenersCarryTheEncryptionOffer() {
         val pairStart = JSONObject(pairingSession().start().sends().single())
         assertEquals("pair_start", pairStart.getString("type"))
-        assertEquals(PcLinkEnvelope.AEAD, pairStart.getInt("encryption"))
+        assertEquals(PcLinkEnvelope.MEDIA, pairStart.getInt("encryption"))
 
         val challenge = JSONObject(
             authSession(listOf(ScriptedServer().asStoredPairing())).start().sends().single()
         )
         assertEquals("auth_challenge", challenge.getString("type"))
-        assertEquals(PcLinkEnvelope.AEAD, challenge.getInt("encryption"))
+        assertEquals(PcLinkEnvelope.MEDIA, challenge.getInt("encryption"))
         // Additive means additive: everything a version-1 PC reads is exactly where it was.
         assertEquals(PcLinkPairingCrypto.PAIRING_VERSION, challenge.getInt("pairingVersion"))
         assertEquals(clientIdentity.fingerprint, challenge.getString("clientId"))
@@ -717,7 +717,7 @@ class PairingSessionTest {
         val engage = effects[1] as PairingEffect.EngageEncryption
         assertEquals(
             "the ceremony's own nonces fill the same slots (§2.18.3)",
-            server.pairingSessionKeys(fixedRandom(16)), engage.keys
+            server.pairingSessionKeys(PcLinkVersionMarker.mark(fixedRandom(16), PcLinkEnvelope.MEDIA)), engage.keys
         )
         // And `auth_ok` — which arrives enveloped, unwrapped by the transport — still completes it.
         val success = session.onLine(server.authOk()).finishedSuccess()
@@ -738,14 +738,29 @@ class PairingSessionTest {
     /** §2.18.1: a selection above our offer is a peer talking past us, and the session is over. */
     @Test
     fun aSelectionAboveOurOfferIsRefused() {
-        val server = ScriptedServer(speaks = PcLinkEnvelope.AEAD, selectionOverride = 3)
+        val server = ScriptedServer(speaks = PcLinkEnvelope.AEAD, selectionOverride = 4)
         val session = authSession(listOf(server.asStoredPairing()))
         val effects = session.onLine(server.authResponse(JSONObject(session.start().sends().single())))
         assertEquals(PairingFailure.PROTOCOL, effects.finishedFailure())
         assertTrue("no proof of ours goes out", effects.sends().isEmpty())
 
+        // Below version 3 there is no marker to catch it.
+        val pc = ScriptedServer(speaks = PcLinkEnvelope.AEAD, selectionOverride = 2)
+        val plain = PairingSession.authenticate(
+            identity = clientIdentity, candidates = listOf(pc.asStoredPairing()),
+            clock = clock, random = fixedRandom, encryptionOffer = PcLinkEnvelope.PLAINTEXT
+        )
+        val refused = plain.onLine(pc.authResponse(JSONObject(plain.start().sends().single())))
+        assertEquals(PairingFailure.PROTOCOL, refused.finishedFailure())
+        val plainCeremony = PairingSession.pair(
+            clientIdentity, "Pixel 9 Pro",
+            clock = clock, random = fixedRandom, encryptionOffer = PcLinkEnvelope.PLAINTEXT
+        )
+        val unmet = plainCeremony.onLine(pc.onPairStart(JSONObject(plainCeremony.start().sends().single())))
+        assertEquals(PairingFailure.PROTOCOL, unmet.finishedFailure())
+
         val ceremony = pairingSession()
-        val reveal = ScriptedServer(speaks = PcLinkEnvelope.AEAD, selectionOverride = 3)
+        val reveal = ScriptedServer(speaks = PcLinkEnvelope.AEAD, selectionOverride = 4)
             .onPairStart(JSONObject(ceremony.start().sends().single()))
         val ceremonyEffects = ceremony.onLine(reveal)
         assertEquals(PairingFailure.PROTOCOL, ceremonyEffects.finishedFailure())
@@ -753,6 +768,57 @@ class PairingSessionTest {
             "nothing of ours is revealed",
             ceremonyEffects.sends().none { JSONObject(it).getString("type") == "pair_pubkey" }
         )
+    }
+
+    @Test
+    fun aVersionThreePcSealsTheVideoOnBothPaths() {
+        val server = ScriptedServer(speaks = PcLinkEnvelope.MEDIA)
+        val reconnect = authSession(listOf(server.asStoredPairing(encryption = PcLinkEnvelope.AEAD)))
+        val answer = reconnect.onLine(server.authResponse(JSONObject(reconnect.start().sends().single())))
+        assertTrue(server.verifyClientProof(JSONObject(answer.sends().single())))
+        val done = reconnect.onLine(server.authOk())
+        assertEquals(PcLinkEnvelope.MEDIA, done.finishedSuccess().encryption)
+        assertEquals(PcLinkEnvelope.MEDIA, done.filterIsInstance<PairingEffect.Persist>().single().encryption)
+
+        val pc = ScriptedServer(speaks = PcLinkEnvelope.MEDIA)
+        val ceremony = pairingSession()
+        revealBoth(ceremony, pc)
+        pc.verifyClientConfirm(JSONObject(ceremony.onUserAccept().sends().single()))
+        ceremony.onLine(pc.pairConfirm())
+        assertEquals(PcLinkEnvelope.MEDIA, ceremony.onLine(pc.authOk()).finishedSuccess().encryption)
+    }
+
+    /** The PC went back to an older release: it is served, and nothing asks for a new pairing. */
+    @Test
+    fun aPcOnRecordAtThreeIsServedAtTwo() {
+        val server = ScriptedServer(speaks = PcLinkEnvelope.AEAD)
+        val session = authSession(listOf(server.asStoredPairing(encryption = PcLinkEnvelope.MEDIA)))
+        session.onLine(server.authResponse(JSONObject(session.start().sends().single())))
+        val done = session.onLine(server.authOk())
+        assertEquals(PcLinkEnvelope.AEAD, done.finishedSuccess().encryption)
+        assertNoPersist(done)
+    }
+
+    /**
+     * §2.18.9: a selection that does not fit the marker, or a 3 without one, ends both exchanges
+     * before anything of ours is sent, and as "protocol", even where the pin would have refused it.
+     */
+    @Test
+    fun aSelectionThatDoesNotFitTheMarkerIsRefused() {
+        val cases = listOf(3 to 2, 3 to 1, 1 to 3) // marked version to selection; 1 is no marker
+        for ((marks, selection) in cases) {
+            val server = ScriptedServer(speaks = 3, selectionOverride = selection, marks = marks)
+            val session = authSession(listOf(server.asStoredPairing(encryption = PcLinkEnvelope.MEDIA)))
+            val effects = session.onLine(server.authResponse(JSONObject(session.start().sends().single())))
+            assertEquals("$marks to $selection", PairingFailure.PROTOCOL, effects.finishedFailure())
+            assertTrue(effects.sends().isEmpty())
+
+            val pc = ScriptedServer(speaks = 3, selectionOverride = selection, marks = marks)
+            val ceremony = pairingSession()
+            val refused = ceremony.onLine(pc.onPairStart(JSONObject(ceremony.start().sends().single())))
+            assertEquals("$marks to $selection", PairingFailure.PROTOCOL, refused.finishedFailure())
+            assertTrue(refused.sends().none { JSONObject(it).getString("type") == "pair_pubkey" })
+        }
     }
 
     @Test
@@ -999,12 +1065,15 @@ class PairingSessionTest {
          */
         private val speaks: Int = PcLinkEnvelope.PLAINTEXT,
         /** Overrides the selection with something the negotiation rules should never accept. */
-        private val selectionOverride: Int? = null
+        private val selectionOverride: Int? = null,
+        /** The version in the marker of its nonces. */
+        private val marks: Int = speaks
     ) {
         val identity = PcLinkPairingCrypto.identityFromPrivateKey(
             Hex.decode("5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb")!!
         )!!
-        val nonce = ByteArray(16) { (0x10 + it).toByte() }
+        /** A PC of version 3 marks its nonces (§2.18.9); an older one does not know about it. */
+        val nonce = PcLinkVersionMarker.mark(ByteArray(16) { (0x10 + it).toByte() }, marks)
         val videoToken = Hex.encode(ByteArray(32) { (0x40 + it).toByte() })
         var keys: PcLinkPairingCrypto.SessionKeys? = null
         private var commitment: ByteArray = ByteArray(0)
@@ -1090,7 +1159,7 @@ class PairingSessionTest {
 
         fun authResponse(challenge: JSONObject): String {
             val nonceC = Hex.decode(challenge.getString("nonce"))!!
-            val nonceS = ByteArray(16) { (0x30 + it).toByte() }
+            val nonceS = PcLinkVersionMarker.mark(ByteArray(16) { (0x30 + it).toByte() }, marks)
             authNonces = nonceC to nonceS
             select(challenge)
             return JSONObject()

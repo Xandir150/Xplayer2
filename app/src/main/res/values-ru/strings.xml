@@ -159,6 +159,10 @@
     <string name="pclink_details_hide">Скрыть подробности</string>
     <string name="pclink_stat_latency">Задержка сети</string>
     <string name="pclink_stat_format">Формат потока</string>
+    <string name="pclink_stat_media_encryption">Видео и звук</string>
+    <string name="pclink_value_encrypted">зашифрованы</string>
+    <string name="pclink_value_not_encrypted">не зашифрованы</string>
+    <string name="pclink_media_downgraded">Видео и звук больше не шифруются: на ПК старая версия XPlayer Link.</string>
     <string name="pclink_stat_dropped">Пропущено кадров</string>
     <string name="pclink_stat_audio_output">Вывод звука</string>
     <string name="pclink_stat_audio_buffer">Буфер звука</string>

@@ -1182,7 +1182,7 @@ class PcLinkRemoteActivity : AppCompatActivity() {
     }
 
     /**
-     * Everything that answers "why isn't it working" — the phone's seven rows behind the door, and
+     * Everything that answers "why isn't it working" — the phone's own rows behind the door, and
      * under them the PC's own four (§2.21).
      */
     private fun applyDetails(stats: PcLinkSession.Stats) {
@@ -1225,6 +1225,11 @@ class PcLinkRemoteActivity : AppCompatActivity() {
             getString(R.string.pclink_stat_latency) to
                 (stats.rttMs?.let { getString(R.string.pclink_value_ms, "%.0f".format(it)) } ?: none),
             getString(R.string.pclink_stat_format) to format,
+            getString(R.string.pclink_stat_media_encryption) to when (stats.mediaEncrypted) {
+                true -> getString(R.string.pclink_value_encrypted)
+                false -> getString(R.string.pclink_value_not_encrypted)
+                null -> none
+            },
             getString(R.string.pclink_stat_dropped) to stats.droppedFrames.toString(),
             getString(R.string.pclink_stat_audio_output) to audioOut,
             getString(R.string.pclink_stat_audio_buffer) to

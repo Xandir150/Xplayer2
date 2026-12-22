@@ -5,8 +5,9 @@ import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * ChaCha20-Poly1305 (RFC 8439) as PC Link's control-channel envelope uses it: a 32-byte key, a
- * 12-byte nonce, no associated data, and the 16-byte Poly1305 tag appended to the ciphertext.
+ * ChaCha20-Poly1305 (RFC 8439) as PC Link uses it: a 32-byte key, a 12-byte nonce, and the 16-byte
+ * Poly1305 tag appended to the ciphertext. The control-channel envelope has no associated data; the
+ * frames of a sealed video connection authenticate their header as such.
  *
  * Plain `javax.crypto`, like [Hkdf] next door — no vendored code and no third-party provider. The
  * transformation is spelled differently by the two JCE implementations this has to run on:
@@ -63,6 +64,30 @@ object ChaCha20Poly1305 {
         if (ciphertext.size < TAG_LEN) return null
         return try {
             cipher(Cipher.DECRYPT_MODE, key, nonce).doFinal(ciphertext)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * [open] for a frame that sits in a larger buffer, its associated data in the same one. Null
+     * when the tag does not verify.
+     */
+    fun open(
+        key: ByteArray,
+        nonce: ByteArray,
+        data: ByteArray,
+        offset: Int,
+        length: Int,
+        aadOffset: Int,
+        aadLength: Int
+    ): ByteArray? {
+        if (length < TAG_LEN) return null
+        return try {
+            cipher(Cipher.DECRYPT_MODE, key, nonce).run {
+                updateAAD(data, aadOffset, aadLength)
+                doFinal(data, offset, length)
+            }
         } catch (_: Exception) {
             null
         }

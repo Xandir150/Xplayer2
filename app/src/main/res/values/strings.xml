@@ -171,6 +171,10 @@
     <string name="pclink_details_hide">Hide details</string>
     <string name="pclink_stat_latency">Network latency</string>
     <string name="pclink_stat_format">Stream format</string>
+    <string name="pclink_stat_media_encryption">Picture and sound</string>
+    <string name="pclink_value_encrypted">encrypted</string>
+    <string name="pclink_value_not_encrypted">not encrypted</string>
+    <string name="pclink_media_downgraded">Picture and sound are no longer encrypted: older XPlayer Link on the PC.</string>
     <string name="pclink_stat_dropped">Dropped frames</string>
     <string name="pclink_stat_audio_output">Audio output</string>
     <string name="pclink_stat_audio_buffer">Audio buffer</string>

@@ -73,7 +73,7 @@ class PcLinkEnvelopeVectorsTest {
             listOf("auth path", "pairing path", "other pairing"),
             keySchedules.map { it.getString("name") }
         )
-        assertEquals(2, section("authV2").size)
+        assertEquals(3, section("authV2").size)
         assertEquals(6, section("seal").size)
         assertEquals(
             listOf(
