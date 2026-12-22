@@ -48,6 +48,7 @@ import androidx.media3.common.Metadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.Tracks
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.VideoSize
@@ -198,11 +199,13 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             else library.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
 
-        private fun begunByLink(activity: android.app.Activity): Boolean = runCatching {
+        private fun begunByLink(activity: android.app.Activity): Boolean =
+            taskOf(activity)?.baseIntent?.component?.className == PlayerActivity::class.java.name
+
+        private fun taskOf(activity: android.app.Activity): android.app.ActivityManager.RecentTaskInfo? = runCatching {
             activity.getSystemService(android.app.ActivityManager::class.java).appTasks
                 .mapNotNull { it.taskInfo }.firstOrNull { it.taskId == activity.taskId }
-                ?.baseIntent?.component?.className == PlayerActivity::class.java.name
-        }.getOrDefault(false)
+        }.getOrNull()
 
         // Current instance for remote control access. Newest of the live ones rather than "the
         // last one created": a second PlayerActivity is routine (see LiveInstances and
@@ -259,7 +262,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         if (isPcLinkMode) exitPcLink()
         stopLocalPlayback()
         dismissPresentation()
-        finish()
+        leave()
     }
 
     /**
@@ -303,7 +306,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         DisplayUtils.startOnPrimaryDisplay(this, libraryIntent(this))
         // If we explicitly leave playback, dismiss the external presentation so the second screen clears
         dismissPresentation()
-        finish()
+        leave()
     }
 
     private lateinit var playerView: VideoPlayerView
@@ -2763,8 +2766,12 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // A link that never opened is not a film to go on with, and one that did last time keeps
         // its place.
         if (!sourceOpened) return
-        val progress = exo.progressForResume()
         val duration = exo.duration.takeIf { it > 0 } ?: 0L
+        // A film cut short ends early, and that is not its end.
+        val cut = !canSeek() && exo.currentPosition < duration * 95 / 100
+        val progress = PlaybackProgress.from(
+            exo.currentPosition, exo.duration, exo.playbackState == Player.STATE_ENDED && !cut
+        )
         // Prefer Media3 metadata title if available; fallback to display name/lastPath
         val title = bestTitleForCurrent()
         // Extract optional frame-packing information from URI query (?frame-packing=3|4)
@@ -2777,7 +2784,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             uri = keyUri.toString(),
             title = title,
             // It always starts from the beginning when it cannot be wound: the place reached before is kept.
-            lastPositionMs = if (progress.completed || exo.isCurrentMediaItemSeekable) progress.resumeMs
+            lastPositionMs = if (progress.completed || canSeek()) progress.resumeMs
                 else maxOf(progress.resumeMs, RecentStore(this).find(keyUri.toString())?.lastPositionMs ?: 0L),
             completed = progress.completed,
             durationMs = duration,
@@ -3658,8 +3665,15 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         }
     }
 
-    /** Where nothing can be wound, a seek would start the film from the beginning. */
-    private fun canSeek(): Boolean = !sourceOpened || player?.isCurrentMediaItemSeekable == true
+    /**
+     * False for a film known to be impossible to wind: a seek would start it from the beginning.
+     * One that is still being opened is not known yet, and the seek waits for it.
+     */
+    private fun canSeek(): Boolean {
+        val exo = player ?: return false
+        if (!sourceOpened || exo.isCurrentMediaItemSeekable || exo.currentTimeline.isEmpty) return true
+        return exo.currentTimeline.getWindow(exo.currentMediaItemIndex, Timeline.Window()).isPlaceholder
+    }
 
     fun seekTo(positionMs: Long) {
         if (!canSeek()) return
@@ -4200,14 +4214,18 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
      */
     fun selectQuality(index: Int) = switchQuality(index)
 
-    /** The task of a link holds nothing else: it does not stay behind among the recent apps. */
-    override fun finish() {
-        if (isTaskRoot && begunByLink(this)) finishAndRemoveTask() else super.finish()
+    /**
+     * Ends the film for good. The task of a link holds nothing else, and does not stay behind among
+     * the recent apps. With another screen above this one it does stay: that screen would go too.
+     */
+    private fun leave() {
+        val alone = taskOf(this)?.numActivities == 1
+        if (alone && begunByLink(this)) finishAndRemoveTask() else finish()
     }
 
     fun finishAndClose() {
         dismissPresentation()
-        finish()
+        leave()
     }
 
     // ------------------------------------------------------------------------------------------

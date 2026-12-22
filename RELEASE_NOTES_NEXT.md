@@ -5,7 +5,7 @@
 - The glasses switch between 2D and 3D by themselves when a film needs it, at the highest refresh
   rate they have. The remote has the same list of modes as the main screen.
 - 3D films without a tag in the name are recognised from the picture.
-- 2D→3D is deeper than before, and the remote has a new depth control (100 to 200%).
+- 2D→3D is deeper than before, and the remote has a new depth control (100 to 200%), asked for in issue 13.
 - On the phone held upright, a 3D film is shown as one normal picture.
 
 ## Screen that stays in place (3DoF)
