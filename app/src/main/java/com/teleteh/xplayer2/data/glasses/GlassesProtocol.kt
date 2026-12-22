@@ -197,4 +197,26 @@ object GlassesProtocol {
             MCU_DISPLAY_MODE_3840x1080_90_SBS
         )
     }
+
+    fun refreshRate(mode: Int): Int = when (mode) {
+        MCU_DISPLAY_MODE_1920x1080_120 -> 120
+        MCU_DISPLAY_MODE_1920x1080_90, MCU_DISPLAY_MODE_3840x1080_90_SBS -> 90
+        MCU_DISPLAY_MODE_1920x1080_72, MCU_DISPLAY_MODE_3840x1080_72_SBS -> 72
+        else -> 60
+    }
+
+    /**
+     * The mode out of an answer to [MCU_MSG_R_DISP_MODE], or null when the packet is something else.
+     *
+     * An answer starts with a status byte and the mode follows ("00 09 00 00 00" for 0x09); some
+     * firmware sends the mode alone.
+     */
+    fun displayModeFromReply(packet: ByteArray, length: Int): Int? {
+        if (length < 23 || packet[0] != MCU_PACKET_HEAD) return null
+        fun byte(i: Int) = packet[i].toInt() and 0xFF
+        if (byte(15) or (byte(16) shl 8) != MCU_MSG_R_DISP_MODE) return null
+        val dataLen = ((byte(5) or (byte(6) shl 8)) - 17).coerceIn(0, length - 22)
+        val from = if (dataLen > 1) 1 else 0
+        return (from until dataLen).map { byte(22 + it) }.firstOrNull { it in 0x01..0x0B }
+    }
 }

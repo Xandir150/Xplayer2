@@ -67,6 +67,7 @@
 
     <!-- Glasses -->
     <string name="glasses_mode">Режим очков</string>
+    <string name="remote_glasses">Очки: %1$s</string>
     <string name="glasses_mode_title">Режим отображения очков</string>
     <string name="glasses_mode_current">Сейчас: %1$s — нажмите для смены</string>
     <string name="glasses_mode_2d">2D %1$d Гц</string>

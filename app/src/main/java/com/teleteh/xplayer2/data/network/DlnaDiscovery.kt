@@ -92,6 +92,7 @@ class DlnaDiscovery {
                         // Slow NAS can take 1-2s and would otherwise cost us subsequent packets.
                         scope.launch(Dispatchers.IO) {
                             val info = fetches.withPermit { fetchDeviceInfo(location) }
+                            if (info === NO_FILES) return@launch
                             withContext(Dispatchers.Main) {
                                 onDevice(
                                     NetworkItem.DlnaDevice(
@@ -113,16 +114,24 @@ class DlnaDiscovery {
         }
     }
 
-    private companion object {
-        const val WINDOW_MS = 5000L
-        const val RESEND_AFTER_MS = 1500L
+    internal companion object {
+        /** A television or a speaker: it plays what it is sent and has nothing to browse. */
+        private val NO_FILES = Pair<String?, String?>(null, null)
+
+        /** A whole description without the service that lists files. A broken one is given a chance. */
+        fun mayHoldFiles(description: String): Boolean =
+            !description.contains("</root>", ignoreCase = true) ||
+                description.contains("ContentDirectory", ignoreCase = true)
+
+        private const val WINDOW_MS = 5000L
+        private const val RESEND_AFTER_MS = 1500L
 
         /** Any host on the LAN can answer, as often as it likes; no home network has this many. */
-        const val MAX_DEVICES = 64
-        const val MAX_PARALLEL_FETCHES = 4
+        private const val MAX_DEVICES = 64
+        private const val MAX_PARALLEL_FETCHES = 4
 
         /** For one whole description, however slowly it trickles in. */
-        const val FETCH_DEADLINE_MS = 10_000L
+        private const val FETCH_DEADLINE_MS = 10_000L
     }
 
     private fun parseHeaders(raw: String): Map<String, String> {
@@ -158,11 +167,17 @@ class DlnaDiscovery {
             conn.readTimeout = 5000
             conn.getInputStream().use { input ->
                 val xml = NetLimits.readTextLimited(input, expired = expired)
+                if (!mayHoldFiles(xml)) return NO_FILES
                 val name = run {
                     val start = xml.indexOf("<friendlyName>")
                     val end = xml.indexOf("</friendlyName>")
                     // "<friendlyName>" length is 14; use +14 to avoid cutting the first character
-                    if (start >= 0 && end > start) xml.substring(start + 14, end) else null
+                    if (start >= 0 && end > start) {
+                        // "Tom &amp; Jerry"
+                        android.text.Html.fromHtml(
+                            xml.substring(start + 14, end), android.text.Html.FROM_HTML_MODE_LEGACY
+                        ).toString().trim()
+                    } else null
                 }
                 // Try to extract first icon url from <iconList><icon><url>...</url>
                 val iconUrl = run {

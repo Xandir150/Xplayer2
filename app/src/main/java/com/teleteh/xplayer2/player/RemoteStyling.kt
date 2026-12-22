@@ -55,10 +55,14 @@ object RemoteStyling {
         if (checked) {
             button.backgroundTintList =
                 ColorStateList.valueOf(themeColor(context, androidx.appcompat.R.attr.colorPrimary))
-            button.setTextColor(themeColor(context, com.google.android.material.R.attr.colorOnPrimary))
+            val on = themeColor(context, com.google.android.material.R.attr.colorOnPrimary)
+            button.setTextColor(on)
+            button.iconTint = ColorStateList.valueOf(on)
         } else {
             button.backgroundTintList = ColorStateList.valueOf(context.getColor(R.color.rc_row))
             button.setTextColor(context.getColor(R.color.rc_on_surface))
+            button.iconTint =
+                ColorStateList.valueOf(themeColor(context, androidx.appcompat.R.attr.colorPrimary))
         }
     }
 }

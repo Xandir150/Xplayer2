@@ -70,6 +70,7 @@
 
     <!-- Glasses -->
     <string name="glasses_mode">Modo gafas</string>
+    <string name="remote_glasses">Gafas: %1$s</string>
     <string name="glasses_mode_title">Modo de pantalla de las gafas</string>
     <string name="glasses_mode_current">Actual: %1$s — toque para cambiar</string>
     <string name="glasses_mode_2d">2D %1$d Hz</string>

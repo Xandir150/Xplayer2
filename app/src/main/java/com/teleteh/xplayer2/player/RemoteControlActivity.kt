@@ -56,6 +56,7 @@ class RemoteControlActivity : AppCompatActivity() {
     private lateinit var btnPlayPause: ImageButton
     private lateinit var btnSbs: MaterialButton
     private var pocketHint: androidx.appcompat.app.AlertDialog? = null
+    private lateinit var btnGlasses: MaterialButton
     private lateinit var btnShift: MaterialButton
     private lateinit var btnHeadLock: MaterialButton
     private lateinit var btnRecenter: MaterialButton
@@ -168,6 +169,7 @@ class RemoteControlActivity : AppCompatActivity() {
         seekBar = findViewById(R.id.seekBar)
         btnPlayPause = findViewById(R.id.btnPlayPause)
         btnSbs = findViewById(R.id.btnSbs)
+        btnGlasses = findViewById(R.id.btnGlasses)
         btnShift = findViewById(R.id.btnShift)
         btnResizeMode = findViewById(R.id.btnResizeMode)
         btnVolumeBoost = findViewById(R.id.btnVolumeBoost)
@@ -223,6 +225,11 @@ class RemoteControlActivity : AppCompatActivity() {
             hapticClick()
             PlayerActivity.currentInstance?.showStereoMenu(this)
             updateButtons()
+        }
+
+        btnGlasses.setOnClickListener {
+            hapticClick()
+            PlayerActivity.currentInstance?.showGlassesMenu(this)
         }
 
         // Shift toggle
@@ -808,6 +815,7 @@ class RemoteControlActivity : AppCompatActivity() {
         updateProgress()
         handler.post(updateRunnable)
         failureDialog.resume(PlayerActivity.currentInstance)
+        PlayerActivity.currentInstance?.onRemoteResumed()
         // Start dim timer — unless the lock screen is up, which is its own kind of dark and must
         // not be woken by the dim's any-touch rule.
         if (lockOverlay.isLocked) lockOverlay.reapply() else dim.schedule()
@@ -919,6 +927,9 @@ class RemoteControlActivity : AppCompatActivity() {
         btnSbs.text = player.getStereoModeLabel()
         btnSbs.isChecked = active
         applyButtonStyle(btnSbs, active)
+        val glassesMode = player.glassesModeLabel()
+        btnGlasses.visibility = if (glassesMode != null) View.VISIBLE else View.GONE
+        if (glassesMode != null) btnGlasses.text = getString(R.string.remote_glasses, glassesMode)
 
         // Shift button — only shown in OU→SBS mode (vertical shift is meaningless otherwise).
         btnShift.visibility = if (player.isOuSbsMode()) View.VISIBLE else View.GONE

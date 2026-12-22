@@ -19,7 +19,7 @@ class StereoChoiceTest {
         val shape = SourceLayoutRule.guess(1920, 1080)
         for (choice in listOf(StereoChoice.Sbs, StereoChoice.Ou)) {
             assertFalse(choice.depth)
-            val mode = StereoMode.resolve(choice.manual, null, shape, ultrawide = false)
+            val mode = StereoMode.resolve(choice.manual, null, shape)
             assertEquals(if (choice == StereoChoice.Sbs) StereoMode.Sbs else StereoMode.Ou, mode)
         }
     }
@@ -28,7 +28,7 @@ class StereoChoiceTest {
         assertFalse(StereoChoice.Auto.depth)
         assertTrue(StereoChoice.Convert.depth)
         val shape = SourceLayoutRule.OU
-        assertEquals(StereoMode.Ou, StereoMode.resolve(StereoChoice.Auto.manual, null, shape, true))
-        assertEquals(StereoMode.Off, StereoMode.resolve(StereoChoice.Convert.manual, null, shape, true))
+        assertEquals(StereoMode.Ou, StereoMode.resolve(StereoChoice.Auto.manual, null, shape))
+        assertEquals(StereoMode.Off, StereoMode.resolve(StereoChoice.Convert.manual, null, shape))
     }
 }

@@ -176,6 +176,17 @@ class ExternalPlayerPresentation(
         playerView?.showController()
     }
 
+    /**
+     * The film goes on. The controls of a paused film stay up, and when it goes on while they are
+     * still fading in, PlayerView forgets to take them down: they covered the film to its end.
+     */
+    fun settleOsd() {
+        val view = playerView ?: return
+        view.postDelayed({
+            if (view.isControllerFullyVisible && view.player?.isPlaying == true) view.showController()
+        }, 500L)
+    }
+
     override fun onStop() {
         super.onStop()
         glView?.onPause()

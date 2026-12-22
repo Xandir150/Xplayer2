@@ -882,7 +882,8 @@ class MainActivity : AppCompatActivity() {
             tv.text = if (brand == GlassesController.Brand.VITURE || brand == GlassesController.Brand.RAYNEO ||
                 brand == GlassesController.Brand.ROKID)
                 (if (GlassesProtocol.is3DMode(glasses.lastMode())) "3D" else "2D")
-            else GlassesProtocol.shortModeName(glasses.lastMode())
+            // As in the picker, but the chip has no room for more than "3D 90 Hz".
+            else glasses.modeLabel(this, glasses.lastMode()).replace(" SBS", "")
             tv.visibility = View.VISIBLE
         } else if (DisplayUtils.isPrimaryUltraWide(this)) {
             // No control channel, but the screen itself is 32:9: the glasses are in 3D mode.
@@ -963,26 +964,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        val brand = glasses.currentBrand()
-        val items = if (brand == GlassesController.Brand.VITURE || brand == GlassesController.Brand.RAYNEO ||
-            brand == GlassesController.Brand.ROKID) {
-            // VITURE, RayNeo and Rokid switch 2D/3D as a binary toggle here (Rokid has Hz/panel
-            // variants too, but we only ever drive its two confirmed-safe modes — see
-            // GlassesController.sendRokidDisplayMode).
-            listOf(
-                GlassesProtocol.MCU_DISPLAY_MODE_1920x1080_60 to getString(R.string.glasses_mode_2d_plain),
-                GlassesProtocol.MCU_DISPLAY_MODE_3840x1080_90_SBS to getString(R.string.glasses_mode_3d_plain),
-            )
-        } else {
-            listOf(
-                GlassesProtocol.MCU_DISPLAY_MODE_1920x1080_60 to getString(R.string.glasses_mode_2d, 60),
-                GlassesProtocol.MCU_DISPLAY_MODE_1920x1080_72 to getString(R.string.glasses_mode_2d, 72),
-                GlassesProtocol.MCU_DISPLAY_MODE_1920x1080_90 to getString(R.string.glasses_mode_2d, 90),
-                GlassesProtocol.MCU_DISPLAY_MODE_3840x1080_60_SBS to getString(R.string.glasses_mode_3d_sbs, 60),
-                GlassesProtocol.MCU_DISPLAY_MODE_3840x1080_72_SBS to getString(R.string.glasses_mode_3d_sbs, 72),
-                GlassesProtocol.MCU_DISPLAY_MODE_3840x1080_90_SBS to getString(R.string.glasses_mode_3d_sbs, 90),
-            )
-        }
+        val items = glasses.offeredModes().map { it to glasses.modeLabel(this, it) }
         val labels = items.map { it.second }.toTypedArray()
         // Highlight the mode the user last chose. The controller persists it and re-asserts it
         // on the glasses on every (re)connect, so the picker and the hardware stay in sync
@@ -1047,6 +1029,6 @@ class MainActivity : AppCompatActivity() {
          * (it's where glasses permission and interface claims happen).
          */
         @Volatile var glassesControllerForPlayback: GlassesController? = null
-            private set
+            internal set
     }
 }

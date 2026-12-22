@@ -70,6 +70,7 @@
 
     <!-- Glasses -->
     <string name="glasses_mode">眼镜模式</string>
+    <string name="remote_glasses">眼镜：%1$s</string>
     <string name="glasses_mode_title">眼镜显示模式</string>
     <string name="glasses_mode_current">当前：%1$s — 点按切换</string>
     <string name="glasses_mode_2d">2D %1$dHz</string>

@@ -1,0 +1,55 @@
+package com.teleteh.xplayer2.player
+
+import com.teleteh.xplayer2.data.glasses.GlassesController.Brand
+import com.teleteh.xplayer2.data.glasses.GlassesProtocol
+import com.teleteh.xplayer2.player.GlassesModeSwitch.Verdict.GONE
+import com.teleteh.xplayer2.player.GlassesModeSwitch.Verdict.WAIT
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class GlassesModeSwitchTest {
+    private val flat = GlassesProtocol.MCU_DISPLAY_MODE_1920x1080_60
+    private val wide = GlassesProtocol.MCU_DISPLAY_MODE_3840x1080_90_SBS
+
+    private fun judge(
+        requested: Long? = null, lost: Long = 1_300, usb: Boolean = true,
+        before: Int? = flat, now: Int? = flat, brand: Brand? = Brand.XREAL,
+    ) = GlassesModeSwitch.judge(brand, requested, lost, usb, before, now)
+
+    @Test fun `glasses taken off stop the film at once`() = assertEquals(GONE, judge())
+
+    @Test fun `a pulled cable stops the film, also during a switch`() {
+        assertEquals(GONE, judge(usb = false, now = null))
+        assertEquals(GONE, judge(usb = false, requested = 500, now = null))
+    }
+
+    @Test fun `a switch asked for here is waited for, but not for ever`() {
+        assertEquals(WAIT, judge(requested = 2_000))
+        assertEquals(GONE, judge(requested = GlassesModeSwitch.LIMIT_MS, lost = 6_900))
+        assertEquals("an old request does not excuse it", GONE, judge(requested = 60_000))
+    }
+
+    @Test fun `a switch with the glasses' own button is seen by the mode`() {
+        assertEquals(WAIT, judge(now = wide))
+        assertEquals(GONE, judge(now = wide, lost = GlassesModeSwitch.LIMIT_MS))
+    }
+
+    @Test fun `glasses that do not tell their mode get a shorter wait`() {
+        assertEquals(WAIT, judge(now = null))
+        assertEquals(GONE, judge(now = null, lost = GlassesModeSwitch.UNSURE_LIMIT_MS))
+    }
+
+    @Test fun `other brands may drop USB while they switch`() {
+        assertEquals(WAIT, judge(brand = Brand.RAYNEO, usb = false, requested = 1_500, now = null))
+        assertEquals(GONE, judge(brand = Brand.RAYNEO, usb = false, now = null))
+    }
+
+    @Test fun `the best mode of those offered comes first and nothing else is sent`() {
+        val offered = listOf(flat, GlassesProtocol.MCU_DISPLAY_MODE_1920x1080_90,
+            GlassesProtocol.MCU_DISPLAY_MODE_3840x1080_60_SBS, wide, GlassesProtocol.MCU_DISPLAY_MODE_3840x1080_72_SBS)
+        assertEquals(listOf(wide, GlassesProtocol.MCU_DISPLAY_MODE_3840x1080_72_SBS, GlassesProtocol.MCU_DISPLAY_MODE_3840x1080_60_SBS),
+            GlassesModeSwitch.modesFor(stereo = true, offered))
+        assertEquals(listOf(GlassesProtocol.MCU_DISPLAY_MODE_1920x1080_90, flat), GlassesModeSwitch.modesFor(stereo = false, offered))
+        assertEquals(emptyList<Int>(), GlassesModeSwitch.modesFor(stereo = true, listOf(flat)))
+    }
+}

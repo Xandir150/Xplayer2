@@ -43,4 +43,16 @@ object SourceLayoutRule {
             else -> MONO
         }
     }
+
+    /** Tall frames that an ordinary clip has as well: 4:5, 3:4, a square. Two 16:9 pictures are 0.89. */
+    fun mayBeOrdinary(frameAspect: Float): Boolean = frameAspect in OU_MIN_ASPECT..OU_MAX_ASPECT && frameAspect !in 0.86f..0.92f
+
+    /**
+     * The shape one eye should see. Half of the frame has it, unless that gives a shape no film
+     * has: then both pictures were squeezed to fit an ordinary frame, and it is the frame's own.
+     */
+    fun eyeAspect(frameAspect: Float, sbs: Boolean): Float {
+        val half = if (sbs) frameAspect / 2f else frameAspect * 2f
+        return if (half in 1.25f..2.8f) half else frameAspect
+    }
 }
