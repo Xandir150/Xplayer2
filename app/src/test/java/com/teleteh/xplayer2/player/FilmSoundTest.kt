@@ -308,6 +308,34 @@ class FilmSoundTest {
     }
 
     @Test
+    fun `spatial sound switched twice at once leaves the level as it was`() {
+        val x = film(60, -24.0, 6, listOf(0, 1, 2, 4, 5))
+        val sound = Sound(rate).apply { spatial = false; setUp(6) }
+        val before = rms(sound.play(x, 6), 0, 2, 50, 59) / rms(x, 0, 6, 50, 59)
+
+        // Off and on again in the quick settings, with the film paused.
+        sound.spatial = true
+        sound.setUp(6)
+        sound.spatial = false
+        sound.setUp(6)
+        val back = sound.play(x, 6)
+        assertEquals(before, rms(back, 0, 2, 0, 1) / rms(x, 0, 6, 0, 1), before * 0.05)
+    }
+
+    @Test
+    fun `a hit in the subwoofer channel does not turn the talk down`() {
+        fun talk(hit: Boolean): Double {
+            val x = film(40, -28.0, 6, every.take(6).filter { it != 3 })
+            if (hit) {
+                for (i in 35 * rate until 38 * rate) x[i * 6 + 3] = (30000 * sin(2 * PI * 50 * i / rate)).toInt().toShort()
+            }
+            val y = Sound(rate).apply { setUp(6) }.play(x, 6)
+            return rms(y, 2, 6, 35, 38)
+        }
+        assertEquals(talk(false), talk(true), 1.0)
+    }
+
+    @Test
     fun `surround for a receiver is not touched`() {
         val x = film(20, -28.0, 6, every.take(6))
         val sound = Sound(rate, receiver = true).apply { setUp(6) }
@@ -327,12 +355,15 @@ class FilmSoundTest {
         val surround = sound.play(x, 6)
         // In the left ear of the mix are the front, the centre and the surround speaker.
         val raise = before / (0.59 * sqrt(2.0))
-        // Right after the switch the film keeps that raise.
-        assertEquals(raise, rms(surround, 0, 6, 0, 1) / rms(x, 0, 6, 0, 1), raise * 0.05)
+        // Right after the switch each speaker is raised by that, less what the mix takes off all:
+        // no burst of sound.
+        assertEquals(raise * 0.59, rms(surround, 0, 6, 0, 1) / rms(x, 0, 6, 0, 1), raise * 0.59 * 0.05)
 
         sound.spatial = false
         sound.setUp(6)
         val back = sound.play(x, 6)
+        // Nor a hole on the way back.
+        assertTrue(rms(back, 0, 2, 0, 1) / rms(x, 0, 6, 0, 1) > before * 0.7)
         assertEquals(before, rms(back, 0, 2, 50, 59) / rms(x, 0, 6, 50, 59), before * 0.1)
     }
 }

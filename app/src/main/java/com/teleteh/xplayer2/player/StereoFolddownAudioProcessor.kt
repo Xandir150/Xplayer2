@@ -106,25 +106,22 @@ class StereoFolddownAudioProcessor(
     }
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
-        // A processor that stands aside is never flushed, so what it says of itself is set here.
-        foldsSurround = false
-        handsToSpatializer = false
-        surroundChannels = 0
+        // A processor that stands aside is never flushed, so what it says of itself is set here:
+        // all at once after the decision, because the main thread reads it at any time.
         // The sink's built-in chain (ToInt16PcmAudioProcessor) runs before user processors, so
         // 16-bit is what we should see; anything else — stay out of the way.
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
-            return AudioProcessor.AudioFormat.NOT_SET
+            return standAside(0)
         }
         // Only the layouts we can fold correctly by position (see channel-order note above).
         // Rarer 3/4/5-channel layouts keep the pre-existing platform behavior.
         if (inputAudioFormat.channelCount != 6 && inputAudioFormat.channelCount != 8) {
-            return AudioProcessor.AudioFormat.NOT_SET
+            return standAside(0)
         }
-        surroundChannels = inputAudioFormat.channelCount
         surroundRate = inputAudioFormat.sampleRate
         if (multichannelSinkAvailable()) {
             // A real surround sink is attached — hand the full multichannel stream through.
-            return AudioProcessor.AudioFormat.NOT_SET
+            return standAside(inputAudioFormat.channelCount)
         }
         if (spatializerWillRender(inputAudioFormat.channelCount, inputAudioFormat.sampleRate)) {
             // The platform will spatialise this track on the route it is going out on, and it
@@ -133,11 +130,19 @@ class StereoFolddownAudioProcessor(
             // this is the same "somebody downstream can use all six" case, and the somebody is
             // the OS. Not a blanket removal — [platformWillSpatialize] asks about *this* format
             // on *this* route, so the moment the answer is no the fold-down is back.
-            handsToSpatializer = true
-            return AudioProcessor.AudioFormat.NOT_SET
+            return standAside(inputAudioFormat.channelCount, toSpatializer = true)
         }
         foldsSurround = true
+        handsToSpatializer = false
+        surroundChannels = inputAudioFormat.channelCount
         return AudioProcessor.AudioFormat(inputAudioFormat.sampleRate, 2, C.ENCODING_PCM_16BIT)
+    }
+
+    private fun standAside(surround: Int, toSpatializer: Boolean = false): AudioProcessor.AudioFormat {
+        foldsSurround = false
+        handsToSpatializer = toSpatializer
+        surroundChannels = surround
+        return AudioProcessor.AudioFormat.NOT_SET
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {

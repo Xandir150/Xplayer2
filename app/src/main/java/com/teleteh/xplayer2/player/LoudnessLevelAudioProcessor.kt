@@ -85,12 +85,20 @@ class LoudnessLevelAudioProcessor(private val log: (String) -> Unit = {}) : Base
             known.flush(rate, channels)
         } else {
             // Our stereo mix and the surround itself are not measured on one scale: the film is
-            // measured anew, and keeps the level it has until then.
+            // measured anew. Until then it keeps the level it has, less or more by what the mix
+            // turns every speaker down.
+            if (known != null && (known.heardSeconds >= FIRST_SECONDS || carriedDb > 0)) {
+                val step = if (channels > 2) -MIX_DOWN_DB else MIX_DOWN_DB
+                filmDb = (filmDb + step).coerceIn(0.0, MAX_GAIN_DB)
+                sceneDb = (sceneDb + step).coerceIn(0.0, MAX_GAIN_DB)
+                level(minOf(filmDb, sceneDb))
+            }
             carriedDb = filmDb
             settled = false
             meter = LoudnessMeter(rate, channels)
         }
-        limiter = PeakLimiter(rate, channels)
+        // A hit in the subwoofer channel turns down that channel only, not the talk.
+        limiter = PeakLimiter(rate, channels, apart = if (channels > 2) LFE_CHANNEL else -1)
         glide = (1.0 / (rate * GLIDE_SECONDS)).toFloat()
         gainNow = gain
     }
@@ -172,6 +180,9 @@ class LoudnessLevelAudioProcessor(private val log: (String) -> Unit = {}) : Base
         private const val GLIDE_SECONDS = 0.05
         private const val FULL_SCALE = 32768f
         private const val FIRST_SECONDS = 2.0
+        /** How much lower than the surround it was made of our stereo mix stands. */
+        private const val MIX_DOWN_DB = 4.6
+        private const val LFE_CHANNEL = 3
         private const val EARLY_GAIN_DB = 9.0
         private const val PROOF_FROM = 10.0
         private const val PROOF_TO = 30.0
@@ -189,22 +200,16 @@ class LoudnessLevelAudioProcessor(private val log: (String) -> Unit = {}) : Base
 /**
  * Keeps the peaks within 16 bits. It sees [AHEAD_SECONDS] ahead, so the gain is already down when
  * the peak comes. The sound comes out later by the same time, which nobody can see on the lips.
+ * All channels are turned down together, except [apart], which is turned down on its own.
  */
-internal class PeakLimiter(sampleRate: Int, private val channels: Int) {
+internal class PeakLimiter(sampleRate: Int, private val channels: Int, private val apart: Int = -1) {
 
     private val ahead = (sampleRate * AHEAD_SECONDS).toInt().coerceAtLeast(1)
     private val release = (1.0 / (sampleRate * RELEASE_SECONDS)).toFloat()
     private val delay = FloatArray(ahead * channels)
 
-    // The least gain within the window: a queue of falling candidates.
-    private val candidates = FloatArray(ahead)
-    private val candidateAt = LongArray(ahead)
-    private var head = 0
-    private var size = 0
-
-    private val smooth = FloatArray(ahead) { 1f }
-    private var smoothSum = ahead.toDouble()
-    private var held = 1f
+    private val together = Envelope()
+    private val alone = if (apart in 0 until channels) Envelope() else null
     private var frame = 0L
     private var at = 0
     private val current = FloatArray(channels)
@@ -227,38 +232,60 @@ internal class PeakLimiter(sampleRate: Int, private val channels: Int) {
     /** Takes the frame that was put, and writes the one from [ahead] - 1 frames before, if there is one. */
     fun next(out: ByteBuffer) {
         var peak = 0f
-        for (c in 0 until channels) peak = maxOf(peak, abs(current[c]))
-        val need = if (peak > CEILING) CEILING / peak else 1f
-        while (size > 0 && candidates[(head + size - 1) % ahead] >= need) size--
-        if (size > 0 && candidateAt[head] <= frame - ahead) {
-            head = (head + 1) % ahead
-            size--
-        }
-        val tail = (head + size) % ahead
-        candidates[tail] = need
-        candidateAt[tail] = frame
-        size++
-
-        held = minOf(candidates[head], held + (1f - held) * release)
-        // The last thousandth is one step: added in ever smaller parts it would never be reached.
-        if (held > 0.999f && candidates[head] == 1f) held = 1f
-        smoothSum += held - smooth[at]
-        smooth[at] = held
+        for (c in 0 until channels) if (c != apart) peak = maxOf(peak, abs(current[c]))
+        together.take(peak)
+        alone?.take(abs(current[apart]))
         for (c in 0 until channels) delay[at * channels + c] = current[c]
         at = (at + 1) % ahead
-        // Once in a round the sum is taken anew, so rounding never adds up.
-        if (at == 0) smoothSum = smooth.sumOf { it.toDouble() }
         frame++
 
         if (pending < ahead - 1) {
             pending++
             return
         }
-        val g = minOf(1f, (smoothSum / ahead).toFloat())
+        val g = together.gain()
+        val own = alone?.gain() ?: g
         for (c in 0 until channels) {
-            val v = delay[at * channels + c] * g
+            val v = delay[at * channels + c] * if (c == apart) own else g
             out.putShort(Math.round(v).coerceIn(-32768, 32767).toShort())
         }
+    }
+
+    /** How far the peaks of one group of channels turn it down. */
+    private inner class Envelope {
+        // The least gain within the window: a queue of falling candidates.
+        private val candidates = FloatArray(ahead)
+        private val candidateAt = LongArray(ahead)
+        private var head = 0
+        private var size = 0
+
+        private val smooth = FloatArray(ahead) { 1f }
+        private var smoothSum = ahead.toDouble()
+        private var held = 1f
+
+        /** The peak of the frame that goes into the window at [at]. */
+        fun take(peak: Float) {
+            val need = if (peak > CEILING) CEILING / peak else 1f
+            while (size > 0 && candidates[(head + size - 1) % ahead] >= need) size--
+            if (size > 0 && candidateAt[head] <= frame - ahead) {
+                head = (head + 1) % ahead
+                size--
+            }
+            val tail = (head + size) % ahead
+            candidates[tail] = need
+            candidateAt[tail] = frame
+            size++
+
+            held = minOf(candidates[head], held + (1f - held) * release)
+            // The last thousandth is one step: added in ever smaller parts it would never be reached.
+            if (held > 0.999f && candidates[head] == 1f) held = 1f
+            smoothSum += held - smooth[at]
+            smooth[at] = held
+            // Once in a round the sum is taken anew, so rounding never adds up.
+            if (at == ahead - 1) smoothSum = smooth.sumOf { it.toDouble() }
+        }
+
+        fun gain() = minOf(1f, (smoothSum / ahead).toFloat())
     }
 
     companion object {

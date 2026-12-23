@@ -59,6 +59,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.MediaLoadData
 import androidx.media3.exoplayer.source.LoadEventInfo
@@ -470,6 +471,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         override fun onAudioDevicesRemoved(removed: Array<out android.media.AudioDeviceInfo>) = audioRouteChanged()
     }
     private var stopSpatialWatch: () -> Unit = {}
+    private var lastMultichannelSink = false
 
     // The platform said it would take the surround of this film and the output then failed.
     @Volatile private var spatialRefused = false
@@ -522,11 +524,15 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     }
 
     private fun onAudioRouteMaybeChanged() {
+        val receiver = StereoFolddownAudioProcessor.multichannelSinkAvailable(applicationContext)
+        // A receiver came or went: whatever plays, the sink is set up again.
+        val receiverChanged = receiver != lastMultichannelSink
+        lastMultichannelSink = receiver
+        if (receiverChanged) return reconfigureAudioSink()
         val fold = foldDown ?: return
         val channels = fold.surroundChannels
-        // Stereo sounds the same either way, so it is not interrupted.
+        // Spatial sound makes no difference to stereo, so it is not interrupted.
         if (channels == 0) return
-        val receiver = StereoFolddownAudioProcessor.multichannelSinkAvailable(applicationContext)
         val spatial = !receiver && spatialAudioWanted(channels, fold.surroundRate)
         val mixHere = !receiver && !spatial
         if (mixHere != fold.foldsSurround || spatial != fold.handsToSpatializer) reconfigureAudioSink()
@@ -822,6 +828,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
 
         // Watch the audio outputs and the system's spatial sound: what becomes of surround
         // may change during a film.
+        lastMultichannelSink = StereoFolddownAudioProcessor.multichannelSinkAvailable(applicationContext)
         stopSpatialWatch = watchSpatialSound(applicationContext, uiHandler, ::audioRouteChanged)
         getSystemService(android.media.AudioManager::class.java)
             ?.registerAudioDeviceCallback(audioDeviceCallback, Handler(mainLooper))
@@ -1327,6 +1334,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // plain stereo AAC, which on some devices fights with the AudioTrack downmix path
         // and can produce no audio at all when the output is a USB-stereo sink (XREAL Air).
         val level = LoudnessLevelAudioProcessor { android.util.Log.i("XPlayer2", it) }
+        // A refused surround output is remembered for the film it happened in only.
+        spatialRefused = false
+        surroundWentToSpatializer = false
         subwooferOn = getSharedPreferences(SPATIAL_PREFS, MODE_PRIVATE).getBoolean(SUBWOOFER_KEY, false)
         loudnessLevel = level
         val renderersFactory = object : DefaultRenderersFactory(this) {
@@ -1583,7 +1593,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                             return
                         }
                         // The output did not take the surround after all: our stereo mix instead.
-                        if (surroundWentToSpatializer && !spatialRefused && isAudioOutputFailure(error)) {
+                        val failedChannels = (error as? ExoPlaybackException)?.rendererFormat?.channelCount
+                        if (surroundWentToSpatializer && !spatialRefused && isAudioOutputFailure(error) &&
+                            (failedChannels == null || failedChannels !in 1..2)
+                        ) {
                             android.util.Log.w("XPlayer2", "No surround output, mixing to stereo", error)
                             spatialRefused = true
                             exo.prepare()
