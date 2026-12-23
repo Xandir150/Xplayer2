@@ -514,8 +514,16 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         reconfigureAudioSink()
     }
 
-    /** There is a subwoofer channel to add: a surround film that is made stereo here. */
-    fun canAddSubwoofer(): Boolean = foldDown?.foldsSurround == true
+    /**
+     * There is a subwoofer channel to add: a surround film that is made stereo here. Asked about
+     * what is chosen, not about the sink, which is empty for a moment while it is set up anew.
+     */
+    fun canAddSubwoofer(): Boolean {
+        val fold = foldDown ?: return false
+        return fold.filmSurroundChannels != 0 &&
+            !StereoFolddownAudioProcessor.multichannelSinkAvailable(applicationContext) &&
+            !(isSpatialAudioEnabled() && canSwitchSpatial())
+    }
 
     fun isSubwooferEnabled(): Boolean = subwooferOn
 

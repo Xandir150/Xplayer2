@@ -59,6 +59,13 @@ class LoudnessLevelAudioProcessor(private val log: (String) -> Unit = {}) : Base
     /** What the film was raised by when the sound changed between stereo and surround. */
     private var carriedDb = 0.0
 
+    /**
+     * The raise a film that was fully measured keeps after a switch between the mix and surround,
+     * until the new measurement has heard as much. Not limited to the range of the gain, so that
+     * switching back and forth returns exactly where it was.
+     */
+    private var keptDb: Double? = null
+
     /** Another sound track: it is measured from the beginning. */
     fun startOver() {
         startOver = true
@@ -87,14 +94,17 @@ class LoudnessLevelAudioProcessor(private val log: (String) -> Unit = {}) : Base
             // Our stereo mix and the surround itself are not measured on one scale: the film is
             // measured anew. Until then it keeps the level it has, less or more by what the mix
             // turns every speaker down.
-            if (known != null && (known.heardSeconds >= FIRST_SECONDS || carriedDb > 0)) {
-                val step = if (channels > 2) -MIX_DOWN_DB else MIX_DOWN_DB
-                filmDb = (filmDb + step).coerceIn(0.0, MAX_GAIN_DB)
+            val step = if (channels > 2) -MIX_DOWN_DB else MIX_DOWN_DB
+            val measured = known?.takeIf { it.heardSeconds >= PROOF_TO }?.loudness()
+            keptDb = (keptDb ?: measured?.let { TARGET_LUFS - it })?.plus(step)
+            val kept = keptDb
+            if (kept != null || known != null && (known.heardSeconds >= FIRST_SECONDS || carriedDb > 0)) {
+                filmDb = (kept ?: (filmDb + step)).coerceIn(0.0, MAX_GAIN_DB)
                 sceneDb = (sceneDb + step).coerceIn(0.0, MAX_GAIN_DB)
                 level(minOf(filmDb, sceneDb))
             }
             carriedDb = filmDb
-            settled = false
+            settled = kept != null
             meter = LoudnessMeter(rate, channels)
         }
         // A hit in the subwoofer channel turns down that channel only, not the talk.
@@ -120,6 +130,7 @@ class LoudnessLevelAudioProcessor(private val log: (String) -> Unit = {}) : Base
             meter = LoudnessMeter(inputAudioFormat.sampleRate, channels)
             filmDb = 0.0
             carriedDb = 0.0
+            keptDb = null
             level(0.0)
             settled = false
         }
@@ -154,8 +165,12 @@ class LoudnessLevelAudioProcessor(private val log: (String) -> Unit = {}) : Base
         val proof = ((meter.heardSeconds - PROOF_FROM) / (PROOF_TO - PROOF_FROM)).coerceIn(0.0, 1.0)
         val most = maxOf(EARLY_GAIN_DB + (MAX_GAIN_DB - EARLY_GAIN_DB) * proof, carriedDb)
         val wantedDb = minOf(TARGET_LUFS - loudness, most).coerceAtLeast(0.0)
-        val up = if (settled) SLOW_UP_DB else FIRST_UP_DB
-        filmDb = wantedDb.coerceIn(filmDb - DOWN_DB, filmDb + up)
+        if (meter.heardSeconds >= PROOF_TO) keptDb = null
+        // A kept level stands still: a few seconds after a switch say little about the film.
+        if (keptDb == null) {
+            val up = if (settled) SLOW_UP_DB else FIRST_UP_DB
+            filmDb = wantedDb.coerceIn(filmDb - DOWN_DB, filmDb + up)
+        }
         // A scene that is loud by itself is not raised beyond what loud scenes have.
         sceneDb = (TARGET_LUFS + LOUD_SCENE_LU - meter.sceneLoudness()).coerceIn(0.0, MAX_GAIN_DB)
             .coerceIn(sceneDb - SCENE_DOWN_DB, sceneDb + SCENE_UP_DB)

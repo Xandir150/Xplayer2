@@ -323,6 +323,31 @@ class FilmSoundTest {
     }
 
     @Test
+    fun `a quiet passage right after a switch does not move the level`() {
+        val speakers = listOf(0, 1, 2, 4, 5)
+        val sound = Sound(rate).apply { spatial = false; setUp(6) }
+        sound.play(film(60, -24.0, 6, speakers), 6)
+        sound.spatial = true
+        sound.setUp(6)
+        val quiet = film(20, -40.0, 6, speakers)
+        val out = sound.play(quiet, 6)
+        val first = rms(out, 0, 6, 0, 1) / rms(quiet, 0, 6, 0, 1)
+        assertEquals(first, rms(out, 0, 6, 10, 19) / rms(quiet, 0, 6, 10, 19), first * 0.05)
+    }
+
+    @Test
+    fun `a film raised a little comes back from two switches as it was`() {
+        val x = film(60, -17.0, 6, listOf(0, 1, 2, 4, 5))
+        val sound = Sound(rate).apply { spatial = false; setUp(6) }
+        val before = rms(sound.play(x, 6), 0, 2, 50, 59) / rms(x, 0, 6, 50, 59)
+        sound.spatial = true
+        sound.setUp(6)
+        sound.spatial = false
+        sound.setUp(6)
+        assertEquals(before, rms(sound.play(x, 6), 0, 2, 0, 1) / rms(x, 0, 6, 0, 1), before * 0.05)
+    }
+
+    @Test
     fun `a hit in the subwoofer channel does not turn the talk down`() {
         fun talk(hit: Boolean): Double {
             val x = film(40, -28.0, 6, every.take(6).filter { it != 3 })
