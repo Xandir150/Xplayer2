@@ -8,7 +8,8 @@ import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 
 /**
- * The app never turns with the phone. "portrait" is for the remotes, which only a phone shows;
+ * The app does not turn with the phone; only the player turns itself for a film on the phone's own
+ * screen (FilmOrientationTest). "portrait" is for the remotes, which only a phone shows;
  * "nosensor" is portrait on a phone and landscape on a TV box.
  */
 class PortraitOnlyTest {
@@ -40,13 +41,13 @@ class PortraitOnlyTest {
     }
 
     @Test
-    fun `no code changes the orientation at run time`() {
+    fun `no code but the player changes the orientation at run time`() {
         val sources = File("src")
         assertTrue("run from the app module", sources.isDirectory)
         val offenders = sources.walkTopDown()
             .filter { "Test.kt" !in it.name && (it.extension == "kt" || it.extension == "java") }
             .filter { Regex("""requestedOrientation\s*=(?!=)|setRequestedOrientation\(""").containsMatchIn(it.readText()) }
             .map { it.name }.toList()
-        assertEquals(emptyList<String>(), offenders)
+        assertEquals(listOf("PlayerActivity.kt"), offenders)
     }
 }
