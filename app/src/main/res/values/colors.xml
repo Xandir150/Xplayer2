@@ -23,6 +23,7 @@
     <color name="rc_on_surface">#F3F1FB</color>  <!-- primary text/icon -->
     <color name="rc_secondary">#A7A2C9</color>   <!-- secondary text -->
     <color name="rc_danger">#FF8A8F</color>      <!-- stop -->
+    <color name="nav_item_idle">#C9C5DE</color>  <!-- floating bar, item not chosen -->
     <color name="rc_outline">#262336</color>
     <!-- The same card with the film's picture showing through it. -->
     <color name="rc_card_over_picture">#99100E17</color>     <!-- card stroke -->

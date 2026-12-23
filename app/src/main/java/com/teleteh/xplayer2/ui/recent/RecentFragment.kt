@@ -181,7 +181,7 @@ class RecentFragment : Fragment(R.layout.fragment_recent) {
             dropPictures()
         } else {
             Snackbar.make(recycler, R.string.recent_deleted, Snackbar.LENGTH_LONG)
-                .setAnchorView(requireActivity().findViewById<View>(com.teleteh.xplayer2.R.id.bottomNav)?.takeIf { it.isShown })
+                .setAnchorView(requireActivity().findViewById<View>(com.teleteh.xplayer2.R.id.bottomBar)?.takeIf { it.isShown })
                 .setAction(R.string.undo) {
                     RecentStore(requireContext()).upsert(entry)
                     loadData()

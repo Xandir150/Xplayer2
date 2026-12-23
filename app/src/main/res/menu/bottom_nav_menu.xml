@@ -4,23 +4,23 @@
 <menu xmlns:android="http://schemas.android.com/apk/res/android">
     <item
         android:id="@+id/nav_recent"
-        android:icon="@drawable/ic_history_24"
+        android:icon="@drawable/ic_nav_recent"
         android:title="@string/tab_recent" />
     <item
         android:id="@+id/nav_files"
-        android:icon="@drawable/ic_folder_24"
+        android:icon="@drawable/ic_nav_files"
         android:title="@string/tab_files" />
     <item
         android:id="@+id/nav_network"
-        android:icon="@drawable/ic_language_24"
+        android:icon="@drawable/ic_nav_network"
         android:title="@string/tab_network" />
     <item
         android:id="@+id/nav_pc_mirror"
-        android:icon="@drawable/ic_pclink_24"
+        android:icon="@drawable/ic_nav_pc"
         android:title="@string/tab_pc_mirror" />
     <item
         android:id="@+id/nav_glasses"
-        android:icon="@drawable/ic_glasses"
+        android:icon="@drawable/ic_nav_glasses"
         android:title="@string/tab_glasses"
         android:visible="false" />
 </menu>

@@ -60,6 +60,7 @@ class PcMirrorFragment : Fragment() {
     private val ticker = Handler(Looper.getMainLooper())
 
     private lateinit var cardSession: MaterialCardView
+    private lateinit var scrollSession: View
     private lateinit var boxIdle: View
     private lateinit var tvServerName: TextView
     private lateinit var tvLinkState: TextView
@@ -89,6 +90,7 @@ class PcMirrorFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         cardSession = view.findViewById(R.id.cardSession)
+        scrollSession = view.findViewById(R.id.scrollSession)
         boxIdle = view.findViewById(R.id.boxIdle)
         tvServerName = view.findViewById(R.id.tvServerName)
         tvLinkState = view.findViewById(R.id.tvLinkState)
@@ -146,6 +148,7 @@ class PcMirrorFragment : Fragment() {
         if (view == null) return
         val stats = PcLinkSession.stats()
         cardSession.visibility = if (stats == null) View.GONE else View.VISIBLE
+        scrollSession.visibility = cardSession.visibility
         boxIdle.visibility = if (stats == null) View.VISIBLE else View.GONE
         if (stats == null) return
         tvServerName.text = stats.serverName
@@ -306,7 +309,7 @@ class PcMirrorFragment : Fragment() {
             loadPairings()
             if (!withUndo || forgotten == null) return@launch
             Snackbar.make(recycler, getString(R.string.pclink_forgotten, pairing.name), Snackbar.LENGTH_LONG)
-                .setAnchorView(requireActivity().findViewById<View>(R.id.bottomNav)?.takeIf { it.isShown })
+                .setAnchorView(requireActivity().findViewById<View>(R.id.bottomBar)?.takeIf { it.isShown })
                 .setAction(R.string.undo) {
                     lifecycleScope.launch {
                         withContext(Dispatchers.IO) { store.restore(pairing.serverId, forgotten) }

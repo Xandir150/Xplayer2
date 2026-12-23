@@ -42,6 +42,11 @@
         <item name="android:popupBackground">@drawable/popup_background</item>
     </style>
 
+    <style name="TextAppearance.XPlayer.NavItem" parent="TextAppearance.MaterialComponents.Caption">
+        <item name="android:textSize">11sp</item>
+        <item name="android:letterSpacing">0.01</item>
+    </style>
+
     <style name="Widget.XPlayer.Snackbar" parent="Widget.MaterialComponents.Snackbar">
         <item name="backgroundTint">@color/rc_row</item>
         <item name="actionTextColorAlpha">1</item>
