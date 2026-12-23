@@ -1047,11 +1047,8 @@ class RemoteControlActivity : AppCompatActivity() {
 
     /** What the film is, and what the glasses are asked to show. */
     private fun showFormatSheet() = showSheet(R.string.remote_format_title) { player ->
-        addOptions(player.stereoChoiceLabels(this@RemoteControlActivity), player.selectedStereoChoice()) {
-            hapticClick()
-            player.chooseStereo(this@RemoteControlActivity, it)
-            updateButtons()
-        }
+        // What belongs to one format only stands above the formats. The sheet stands on the
+        // bottom edge: a row below them would push them up from under the finger.
         if (player.isOuSbsMode()) {
             addToggle(getString(R.string.remote_shift), player.isShiftEnabled()) {
                 hapticClick()
@@ -1069,6 +1066,11 @@ class RemoteControlActivity : AppCompatActivity() {
                 player.stepLazy3dStrength(it)
                 updateButtons()
             }
+        }
+        addOptions(player.stereoChoiceLabels(this@RemoteControlActivity), player.selectedStereoChoice()) {
+            hapticClick()
+            player.chooseStereo(this@RemoteControlActivity, it)
+            updateButtons()
         }
         val glasses = player.glassesModeLabel() ?: return@showSheet
         addSection(getString(R.string.glasses_mode_title))
