@@ -38,6 +38,7 @@ import com.teleteh.xplayer2.player.PlayerActivity
 import com.teleteh.xplayer2.ui.MailCloudActivity
 import com.teleteh.xplayer2.ui.VkClubActivity
 import com.teleteh.xplayer2.ui.YaDiskActivity
+import com.teleteh.xplayer2.ui.glasses.HeadMenu
 import com.teleteh.xplayer2.ui.util.DisplayUtils
 import com.teleteh.xplayer2.ui.util.SwipeToDelete
 import com.teleteh.xplayer2.ui.util.TvFocus
@@ -101,15 +102,16 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
             rv, requireActivity().findViewById(R.id.viewPager), canDelete = { swipeable(it) != null }
         ) { swipeable(it)?.let(::removeSource) }
 
-        // "Hughey" — a VK group's 3D films. Shown by default only on Russian; on other locales it
-        // stays hidden until the user "adds" it by typing `hughey` into the URL field below — the
-        // choice is then persisted, like an added source.
+        // "Hughey" — a VK group's 3D films. Shown by default to those who have Russian among the
+        // languages of the phone, first or not. To others it stays hidden until they "add" it by
+        // typing `hughey` into the URL field below; the choice is persisted, like an added source.
         val btnHughey = view.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnHughey)
-        val lang = resources.configuration.locales.takeIf { it.size() > 0 }?.get(0)?.language
+        val languages = resources.configuration.locales
+        val readsRussian = (0 until languages.size()).any { languages[it].language == "ru" }
         val hugheyPrefs = requireContext().getSharedPreferences("hughey", Context.MODE_PRIVATE)
         fun refreshHughey() {
             btnHughey.visibility =
-                if (lang == "ru" || hugheyPrefs.getBoolean("unlocked", false)) View.VISIBLE else View.GONE
+                if (readsRussian || hugheyPrefs.getBoolean("unlocked", false)) View.VISIBLE else View.GONE
         }
         refreshHughey()
         btnHughey.setOnClickListener {
@@ -531,7 +533,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
                 // on some ROMs), and that should be a message, not a crash.
                 ensureActive()
                 val message = getString(R.string.smb_open_failed, e.message ?: e.javaClass.simpleName)
-                Toast.makeText(requireContext(), message, Toast.LENGTH_LONG).show()
+                HeadMenu.tell(requireContext(), message, Toast.LENGTH_LONG)
                 if (up) reloadShares()
                 return@navigate
             }
@@ -722,11 +724,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
             }
             ensureActive()
             if (control == null) {
-                Toast.makeText(
-                    requireContext(),
-                    R.string.dlna_not_found,
-                    Toast.LENGTH_SHORT
-                ).show()
+                HeadMenu.tell(requireContext(), R.string.dlna_not_found)
                 return@navigate
             }
             browseAndShow(control, "0") {
@@ -779,11 +777,9 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
             } catch (e: Exception) {
                 currentCoroutineContext().ensureActive()
                 if (isAdded) {
-                    Toast.makeText(
-                        requireContext(),
-                        getString(R.string.dlna_browse_failed, e.message ?: e.javaClass.simpleName),
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    HeadMenu.tell(
+                        requireContext(), getString(R.string.dlna_browse_failed, e.message ?: e.javaClass.simpleName)
+                    )
                 }
                 return false
             }
@@ -792,7 +788,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
             commit()
             currentDlnaId = objectId
             if (res.truncated) {
-                Toast.makeText(requireContext(), R.string.dlna_list_truncated, Toast.LENGTH_SHORT).show()
+                HeadMenu.tell(requireContext(), R.string.dlna_list_truncated)
             }
             // Replace current DLNA list: show containers then items
             // Keep SMB shares at top
@@ -849,8 +845,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
             }
             DisplayUtils.startOnBestDisplay(requireActivity(), i)
         } catch (e: Exception) {
-            Toast.makeText(requireContext(), getString(R.string.network_open_failed, e.message), Toast.LENGTH_SHORT)
-                .show()
+            HeadMenu.tell(requireContext(), getString(R.string.network_open_failed, e.message))
         }
     }
 

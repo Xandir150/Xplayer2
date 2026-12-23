@@ -20,6 +20,7 @@ import com.teleteh.xplayer2.data.needsDisplayName
 import com.teleteh.xplayer2.player.PlayerActivity
 import com.teleteh.xplayer2.ui.MainPages
 import com.teleteh.xplayer2.ui.files.registerVideoPicker
+import com.teleteh.xplayer2.ui.glasses.HeadMenu
 import com.teleteh.xplayer2.ui.util.DisplayUtils
 import com.teleteh.xplayer2.ui.util.SwipeToDelete
 import com.teleteh.xplayer2.ui.util.TvFocus
@@ -71,7 +72,7 @@ class RecentFragment : Fragment(R.layout.fragment_recent) {
                 try {
                     ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 } catch (_: SecurityException) {
-                    android.widget.Toast.makeText(ctx, R.string.file_unavailable, android.widget.Toast.LENGTH_LONG).show()
+                    HeadMenu.tell(ctx, R.string.file_unavailable, android.widget.Toast.LENGTH_LONG)
                     return@RecentAdapter
                 }
             }
