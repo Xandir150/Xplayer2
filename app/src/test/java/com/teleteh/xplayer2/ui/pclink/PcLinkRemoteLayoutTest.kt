@@ -125,6 +125,14 @@ class PcLinkRemoteLayoutTest {
         assertTrue(attributesOf("tvDepthOff").contains("""android:visibility="gone""""))
     }
 
+    /** Depth is set by eye during a film: it must not be at the end of the long card below. */
+    @Test
+    fun `the 3D block is under the glasses row, above the other controls`() {
+        fun at(id: String) = layout.indexOf("@+id/$id\"").also { assertTrue("$id is not in the layout", it >= 0) }
+        assertTrue(at("rowGlasses") < at("boxDepth"))
+        assertTrue(at("boxDepth") < at("btnRecenter"))
+    }
+
     /** Reset starts disabled: only a `depth` that differs from its own defaults can enable it. */
     @Test
     fun `reset starts disabled`() {
