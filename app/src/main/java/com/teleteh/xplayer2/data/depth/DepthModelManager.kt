@@ -5,13 +5,19 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.util.Log
+import com.teleteh.xplayer2.BuildConfig
 import com.teleteh.xplayer2.R
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.tensorflow.lite.DataType
+import org.tensorflow.lite.Interpreter
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
@@ -27,6 +33,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Resolution order per model: bundled asset (if shipped) → cached download (`filesDir/<filename>`)
  * from its GitHub-release URL, fetched on first use. Downloads are validated (Content-Length match
  * + TFLite "TFL3" magic) and single-flighted; a model that fails to load is invalidated and re-fetched.
+ * A cached model is replaced when the published file changes: see [keepCurrent] and [DepthModelUpdate].
  */
 class DepthModelManager(
     private val appContext: Context,
@@ -129,8 +136,8 @@ class DepthModelManager(
 
     // Recheck after waiting for the shared download lock. Pin automatic transfers to that
     // network so losing Wi-Fi can't silently move a new request onto cellular.
-    private fun connection(allowMetered: Boolean): HttpURLConnection? {
-        val url = URL(model.url)
+    private fun connection(allowMetered: Boolean, address: String = model.url): HttpURLConnection? {
+        val url = URL(address)
         if (allowMetered) return url.openConnection() as HttpURLConnection
         return automaticNetwork()?.openConnection(url) as? HttpURLConnection
     }
@@ -152,8 +159,8 @@ class DepthModelManager(
     /**
      * Delete the cached model. Called when [DepthEstimator] fails to load it on EVERY backend —
      * a plain CPU Interpreter only rejects a corrupt flatbuffer, and a corrupt cached file would
-     * otherwise brick Lazy 3D forever (it passes the size check on every retry, and if its size
-     * matches the remote the update check never replaces it either). Next enable re-downloads.
+     * otherwise brick Lazy 3D until another model is published (it passes the download checks on
+     * every retry). Next enable re-downloads.
      */
     fun invalidateCache() {
         if (cachedFile.exists()) {
@@ -182,106 +189,152 @@ class DepthModelManager(
         }
     }
 
-    /**
-     * Check whether the remote file is a different size than our cached copy. Returns
-     * true if an update is available (or if the user has no copy at all). HEAD request.
-     */
-    suspend fun isUpdateAvailable(): Boolean = withContext(Dispatchers.IO) {
-        if (isBundled()) return@withContext false // we trust the bundled copy
-        if (!isCached()) return@withContext true
-        try {
-            val conn = connection(allowMetered = false) ?: return@withContext false
+    /** Fetch the published model if the cached one is missing or differs. Never over a metered network. */
+    private suspend fun update(): DepthModelUpdate.Result = withContext(Dispatchers.IO) {
+        downloadMutex.withLock {
+            if (isBundled()) return@withLock DepthModelUpdate.Result.UpToDate // we trust it
+            val prefs = appContext.getSharedPreferences(MODEL_PREFS, Context.MODE_PRIVATE)
+            // Per app version: an app update can bring a runtime that loads what this one cannot.
+            val rejectedKey = "$KEY_REJECTED${BuildConfig.VERSION_CODE}_${model.filename}"
+            try {
+                DepthModelUpdate(
+                    target = cachedFile,
+                    publishedSha256 = ::readPublishedSha256,
+                    remoteLength = ::readRemoteLength,
+                    download = { transfer(it, allowMetered = false) },
+                    loads = ::loads,
+                    rejected = { prefs.getString(rejectedKey, null) },
+                    reject = { prefs.edit().putString(rejectedKey, it).apply() },
+                ).run()
+            } catch (e: Throwable) {
+                // Out of memory too: this runs behind the app and must not take it down.
+                Log.w(TAG, "Model update failed: ${e.message}")
+                DepthModelUpdate.Result.Failed
+            }
+        }
+    }
+
+    private fun readPublishedSha256(): String? = try {
+        connection(allowMetered = false, address = RELEASE_API)?.let { conn ->
+            conn.connectTimeout = 5_000
+            conn.readTimeout = 10_000
+            conn.setRequestProperty("Accept", "application/vnd.github+json")
+            try {
+                if (conn.responseCode != 200) null
+                else publishedSha256(conn.inputStream.bufferedReader().use { it.readText() }, model.filename)
+            } finally {
+                conn.disconnect()
+            }
+        }
+    } catch (e: Exception) {
+        Log.w(TAG, "Could not read the published model hash: ${e.message}")
+        null
+    }
+
+    private fun readRemoteLength(): Long = try {
+        connection(allowMetered = false)?.let { conn ->
             conn.requestMethod = "HEAD"
             conn.connectTimeout = 5_000
             conn.readTimeout = 5_000
             conn.instanceFollowRedirects = true
             try {
-                val remote = conn.contentLengthLong
-                // An oversized file would only be refused by the download, so it is no update.
-                remote > 0 && !isTooLarge(remote) && remote != cachedFile.length()
+                if (conn.responseCode in 200..299) conn.contentLengthLong else -1L
             } finally {
                 conn.disconnect()
             }
-        } catch (e: Throwable) {
-            Log.w(TAG, "Update check failed: ${e.message}")
-            false
-        }
+        } ?: -1L
+    } catch (e: Exception) {
+        Log.w(TAG, "Update check failed: ${e.message}")
+        -1L
     }
 
-    /** Re-download even if we already have a copy. Returns true on success. */
-    suspend fun forceUpdate(progress: ProgressListener? = null): Boolean =
-        downloadMutex.withLock { downloadInternal(progress, allowMetered = false) }
+    /**
+     * A model the app can run: a TFLite file with the shapes and types that [DepthEstimator]
+     * writes and reads. Tried on the CPU only. Running out of memory is not an answer and is thrown.
+     */
+    private fun loads(file: File): Boolean = try {
+        file.length() >= 1_000_000 && hasTfliteMagic(file) && Interpreter(file).use { interpreter ->
+            val input = interpreter.getInputTensor(0)
+            val output = interpreter.getOutputTensor(0)
+            input.dataType() == DataType.FLOAT32 && output.dataType() == DataType.FLOAT32 &&
+                input.shape().contentEquals(intArrayOf(1, model.inputSize, model.inputSize, 3)) &&
+                output.numElements() == model.inputSize * model.inputSize
+        }
+    } catch (e: Exception) {
+        Log.w(TAG, "The new model does not load: ${e.message}")
+        false
+    }
+
+    /** Fetch the published file into [tmp]. False, or an exception, for an incomplete one. */
+    private fun transfer(
+        tmp: File,
+        allowMetered: Boolean,
+        progress: ProgressListener? = null,
+        checkCancelled: () -> Unit = {},
+    ): Boolean {
+        val conn = connection(allowMetered) ?: return false
+        conn.requestMethod = "GET"
+        conn.connectTimeout = 10_000
+        conn.readTimeout = 30_000
+        conn.instanceFollowRedirects = true
+        var expected = -1L
+        try {
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                Log.w(TAG, "Download HTTP $code for ${model.url}")
+                return false
+            }
+            val total = conn.contentLengthLong
+            expected = total
+            if (isTooLarge(total)) {
+                Log.w(TAG, "Refusing a $total byte model from ${model.url}")
+                return false
+            }
+            conn.inputStream.use { input ->
+                tmp.outputStream().use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    var sent = 0L
+                    var lastReport = 0L
+                    while (true) {
+                        // A cancelled conversion should release the single-flight lock even
+                        // while a long transfer is in progress, as soon as the read returns.
+                        checkCancelled()
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        // Counted as well as announced: a chunked reply states no length, and
+                        // an endless one would otherwise fill the storage. The .part file is
+                        // deleted by the caller.
+                        if (isTooLarge(sent + n)) throw IOException("Model larger than $MAX_MODEL_BYTES bytes")
+                        out.write(buf, 0, n)
+                        sent += n
+                        if (sent - lastReport > 64 * 1024) {
+                            lastReport = sent
+                            progress?.onProgress(sent, total)
+                        }
+                    }
+                    progress?.onProgress(sent, total)
+                }
+            }
+        } finally {
+            conn.disconnect()
+        }
+        checkCancelled()
+        if (expected > 0 && tmp.length() != expected) {
+            Log.w(TAG, "Downloaded ${tmp.length()} of $expected bytes (truncated), discarding")
+            return false
+        }
+        return true
+    }
 
     private suspend fun downloadInternal(progress: ProgressListener?, allowMetered: Boolean): Boolean = withContext(Dispatchers.IO) {
         val target = cachedFile
         val tmp = File(target.parentFile, target.name + ".part")
         var success = false
         try {
-            val conn = connection(allowMetered) ?: return@withContext false
-            conn.requestMethod = "GET"
-            conn.connectTimeout = 10_000
-            conn.readTimeout = 30_000
-            conn.instanceFollowRedirects = true
-            var expected = -1L
-            try {
-                val code = conn.responseCode
-                if (code !in 200..299) {
-                    Log.w(TAG, "Download HTTP $code for ${model.url}")
-                    return@withContext false
-                }
-                val total = conn.contentLengthLong
-                expected = total
-                if (isTooLarge(total)) {
-                    Log.w(TAG, "Refusing a $total byte model from ${model.url}")
-                    return@withContext false
-                }
-                conn.inputStream.use { input ->
-                    tmp.outputStream().use { out ->
-                        val buf = ByteArray(64 * 1024)
-                        var sent = 0L
-                        var lastReport = 0L
-                        while (true) {
-                            // A cancelled conversion should release the single-flight lock even
-                            // while a long transfer is in progress, as soon as the read returns.
-                            ensureActive()
-                            val n = input.read(buf)
-                            if (n < 0) break
-                            // Counted as well as announced: a chunked reply states no length, and
-                            // an endless one would otherwise fill the storage. The .part file is
-                            // deleted by the catch below.
-                            if (isTooLarge(sent + n)) throw IOException("Model larger than $MAX_MODEL_BYTES bytes")
-                            out.write(buf, 0, n)
-                            sent += n
-                            if (sent - lastReport > 64 * 1024) {
-                                lastReport = sent
-                                progress?.onProgress(sent, total)
-                            }
-                        }
-                        progress?.onProgress(sent, total)
-                    }
-                }
-            } finally {
-                conn.disconnect()
-            }
-            ensureActive()
-            if (tmp.length() < 1_000_000) {
-                Log.w(TAG, "Downloaded file too small (${tmp.length()} bytes), discarding")
+            if (!transfer(tmp, allowMetered, progress) { ensureActive() } || !loads(tmp)) {
                 tmp.delete()
                 return@withContext false
             }
-            // A truncated body or an HTML interstitial from a proxy can exceed 1 MB — never let
-            // either replace a working model.
-            if (expected > 0 && tmp.length() != expected) {
-                Log.w(TAG, "Downloaded ${tmp.length()} of $expected bytes (truncated), discarding")
-                tmp.delete()
-                return@withContext false
-            }
-            if (!hasTfliteMagic(tmp)) {
-                Log.w(TAG, "Downloaded file is not a TFLite flatbuffer, discarding")
-                tmp.delete()
-                return@withContext false
-            }
-            if (target.exists()) target.delete()
             success = tmp.renameTo(target)
             if (!success) {
                 Log.w(TAG, "Failed to rename ${tmp.path} -> ${target.path}")
@@ -317,6 +370,9 @@ class DepthModelManager(
         private const val REMOTE_VERSION = "models-v1"
         private const val REL =
             "https://github.com/Xandir150/Xplayer2/releases/download/$REMOTE_VERSION"
+        /** The description of the same release, with the hash of each file in it. */
+        private const val RELEASE_API =
+            "https://api.github.com/repos/Xandir150/Xplayer2/releases/tags/$REMOTE_VERSION"
 
         /** Bundled-asset filename for the default model (kept for the assets-resolution path). */
         const val MODEL_FILENAME = "midas_v21_small.tflite"
@@ -342,10 +398,31 @@ class DepthModelManager(
         /** Serializes ALL model downloads process-wide (instances are created ad hoc everywhere). */
         private val downloadMutex = Mutex()
 
+        private const val KEY_REJECTED = "rejected_"
+
         private val updateCheckClaimed = AtomicBoolean(false)
 
-        /** Claim the once-per-process update check — true for the first caller only. */
-        fun claimUpdateCheck(): Boolean = updateCheckClaimed.compareAndSet(false, true)
+        /** Not tied to a screen: leaving one must not cancel a model that is on its way. */
+        private val updateScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        /**
+         * In the background, on an unmetered network: fetch the model if there is none, and
+         * otherwise look once per process for a newly published one. A check that could not
+         * reach the server is made again at the next call; a failed transfer is not.
+         */
+        fun keepCurrent(context: Context) {
+            val appContext = context.applicationContext
+            updateScope.launch {
+                val manager = DepthModelManager(appContext)
+                if (!manager.canDownloadAutomatically() || manager.isBundled()) return@launch
+                if (!manager.isCached()) {
+                    // The same path as an update, so a file that does not load is remembered.
+                    manager.update()
+                } else if (updateCheckClaimed.compareAndSet(false, true)) {
+                    if (manager.update() == DepthModelUpdate.Result.Unreachable) updateCheckClaimed.set(false)
+                }
+            }
+        }
 
         /** TFLite flatbuffers carry the "TFL3" file identifier at bytes 4..7. */
         private fun hasTfliteMagic(f: File): Boolean = try {
