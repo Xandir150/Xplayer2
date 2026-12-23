@@ -45,7 +45,6 @@
     <string name="remote_now_playing">Reproduciendo</string>
     <string name="remote_ou_to_sbs">OU→SBS</string>
     <string name="remote_auto">Auto</string>
-    <string name="remote_head_lock_off">3DoF desactivado</string>
     <string name="remote_head_lock_pinned">Fijo</string>
     <string name="remote_head_lock_follow">Seguir</string>
     <string name="remote_recenter">Centrar</string>
@@ -331,7 +330,6 @@
 
     <!-- Remote redesign section captions -->
     <string name="remote_section_display">Imagen</string>
-    <string name="remote_section_audio">Audio y subtítulos</string>
 
     <!-- Yandex Disk public-link browser -->
     <string name="yadisk_title">Yandex Disk</string>
@@ -390,4 +388,13 @@
     <string name="head_tabs_how">gira a izquierda o derecha</string>
     <string name="head_start_how">inclina al hombro derecho y mantén</string>
     <string name="head_back_how">inclina al hombro izquierdo y mantén</string>
+    <string name="remote_sound">Sonido</string>
+    <string name="remote_subtitles">Subtítulos</string>
+    <string name="remote_picture">Imagen</string>
+    <string name="remote_format_title">Formato y gafas</string>
+    <string name="remote_pocket_short">Bolsillo</string>
+    <string name="remote_aspect">Relación de aspecto</string>
+    <string name="remote_screen_3dof">Pantalla en 3DoF</string>
+    <string name="remote_boost">Aumento de volumen, dB</string>
+    <string name="remote_more">Más</string>
 </resources>

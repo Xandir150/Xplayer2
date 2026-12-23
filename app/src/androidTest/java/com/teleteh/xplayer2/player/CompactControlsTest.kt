@@ -37,8 +37,7 @@ class CompactControlsTest {
                 overlay.findViewById<View>(R.id.playerActions).visibility = View.VISIBLE
                 overlay.findViewById<View>(R.id.btnQuality).visibility = View.VISIBLE
                 val remote = inflater.inflate(R.layout.activity_remote_control, null)
-                remote.findViewById<View>(R.id.btnShift).visibility = View.VISIBLE
-                remote.findViewById<View>(R.id.btnQuality).visibility = View.VISIBLE
+                remote.findViewById<View>(R.id.btnMore).visibility = View.VISIBLE
                 val pc = inflater.inflate(R.layout.activity_pc_link_remote, null)
                 pc.findViewById<View>(R.id.boxMedia).visibility = View.VISIBLE
                 for (width in listOf(200, 220, 228, 300, 320, 360)) {
@@ -55,8 +54,8 @@ class CompactControlsTest {
                     check(overlay, R.id.btnBack, R.id.btnSbs, R.id.btnMore, R.id.btnResizeMode,
                         R.id.btnShift, R.id.btnQuality, R.id.btnAudio, R.id.btnSubtitle)
                     check(remote, R.id.btnRewind, R.id.btnPlayPause, R.id.btnForward, R.id.pageHandle,
-                        R.id.btnSbs, R.id.btnShift, R.id.btnResizeMode, R.id.btnQuality, R.id.btnStop,
-                        R.id.btnAudio, R.id.btnSubtitle, R.id.btnVolumeBoost)
+                        R.id.btnStop, R.id.btnFormat, R.id.btnAudio, R.id.btnSubtitle, R.id.btnPicture,
+                        R.id.btnMore, R.id.btnHeadLock, R.id.btnPocket, R.id.btnLockScreen)
                     check(pc, R.id.btnMediaPrevious, R.id.btnMediaPlayPause, R.id.btnMediaNext,
                         R.id.btnMediaVolumeDown, R.id.btnMediaVolumeUp, R.id.btnMediaMute,
                         R.id.btnRecenter, R.id.btnStop)

@@ -45,6 +45,21 @@ object RemoteStyling {
     }
 
     /**
+     * The three switches under the film remote's controls: quiet when off, so they do not compete
+     * with what is used during a film, and tinted with the accent when on.
+     */
+    fun applyQuietToggle(button: MaterialButton, checked: Boolean) {
+        val context = button.context
+        val color = if (checked) themeColor(context, androidx.appcompat.R.attr.colorPrimary)
+            else context.getColor(R.color.rc_secondary)
+        button.backgroundTintList = ColorStateList.valueOf(
+            if (checked) context.getColor(R.color.rc_toggle_on) else android.graphics.Color.TRANSPARENT
+        )
+        button.setTextColor(color)
+        button.iconTint = ColorStateList.valueOf(color)
+    }
+
+    /**
      * A toggle row's two states: active is filled with the theme accent (Material You on Android
      * 12+, else brand purple), inactive is the same tonal colour the non-toggle rows use, so a card
      * of buttons reads as one surface with one of them lit.
