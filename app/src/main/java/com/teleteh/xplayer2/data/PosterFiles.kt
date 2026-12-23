@@ -60,6 +60,15 @@ internal class PosterFiles(private val dir: File) {
         unsure(key).delete()
     }
 
+    /** The pictures of [from] become those of [to], in place of what [to] had. */
+    fun move(from: String, to: String) {
+        delete(to)
+        poster(from).renameTo(poster(to))
+        frame(from).renameTo(frame(to))
+        firstFrame(from).renameTo(firstFrame(to))
+        unsure(from).renameTo(unsure(to))
+    }
+
     /** Drops the pictures of films that are not in [keys]. */
     fun keepOnly(keys: Collection<String>) {
         val live = keys.map(::hash).toSet()

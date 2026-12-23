@@ -65,6 +65,9 @@
   stereo sound. It is off at first and is remembered.
 - HDR films have their real colours in the glasses, in 2D→3D and on the picture in the history. They
   were grey and washed out.
+- A film that runs on a television or a monitor moves to the glasses when you plug them in.
+- When a DLNA server gives its films new addresses, a film keeps its place, its tracks and its
+  picture, and no other film gets them.
 - A film stops when you take the glasses off, unplug them or go back to the library, and goes on
   from the same place later.
 - A partly downloaded mkv plays up to where it ends, and says so there.

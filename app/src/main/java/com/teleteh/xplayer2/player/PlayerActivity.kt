@@ -85,6 +85,7 @@ import com.google.android.material.button.MaterialButton
 import com.teleteh.xplayer2.MainActivity
 import com.teleteh.xplayer2.R
 import com.teleteh.xplayer2.data.FramePolicy
+import com.teleteh.xplayer2.data.OpenedFilm
 import com.teleteh.xplayer2.data.PlaybackProgress
 import com.teleteh.xplayer2.data.PosterStore
 import com.teleteh.xplayer2.data.RecentEntry
@@ -184,6 +185,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         const val AUDIO_LANGUAGE_KEY = "audio_language"
         const val EXTRA_START_POSITION_MS = "start_position_ms"
         const val EXTRA_TITLE = "title"
+        /** The title and the start are what was kept, not what the source says now. */
+        const val EXTRA_FROM_HISTORY = "from_history"
         /** A poster the source named for this film; read only from an intent of our own. */
         const val EXTRA_POSTER_URL = "poster_url"
         /** Set by a list of films that stays open below the player: Back returns to it. */
@@ -362,6 +365,21 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     // Display id the Presentation is currently shown on (-1 = none). Used to tell apart "our
     // external panel went away" from any other display event.
     private var presentationDisplayId: Int = -1
+    /** The external screens that were on beside the one the film was put on. */
+    private var otherPanels: Set<Int> = emptySet()
+
+    /**
+     * Where the picture goes. A film held because its panel went away waits for that panel: a
+     * television that was there all along must not take it from glasses that were taken off.
+     */
+    private fun findPanel(): Display? {
+        // Some glasses only go dark when they are taken off, and keep their display.
+        val dark = presentation?.display?.let { !it.isValid || it.state == Display.STATE_OFF } == true
+        return DisplayUtils.findUltraWideExternalDisplay(
+            this, except = if (dark || panelLostAtMs != 0L) otherPanels else emptySet()
+        )
+    }
+
     private val uiHandler = Handler(Looper.getMainLooper())
     private var sourceUri: Uri? = null
     // Optional durable recents key (EXTRA_RECENT_URI) used when the play URI is ephemeral.
@@ -635,6 +653,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     private var sourceGeneration = 0L
     /** This source got as far as a picture or sound. */
     private var sourceOpened = false
+    /** See [settleSaved]. */
+    private var savedSettled = false
     private var resumePlayWhenReady = true
     private var pausedForLifecycle = false
     private var resumePositionMs: Long? = null
@@ -1039,6 +1059,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                     from.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)?.let { putExtra(Intent.EXTRA_STREAM, it) }
                 }
                 from.getStringExtra(EXTRA_TITLE)?.let { putExtra(EXTRA_TITLE, it.take(512)) }
+                putExtra(EXTRA_FROM_HISTORY, from.getBooleanExtra(EXTRA_FROM_HISTORY, false))
                 // Our own intents look foreign after a process restart, so keep the quality list too.
                 for (key in arrayOf(EXTRA_STREAM_LABELS, EXTRA_STREAM_URLS)) {
                     from.getStringArrayExtra(key)?.takeIf { a -> a.sumOf { it?.length ?: 0 } <= 32_768 }
@@ -1501,6 +1522,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         pictureWaitMs = 0L
         // Until this one has opened the film it knows no length, and must not save that.
         sourceOpened = false
+        savedSettled = false
         val variant = streamVariants.getOrNull(selectedVariantIndex)
         playerBuilder.setBandwidthMeter(autoBandwidthMeter(this))
         activeGlView()?.forgetStill()
@@ -1618,32 +1640,17 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 if (resumePos > 0L) {
                     exo.seekTo(resumePos)
                 }
-                // Initialize per-item shift toggle from recents
-                sbsShiftEnabled = recent?.sbsShiftEnabled ?: false
-                btnShiftRef?.isChecked = sbsShiftEnabled
+                // What was set for this film by hand. The boost is applied once the audio session is
+                // ready (see rebindLoudnessEnhancer); one never seen gets the default for its source.
+                takeSaved(recent, sourceUri ?: uri)
                 applySbsShiftIfNeeded()
-                // Initialize per-item resize mode from recents
-                resizeMode = recent?.resizeMode ?: 0
                 applyResizeMode()
-                // Restore a manual per-clip stereo choice if one was saved; otherwise auto-detect
-                // from the source layout on the first frame (see applyRenderMode). Start neutral
-                // so we never flash a wrong OU/SBS cut before detection.
-                manualStereoMode = recent?.let { StereoMode.restoreManual(it.stereoMode, it.stereoAuto) }
-                resolvedStereoMode = manualStereoMode
-                // Restore this clip's audio boost. For a clip we haven't seen before, online streams
-                // (VK/OK/YouTube/Yandex/DLNA/direct) default to a gentle loudness boost — they're
-                // commonly quiet, wide-dynamic-range cinema mixes (~ -20 LUFS), worse on the quieter
-                // glasses audio path; local files default to 0. Always user-overridable (0 = off),
-                // applied once the audio session is ready (see rebindLoudnessEnhancer).
                 if (!picksKnown || recentIsNewer) {
                     pickedAudio = recent?.audioTrack
                     pickedText = recent?.textTrack
                 }
                 picksKnown = true
                 tracksDue = true
-                volumeBoostMb = (recent?.volumeBoostMb ?: defaultBoostMbFor(sourceUri ?: uri))
-                    .coerceIn(0, 2400)
-                loudnessLevel?.surroundBoostDb = volumeBoostMb / 100.0
                 renderSourceIsSbs = false
                 renderDuplicateMono = false
                 applyRenderConfig()
@@ -1724,14 +1731,23 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                             cause, exo.currentPosition.coerceAtLeast(0L), reselect = isLocalUri && !cut
                         ))
                     }
+                    override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+                        // The length is known here before a place beyond it can end the film.
+                        if (player === exo && !sourceOpened) settleSaved(exo)
+                    }
                     override fun onPlaybackStateChanged(playbackState: Int) {
                         if (player === exo && playbackState == Player.STATE_READY) {
+                            if (!sourceOpened) settleSaved(exo)
                             if (!sourceOpened && partialFile.withoutIndex && !exo.isCurrentMediaItemSeekable) {
                                 AppNotice.show(this@PlayerActivity, R.string.playback_partial_file, Toast.LENGTH_LONG)
                             }
                             // Once for a source, not after every seek.
-                            if (!sourceOpened) lookForPoster()
+                            val firstTime = !sourceOpened
                             sourceOpened = true
+                            if (firstTime) {
+                                lookForPoster()
+                                matchGlassesToPicture()
+                            }
                             variantPlayed = true
                             if (playbackFailure != null) setPlaybackFailure(null)
                         }
@@ -2543,6 +2559,77 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         }
     }
 
+    /** The address of a page, or one with an identity of its own, does not go to another film. */
+    private fun atPlainWebAddress(): Boolean = sourceUri.let {
+        it != null && it == resolvedStreamUri && recentKeyUri == null && it.scheme?.lowercase() in setOf("http", "https")
+    }
+
+    /**
+     * Once for a film at a plain web address, when its length is known: is what was kept under this
+     * address about this film ([SavedFilms])? If not, it goes back to a film never seen, or to what
+     * was kept of this one under its address before.
+     */
+    private fun settleSaved(exo: ExoPlayer) {
+        val uri = sourceUri ?: return
+        if (savedSettled || !atPlainWebAddress()) return
+        val duration = exo.duration
+        if (duration == C.TIME_UNSET || duration <= 0 || exo.isCurrentMediaItemDynamic) return
+        savedSettled = true
+        // From the history a film comes with the title and the place that were kept there.
+        val fromHistory = intent?.getBooleanExtra(EXTRA_FROM_HISTORY, false) == true
+        val offered = if (fromHistory) null else intent?.getStringExtra(EXTRA_TITLE)
+        val settled = RecentStore(this).settle(OpenedFilm(uri.toString(), offered, duration)) ?: return
+        android.util.Log.i("XPlayer2", "Saved data: address had another film=${settled.replaced}, found=${settled.saved != null}")
+        val saved = settled.saved
+        if (settled.replaced || exo.currentPosition == 0L) exo.seekTo(saved?.lastPositionMs ?: 0L)
+        intent?.removeExtra(EXTRA_START_POSITION_MS)
+        takeSaved(saved, uri)
+        pickedAudio = saved?.audioTrack
+        pickedText = saved?.textTrack
+        if (!tracksDue) {
+            // They were chosen for the film before.
+            trackSelector?.let {
+                it.parameters = it.buildUponParameters()
+                    .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                    .build()
+            }
+            tracksDue = true
+            restorePickedTracks()
+        }
+        if (fromHistory) {
+            // The title was the other film's too, and it may name a 3D layout.
+            intent?.removeExtra(EXTRA_FROM_HISTORY)
+            intent?.removeExtra(EXTRA_TITLE)
+            currentResolvedTitle = null
+            exo.currentMediaItem?.let {
+                exo.replaceMediaItem(0, it.buildUpon().setMediaMetadata(MediaMetadata.EMPTY).build())
+            }
+            updateCenterTitle()
+            tryProbeTitleFromRetriever()
+        }
+        applyResizeMode()
+        applyRenderMode()
+        releaseLoudnessEnhancer()
+        rebindLoudnessEnhancer(exo.audioSessionId)
+        RemoteControlActivity.currentInstance?.syncControls()
+    }
+
+    /** What is kept of the film with its history entry, apart from its place and its tracks. */
+    private fun takeSaved(saved: RecentEntry?, source: Uri) {
+        sbsShiftEnabled = saved?.sbsShiftEnabled ?: false
+        btnShiftRef?.isChecked = sbsShiftEnabled
+        resizeMode = saved?.resizeMode ?: 0
+        // A manual choice only: without one the layout is found out again from the picture
+        // (see applyRenderMode). Neutral until then, so that no wrong cut flashes by.
+        manualStereoMode = saved?.let { StereoMode.restoreManual(it.stereoMode, it.stereoAuto) }
+        resolvedStereoMode = manualStereoMode
+        volumeBoostMb = (saved?.volumeBoostMb ?: defaultBoostMbFor(source)).coerceIn(0, 2400)
+        loudnessLevel?.surroundBoostDb = volumeBoostMb / 100.0
+    }
+
     private fun selectTrack(item: TrackMenuItem, trackType: Int) {
         val selector = trackSelector ?: return
         val exo = player ?: return
@@ -2584,7 +2671,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
 
     private fun tryShowExternalPresentation() {
         // Find external display for Presentation
-        val ext = DisplayUtils.findUltraWideExternalDisplay(this) ?: run {
+        val ext = findPanel() ?: run {
             // The glasses are off: the reconcile ends the film. Dropping the presentation here would
             // hide from it that there was one, and the film would go on on the phone.
             if (presentation != null) scheduleExternalReconcile()
@@ -2612,8 +2699,14 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         if (presentation?.isShowing == true &&
             presentation?.display?.displayId == ext.displayId &&
             presentation?.isWorldFixedDesktop == wantWorldFixed
-        ) return
+        ) {
+            // One may have been plugged in since.
+            otherPanels = DisplayUtils.othersBeside(this, ext)
+            return
+        }
 
+        // From a television to the glasses: whether they are in the right mode is a new question.
+        if (presentation != null && panelLostAtMs == 0L && presentationDisplayId != ext.displayId) autoSwitchedFor3d = false
         dismissPresentation()
 
         // Create Presentation and route video there
@@ -2645,6 +2738,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         presentationDisplayId = ext.displayId
         try {
             pres.show()
+            otherPanels = DisplayUtils.othersBeside(this, ext)
             presentationRetries = 0
             panelRefused = false
             uiHandler.removeCallbacks(presentationRetry)
@@ -2818,7 +2912,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     private fun scheduleExternalReconcile() {
         uiHandler.removeCallbacks(externalReconcile)
         // A film that is held for the glasses goes on as soon as they are there.
-        val back = panelLostAtMs != 0L && DisplayUtils.findUltraWideExternalDisplay(this) != null
+        val back = panelLostAtMs != 0L && findPanel() != null
         uiHandler.postDelayed(externalReconcile, if (back) PANEL_BACK_MS else ExternalPanelPolicy.RECONCILE_DEBOUNCE_MS)
     }
 
@@ -2831,7 +2925,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // must not leave the film to start on a window that no longer exists.
         if (player == null && presentation == null && !isPcLinkMode) return
         val dm = getSystemService(DisplayManager::class.java)
-        val ext = DisplayUtils.findUltraWideExternalDisplay(this)
+        val ext = findPanel()
         val extAlive = ext != null &&
             (dm?.getDisplay(ext.displayId)?.state ?: Display.STATE_ON) != Display.STATE_OFF
         if (extAlive) {
@@ -3384,6 +3478,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             return
         }
         if (presentation == null || modesToTry != null || panelLostAtMs != 0L || autoSwitchedFor3d) return
+        // What is known so far may be about another film. Asked again when this one has opened.
+        if (!savedSettled && !sourceOpened && atPlainWebAddress()) return
         // Right already. From here on 2D is somebody's choice, made with the glasses' own button.
         if (activeDisplayIsUltrawide()) {
             autoSwitchedFor3d = true
@@ -3472,7 +3568,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
      */
     private fun tryNextModeWhileAway(rest: List<Int>) {
         val away = android.os.SystemClock.uptimeMillis() - panelLostAtMs
-        if (away < NO_PICTURE_MS || DisplayUtils.findUltraWideExternalDisplay(this) != null) {
+        if (away < NO_PICTURE_MS || findPanel() != null) {
             uiHandler.postDelayed(modeCheck, PANEL_POLL_MS)
             return
         }

@@ -19,6 +19,6 @@ class XPlayerApp : Application() {
         XrealOneController.get(this).start()
         // Pictures of films that have left the history go with them. Not at once on a delete, which
         // can be undone.
-        PosterStore.prune(this) { RecentStore(this).getAll().map { it.uri } }
+        PosterStore.prune(this) { RecentStore(this).pictureKeys() }
     }
 }
