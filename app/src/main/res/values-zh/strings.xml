@@ -124,6 +124,11 @@
     <string name="smb_login_title">登录到 %s</string>
     <string name="smb_server_subtitle">网络硬盘 · %s</string>
     <string name="shared_one_of">正在打开其中一个共享文件</string>
+    <string name="shared_nothing">分享的内容中没有视频或链接</string>
+    <string name="playback_page_failure">此链接中没有视频。请复制视频本身的链接。</string>
+    <string name="network_searching">正在网络中查找媒体服务器和共享文件夹…</string>
+    <string name="network_nothing_found">网络中未找到任何内容。请确认服务器已开启并处于同一网络，或点按 + 添加共享。</string>
+    <string name="network_not_allowed">XPlayer2 无权访问本地网络。请在手机设置中允许：应用、XPlayer2、权限。</string>
     <string name="smb_login_forgotten">已删除保存的登录信息</string>
     <string name="smb_open_failed">无法打开共享：%s</string>
     <string name="network_enter_url_error">请先输入链接</string>

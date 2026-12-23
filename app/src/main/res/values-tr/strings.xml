@@ -114,6 +114,11 @@
     <string name="smb_login_title">Oturum açın: %s</string>
     <string name="smb_server_subtitle">Ağ sürücüsü · %s</string>
     <string name="shared_one_of">Paylaşılan dosyalardan biri açılıyor</string>
+    <string name="shared_nothing">Paylaştığınız içerikte video veya bağlantı yok</string>
+    <string name="playback_page_failure">Bu bağlantıda video yok. Videonun kendi bağlantısını kopyalayın.</string>
+    <string name="network_searching">Ağda medya sunucuları ve paylaşılan klasörler aranıyor…</string>
+    <string name="network_nothing_found">Ağda hiçbir şey bulunamadı. Sunucunun açık ve aynı ağda olduğunu kontrol edin veya paylaşım eklemek için + simgesine dokunun.</string>
+    <string name="network_not_allowed">XPlayer2 yerel ağı kullanamıyor. Telefon ayarlarından izin verin: Uygulamalar, XPlayer2, İzinler.</string>
     <string name="smb_login_forgotten">Kayıtlı giriş silindi</string>
     <string name="smb_open_failed">Paylaşım açılamıyor: %s</string>
     <string name="network_enter_url_error">Önce bir URL girin</string>

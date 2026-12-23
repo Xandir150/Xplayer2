@@ -124,6 +124,11 @@
     <string name="smb_login_title">Iniciar sesión en %s</string>
     <string name="smb_server_subtitle">Unidad de red · %s</string>
     <string name="shared_one_of">Abriendo uno de los archivos compartidos</string>
+    <string name="shared_nothing">No hay ningún video ni enlace en lo que compartió</string>
+    <string name="playback_page_failure">No hay ningún video en este enlace. Copie el enlace del propio video.</string>
+    <string name="network_searching">Buscando servidores multimedia y carpetas compartidas en la red…</string>
+    <string name="network_nothing_found">No se encontró nada en la red. Compruebe que el servidor está encendido y en la misma red, o toque + para agregar un recurso compartido.</string>
+    <string name="network_not_allowed">XPlayer2 no tiene permiso para usar la red local. Concédalo en los ajustes del teléfono: Aplicaciones, XPlayer2, Permisos.</string>
     <string name="smb_login_forgotten">Acceso guardado eliminado</string>
     <string name="smb_open_failed">No se puede abrir el recurso compartido: %s</string>
     <string name="network_enter_url_error">Introduzca una URL primero</string>

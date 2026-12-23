@@ -25,6 +25,7 @@ import androidx.viewpager2.widget.ViewPager2
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.tabs.TabLayoutMediator
+import com.teleteh.xplayer2.data.network.LocalNetworkAccess
 import com.teleteh.xplayer2.player.GlassesStage
 import com.teleteh.xplayer2.data.depth.DepthModelManager
 import com.teleteh.xplayer2.data.glasses.GlassesController
@@ -500,11 +501,8 @@ class MainActivity : AppCompatActivity() {
      * of the Network tab does nothing; the system stops showing the dialog after two refusals.
      */
     private fun requestLocalNetworkPermissionIfEnforced() {
-        if (Build.VERSION.SDK_INT < 37) return
-        val perm = "android.permission.ACCESS_LOCAL_NETWORK"
-        if (ContextCompat.checkSelfPermission(this, perm) ==
-            android.content.pm.PackageManager.PERMISSION_GRANTED) return
-        localNetworkPermissionLauncher.launch(perm)
+        if (LocalNetworkAccess.isAllowed(this)) return
+        localNetworkPermissionLauncher.launch(LocalNetworkAccess.PERMISSION)
     }
 
     private val notificationPermissionLauncher =

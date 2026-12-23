@@ -3,6 +3,8 @@ package com.teleteh.xplayer2.data.network
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -21,13 +23,18 @@ class DlnaDiscovery {
      * Searches for [WINDOW_MS], reporting each device once through [onDevice] (main thread).
      * [onSearchEnded] runs on the search thread when the listening window closes, however it ends,
      * so the caller can drop the multicast lock the moment replies can no longer arrive.
+     * [onAllRead] runs once more, when the devices found have been asked for their names as well.
      */
     fun discover(
         scope: CoroutineScope,
         lans: () -> List<Lan>,
         onSearchEnded: () -> Unit = {},
+        onAllRead: () -> Unit = {},
         onDevice: (NetworkItem.DlnaDevice) -> Unit
     ) {
+        // The descriptions are read past the end of the search: a slow NAS needs its time.
+        val reading = SupervisorJob(scope.coroutineContext[Job])
+        reading.invokeOnCompletion { onAllRead() }
         scope.launch(Dispatchers.IO) {
             try {
                 // From each local network: the default route may lead to mobile data or a VPN.
@@ -37,21 +44,24 @@ class DlnaDiscovery {
                 val seen = java.util.Collections.synchronizedSet(HashSet<String>())
                 val fetches = Semaphore(MAX_PARALLEL_FETCHES)
                 coroutineScope {
-                    for (socket in sockets) launch { socket.use { search(it, scope, seen, fetches, onDevice) } }
+                    for (socket in sockets) launch { socket.use { search(it, scope, reading, seen, fetches, onDevice) } }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 // No network to search in.
-            } finally {
-                onSearchEnded()
             }
+        }.invokeOnCompletion {
+            // Here and not in a finally: a search cancelled before it started has ended too.
+            onSearchEnded()
+            reading.complete()
         }
     }
 
     private fun search(
         socket: DatagramSocket,
         scope: CoroutineScope,
+        reading: Job,
         seen: MutableSet<String>,
         fetches: Semaphore,
         onDevice: (NetworkItem.DlnaDevice) -> Unit
@@ -90,7 +100,7 @@ class DlnaDiscovery {
                     if (seen.size < MAX_DEVICES && seen.add(location)) {
                         // Resolve device description in parallel so we don't block SSDP receive.
                         // Slow NAS can take 1-2s and would otherwise cost us subsequent packets.
-                        scope.launch(Dispatchers.IO) {
+                        scope.launch(Dispatchers.IO + reading) {
                             val info = fetches.withPermit { fetchDeviceInfo(location) }
                             if (info === NO_FILES) return@launch
                             withContext(Dispatchers.Main) {
