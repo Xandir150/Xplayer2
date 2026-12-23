@@ -18,7 +18,9 @@ data class VideoOutput(
     val splitForEyes: Boolean,
     val pixelAspect: Float,
     val packing: Packing,
-    val zoom: Float
+    val zoom: Float,
+    /** See [SourceLayoutRule.namesFullPair]. */
+    val namedFull: Boolean = false
 )
 
 /**
@@ -45,7 +47,7 @@ object RenditionRule {
         val eyeWidth = if (output.packing == Packing.SBS) width / 2 else width
         val eyeHeight = if (output.packing == Packing.OU) height / 2 else height
         val shape = if (output.packing == Packing.MONO) frameShape
-        else SourceLayoutRule.eyeAspect(frameShape, output.packing == Packing.SBS)
+        else SourceLayoutRule.eyeAspect(frameShape, output.packing == Packing.SBS, output.namedFull)
         // The largest rectangle of that shape in one eye's part of the screen, in panel pixels.
         val roomWidth = if (output.splitForEyes) output.width / 2f else output.width.toFloat()
         val roomHeight = output.height.toFloat()

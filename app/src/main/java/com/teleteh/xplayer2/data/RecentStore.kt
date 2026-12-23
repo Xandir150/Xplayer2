@@ -9,7 +9,13 @@ class RecentStore(context: Context) {
     private val app = context.applicationContext
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun getAll(): List<RecentEntry> = synchronized(LOCK) {
+    fun getAll(): List<RecentEntry> = everything().filterNot(SavedFilms::isMoved)
+
+    /** Under what the pictures of all films are kept, of those out of sight too. */
+    fun pictureKeys(): List<String> = everything().map { it.uri }
+
+    /** With the entries that wait for their film to turn up at another address. */
+    private fun everything(): List<RecentEntry> = synchronized(LOCK) {
         val json = prefs.getString(KEY_ITEMS, "")?.trim().orEmpty()
         if (json.isEmpty()) return@synchronized emptyList()
         try {
@@ -35,37 +41,43 @@ class RecentStore(context: Context) {
      */
     fun saveTitles(titlesByUri: Map<String, String>) = synchronized(LOCK) {
         if (titlesByUri.isEmpty()) return@synchronized
-        val current = getAll()
+        val current = everything()
         val updated = current.map { e -> titlesByUri[e.uri]?.let { e.copy(title = it) } ?: e }
         if (updated == current) return@synchronized
-        val arr = JSONArray()
-        updated.forEach { arr.put(it.toJson()) }
-        prefs.edit().putString(KEY_ITEMS, arr.toString()).apply()
+        write(updated)
     }
 
     fun upsert(newEntry: RecentEntry, maxItems: Int = 50) = synchronized(LOCK) {
-        val current = getAll().toMutableList()
-        val existingIdx = current.indexOfFirst { it.uri == newEntry.uri }
-        if (existingIdx >= 0) current.removeAt(existingIdx)
-        current.add(0, newEntry)
+        val (moved, shown) = everything().filter { it.uri != newEntry.uri }.partition(SavedFilms::isMoved)
+        val kept = (listOf(newEntry) + shown).take(maxItems) + moved.take(maxItems)
         // The oldest make room, and their pictures go with them.
-        while (current.size > maxItems) PosterStore.delete(app, current.removeAt(current.lastIndex).uri)
+        (shown + moved).filter { it !in kept }.forEach { PosterStore.delete(app, it.uri) }
+        write(kept)
+    }
+
+    /**
+     * Checks that what is kept under the address of [film] is about this film, and brings it from
+     * the film's address before, if it had another. Null when there was nothing to change.
+     */
+    internal fun settle(film: OpenedFilm): SettledFilm? = synchronized(LOCK) {
+        SavedFilms.settle(everything(), film)?.also { settled ->
+            write(settled.entries)
+            settled.pictureMoves.forEach { (from, to) -> PosterStore.move(app, from, to) }
+        }
+    }
+
+    private fun write(entries: List<RecentEntry>) {
         val arr = JSONArray()
-        current.forEach { arr.put(it.toJson()) }
+        entries.forEach { arr.put(it.toJson()) }
         prefs.edit().putString(KEY_ITEMS, arr.toString()).apply()
     }
 
     fun find(uri: String): RecentEntry? = getAll().firstOrNull { it.uri == uri }
 
     fun delete(uri: String) = synchronized(LOCK) {
-        val current = getAll().toMutableList()
-        val idx = current.indexOfFirst { it.uri == uri }
-        if (idx >= 0) {
-            current.removeAt(idx)
-            val arr = JSONArray()
-            current.forEach { arr.put(it.toJson()) }
-            prefs.edit().putString(KEY_ITEMS, arr.toString()).apply()
-        }
+        val current = everything()
+        val left = current.filter { it.uri != uri }
+        if (left.size < current.size) write(left)
     }
 
     fun clear() = synchronized(LOCK) {

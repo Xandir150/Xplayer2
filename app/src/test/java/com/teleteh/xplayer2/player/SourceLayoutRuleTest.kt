@@ -1,6 +1,8 @@
 package com.teleteh.xplayer2.player
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Telling a stereo pair from an ordinary picture by shape ([SourceLayoutRule]). */
@@ -79,6 +81,33 @@ class SourceLayoutRuleTest {
         assertEquals("half OU", 1.78f, SourceLayoutRule.eyeAspect(1.78f, sbs = false), 0.01f)
         assertEquals("full OU, scope", 2.39f, SourceLayoutRule.eyeAspect(1.195f, sbs = false), 0.01f)
         assertEquals("half OU, 4:3: not twice as flat", 1.33f, SourceLayoutRule.eyeAspect(1.33f, sbs = false), 0.01f)
+    }
+
+    @Test
+    fun `square and upright pictures in a pair keep their width`() {
+        assertEquals("full SBS, square eyes", 1f, SourceLayoutRule.eyeAspect(2f, sbs = true, namedFull = true), 0.01f)
+        assertEquals("full SBS, upright eyes", 0.5625f, SourceLayoutRule.eyeAspect(1.125f, sbs = true), 0.01f)
+        assertEquals("full OU, square eyes", 1f, SourceLayoutRule.eyeAspect(0.5f, sbs = false), 0.01f)
+        assertEquals("full OU, upright eyes", 0.5625f, SourceLayoutRule.eyeAspect(0.28125f, sbs = false), 0.01f)
+        assertEquals("half SBS of a 2:1 film", 2f, SourceLayoutRule.eyeAspect(2f, sbs = true), 0.01f)
+        assertEquals("half OU of an upright film", 0.5625f, SourceLayoutRule.eyeAspect(0.5625f, sbs = false), 0.01f)
+        assertEquals("half OU of a tall phone clip", 0.45f, SourceLayoutRule.eyeAspect(0.45f, sbs = false), 0.01f)
+    }
+
+    @Test
+    fun `a name says when each eye has a whole picture`() {
+        listOf(
+            "Trip_VR180.mp4", "dive 180x180 LR.mkv", "Film.Full-SBS.mkv", "clip_fsbs.mp4", "Film 3D Full Side by Side",
+            "reef_180_LR.mp4", "reef_LR_180.mp4", "reef_180_sbs.mp4", "Film.SBS.Full.mkv", "Film.Full.3D.SBS.mkv",
+            "Film.3DFSBS.mkv", "primary:Movies/Trip.VR180.mp4"
+        )
+            .forEach { assertTrue(it, SourceLayoutRule.namesFullPair(it)) }
+        listOf(
+            "Film.Half-SBS.mkv", "Film.HSBS.mkv", "Film.2180p.mkv", "Full Metal Jacket.mkv", "Elfsbsk.mp4",
+            "Film.SBS.Full HD.mkv", "Film.SBS.FullHD.mkv", "primary:VR180/Film.mkv", "VR180 Film.HSBS.mkv",
+            "Film.SBS.180min.mkv", null
+        )
+            .forEach { assertFalse("$it", SourceLayoutRule.namesFullPair(it)) }
     }
 
     @Test

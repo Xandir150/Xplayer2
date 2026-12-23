@@ -10,13 +10,13 @@ internal object StillCut {
         StereoFrameDetector().run { add(argb, width, height); judge() }
 
     /** Null when the whole frame is the picture. */
-    fun firstEye(width: Int, height: Int, layout: StereoMode): Eye? {
+    fun firstEye(width: Int, height: Int, layout: StereoMode, namedFull: Boolean = false): Eye? {
         if (layout == StereoMode.Off) return null
         val sbs = layout == StereoMode.Sbs
         val w = if (sbs) width / 2 else width
         val h = if (sbs) height else height / 2
         if (w < 2 || h < 2) return null
-        val aspect = SourceLayoutRule.eyeAspect(width.toFloat() / height, sbs)
+        val aspect = SourceLayoutRule.eyeAspect(width.toFloat() / height, sbs, namedFull)
         return Eye(w, h, (h * aspect).toInt().coerceAtLeast(1))
     }
 }

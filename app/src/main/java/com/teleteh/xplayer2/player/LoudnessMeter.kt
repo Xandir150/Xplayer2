@@ -7,10 +7,14 @@ import kotlin.math.tan
 
 /**
  * How loud a film is as a whole, in LUFS: the measure of ITU-R BS.1770 (K weighting, silence and
- * quiet passages left out). The past fades, quickly at first, so that a loud logo before a quiet
+ * quiet passages left out). Of 5.1 and 7.1, in Android's channel order, the speakers at the sides
+ * count 1.5 dB more and the subwoofer not at all, as the standard says. The past fades, quickly at first, so that a loud logo before a quiet
  * film is soon forgotten.
  */
-internal class LoudnessMeter(sampleRate: Int, private var channels: Int) {
+internal class LoudnessMeter(sampleRate: Int, channels: Int) {
+
+    var channels = channels
+        private set
 
     private var shelf = Biquad.highShelf(sampleRate, channels)
     private var highPass = Biquad.highPass(sampleRate, channels)
@@ -28,8 +32,18 @@ internal class LoudnessMeter(sampleRate: Int, private var channels: Int) {
 
     /** One sample of one channel, -1..1. After the last channel call [endFrame]. */
     fun add(channel: Int, sample: Float) {
+        val weight = weight(channel)
+        if (weight == 0.0) return
         val v = highPass.run(channel, shelf.run(channel, sample.toDouble()))
-        energy += v * v
+        energy += v * v * weight
+    }
+
+    // 5.1: FL FR FC LFE BL BR (the surrounds at the sides). 7.1: FL FR FC LFE BL BR SL SR.
+    private fun weight(channel: Int): Double = when {
+        channels < 6 -> 1.0
+        channel == 3 -> 0.0
+        channels == 6 && channel >= 4 || channel >= 6 -> SIDE_WEIGHT
+        else -> 1.0
     }
 
     /** True when there is a new measurement to read. */
@@ -91,6 +105,7 @@ internal class LoudnessMeter(sampleRate: Int, private var channels: Int) {
 
     private companion object {
         const val STEPS_PER_SECOND = 10
+        const val SIDE_WEIGHT = 1.41
         const val STEPS_PER_BLOCK = 4
         const val STEPS_PER_SCENE = 10
         const val SILENCE = -70.0

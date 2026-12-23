@@ -29,6 +29,38 @@ object SourceLayoutRule {
     private const val OU_MIN_ASPECT = 0.62f
     private const val OU_FULL_MAX_ASPECT = 1.25f
 
+    /** A full pair of 9:16 pictures side by side makes a 1.125 frame, which no film is. */
+    private val UPRIGHT_PAIR_SIDE_BY_SIDE = 1.06f..1.2f
+
+    /**
+     * Two square pictures stacked in full, and two 9:16 ones. A half pair of an upright 18:9 clip
+     * has the square frame too, but nobody makes one.
+     */
+    private val SQUARE_STACK = 0.48f..0.52f
+    private const val UPRIGHT_STACK_MAX_ASPECT = 0.32f
+
+    /**
+     * Two square pictures side by side make a 2:1 frame, and so does a squeezed pair of a 2:1
+     * film. Only the name can tell them apart: see [namesFullPair].
+     */
+    private val SQUARE_PAIR_SIDE_BY_SIDE = 1.96f..2.04f
+
+    private val FULL_PAIR_NAME = Regex(
+        "(?<![a-z0-9])(?:3d[ ._-]*)?(?:" +
+            "f[ ._-]*sbs|full[ ._-]*(?:3d[ ._-]*)?(?:sbs|side[ ._-]*by[ ._-]*side)|sbs[ ._-]*full(?![ ._-]*hd)" +
+            "|vr[ ._-]*180|180[ ._-]*(?:x[ ._-]*180|vr|sbs|lr|3dh)|(?:sbs|lr)[ ._-]*180" +
+            ")(?![a-z0-9])",
+        RegexOption.IGNORE_CASE
+    )
+    private val HALF_PAIR_NAME = Regex("(?<![a-z0-9])(?:3d[ ._-]*)?(?:h|half)[ ._-]*(?:sbs|side)", RegexOption.IGNORE_CASE)
+
+    /** Whether the name says that each eye has a whole picture, not a squeezed one. */
+    fun namesFullPair(name: String?): Boolean {
+        // A document's name can come with its folder.
+        val own = name?.substringAfterLast('/') ?: return false
+        return FULL_PAIR_NAME.containsMatchIn(own) && !HALF_PAIR_NAME.containsMatchIn(own)
+    }
+
     /**
      * [width] × [height] as displayed (rotation already applied); [rotationDegrees] is the
      * rotation the container asked for, 0 when it asked for none. [watched] says that the picture
@@ -60,9 +92,15 @@ object SourceLayoutRule {
     /**
      * The shape one eye should see. Half of the frame has it, unless that gives a shape no film
      * has: then both pictures were squeezed to fit an ordinary frame, and it is the frame's own.
+     * Square and upright pictures are known by frames that no squeezed pair has; [namedFull] is
+     * what the name says, see [namesFullPair], for the one frame where the shape is not enough.
      */
-    fun eyeAspect(frameAspect: Float, sbs: Boolean): Float {
+    fun eyeAspect(frameAspect: Float, sbs: Boolean, namedFull: Boolean = false): Float {
         val half = if (sbs) frameAspect / 2f else frameAspect * 2f
+        val squareOrUpright = if (sbs) frameAspect in UPRIGHT_PAIR_SIDE_BY_SIDE ||
+            (namedFull && frameAspect in SQUARE_PAIR_SIDE_BY_SIDE)
+        else frameAspect in SQUARE_STACK || (frameAspect > 0f && frameAspect < UPRIGHT_STACK_MAX_ASPECT)
+        if (squareOrUpright) return half
         // Two pictures stacked in full make a frame no wider than about 1.2. A wider one holds two
         // squeezed ones, and doubling a 4:3 frame would show it twice as flat as it was made.
         val squeezed = !sbs && frameAspect > OU_FULL_MAX_ASPECT

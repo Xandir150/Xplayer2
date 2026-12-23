@@ -1,5 +1,6 @@
 package com.teleteh.xplayer2.ui.util
 
+import com.teleteh.xplayer2.data.glasses.GlassesController
 import com.teleteh.xplayer2.ui.util.AppNotice
 import android.app.Activity
 import android.app.ActivityOptions
@@ -41,6 +42,8 @@ object DisplayUtils {
         val id: Int, val widthPx: Int, val heightPx: Int, val on: Boolean,
         /** Part of the device itself — a rear or cover screen — rather than something plugged in. */
         val builtIn: Boolean = false,
+        /** Known to be a pair of glasses, by the name it gives itself or by what is plugged in. */
+        val glasses: Boolean = false,
     )
 
     /**
@@ -60,11 +63,45 @@ object DisplayUtils {
      * lit, so with no glasses attached it was the only candidate — the film went to the back of
      * the phone, the remote came up as if glasses were on, and there was no way to simply watch
      * on the phone.
+     *
+     * Before all of that, a screen known to be glasses wins over a television or a monitor that
+     * is there as well, however large: the app is for watching in glasses.
      */
     fun pickExternal(candidates: List<Candidate>): Int? {
-        val usable = candidates.filter { it.on && !it.builtIn && it.widthPx > 0 && it.heightPx > 0 }
+        val on = candidates.filter { it.on && !it.builtIn && it.widthPx > 0 && it.heightPx > 0 }
+        val usable = on.filter { it.glasses }.ifEmpty { on }
         usable.firstOrNull { it.widthPx.toFloat() / it.heightPx >= ULTRAWIDE_RATIO }?.let { return it.id }
         return usable.maxByOrNull { it.widthPx.toLong() * it.heightPx }?.id
+    }
+
+    /**
+     * Whether a display is a pair of glasses by what its EDID says: "Air 2 Pro" made by MRG is an
+     * XREAL. Not every pair has a name we know, see [withGlassesFound].
+     */
+    fun isGlassesName(name: String?, manufacturer: String?): Boolean =
+        manufacturer.equals("MRG", ignoreCase = true) || GLASSES_NAME.containsMatchIn(name.orEmpty())
+
+    private val GLASSES_NAME = Regex("\\b(nreal|xreal|rokid|rayneo|viture)", RegexOption.IGNORE_CASE)
+
+    /**
+     * With glasses on USB and none known by name, the only screen of a size that glasses have is
+     * theirs. With two of that size nobody can tell, and neither is marked.
+     */
+    fun withGlassesFound(candidates: List<Candidate>, glassesOnUsb: Boolean): List<Candidate> {
+        if (!glassesOnUsb || candidates.any { it.glasses }) return candidates
+        val one = candidates.singleOrNull {
+            it.on && !it.builtIn && it.heightPx in setOf(1080, 1200) && it.widthPx in setOf(1920, 3840)
+        } ?: return candidates
+        return candidates.map { if (it === one) it.copy(glasses = true) else it }
+    }
+
+    private fun isGlassesDisplay(d: Display): Boolean {
+        val maker = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) d.deviceProductInfo?.manufacturerPnpId else null
+        } catch (_: Throwable) {
+            null
+        }
+        return isGlassesName(d.name, maker)
     }
 
     /**
@@ -106,7 +143,8 @@ object DisplayUtils {
         return n.equals(systemLabel?.trim(), ignoreCase = true) || n.equals("Built-in Screen", ignoreCase = true)
     }
 
-    fun findUltraWideExternalDisplay(context: Context): Display? {
+    /** The external displays, best described for [pickExternal]. */
+    private fun externalDisplays(context: Context): Pair<List<Display>, List<Candidate>> {
         val dm = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
         // Prefer presentation displays
         val displays = (dm.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
@@ -133,11 +171,24 @@ object DisplayUtils {
                 d.displayId, w, h,
                 on = d.isValid && d.state != Display.STATE_OFF,
                 builtIn = builtIn,
+                glasses = !builtIn && isGlassesDisplay(d),
             )
         }
-        val id = pickExternal(candidates) ?: return null
+        // With one screen there is nothing to tell apart.
+        val onUsb = candidates.count { it.on && !it.builtIn } > 1 && GlassesController.anyAttached(context)
+        return displays to withGlassesFound(candidates, onUsb)
+    }
+
+    /** The display the picture goes to, see [pickExternal]. Those in [except] are not considered. */
+    fun findUltraWideExternalDisplay(context: Context, except: Set<Int> = emptySet()): Display? {
+        val (displays, candidates) = externalDisplays(context)
+        val id = pickExternal(candidates.filter { it.id !in except }) ?: return null
         return displays.firstOrNull { it.displayId == id }
     }
+
+    /** The other external screens that are on beside [display]. */
+    fun othersBeside(context: Context, display: Display): Set<Int> = externalDisplays(context).second
+        .filter { it.on && !it.builtIn && it.id != display.displayId }.map { it.id }.toSet()
 
     fun startOnBestDisplay(activity: Activity, intent: Intent) {
         // Always launch on primary display (phone)

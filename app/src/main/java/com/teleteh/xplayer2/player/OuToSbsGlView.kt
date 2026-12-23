@@ -335,6 +335,12 @@ class OuToSbsGlView @JvmOverloads constructor(
         requestRender()
     }
 
+    /** What the film's name says of its pair: see [SourceLayoutRule.namesFullPair]. */
+    fun setNamedFullPair(full: Boolean) {
+        renderer.namedFullPair = full
+        requestRender()
+    }
+
     /** Tells the renderer the source video pixel dimensions so Auto mode preserves aspect. */
     fun updateVideoAspectRatio(width: Int, height: Int, pixelRatio: Float = 1f) {
         renderer.updateVideoAspectRatio(width, height, pixelRatio)
@@ -579,6 +585,8 @@ class OuToSbsGlView @JvmOverloads constructor(
         @Volatile private var rightEyeShiftNorm: Float = 0f
         @Volatile var perEyePadFrac: Float = 0f
         @Volatile private var resizeMode: Int = 0
+        /** See [SourceLayoutRule.namesFullPair]. */
+        @Volatile var namedFullPair = false
         @Volatile private var videoAspectRatio: Float = 16f / 9f
         // The same size in pixels, for [RESIZE_MODE_SOURCE_ASPECT]'s exact-integer fit
         // ([PcLinkFrameLayout]); 16:9 until told, like the ratio above, so the two never disagree.
@@ -960,7 +968,7 @@ class OuToSbsGlView @JvmOverloads constructor(
         private fun readStill(request: StillRequest) {
             val pair = sbsEnabled.get()
             val sbs = sourceIsSbs.get()
-            val aspect = if (pair) SourceLayoutRule.eyeAspect(videoAspectRatio, sbs) else videoAspectRatio
+            val aspect = if (pair) SourceLayoutRule.eyeAspect(videoAspectRatio, sbs, namedFullPair) else videoAspectRatio
             if (!(aspect > 0f)) return
             val long = request.longSide
             val width = if (aspect >= 1f) long else (long * aspect).toInt().coerceAtLeast(1)
@@ -1385,11 +1393,9 @@ class OuToSbsGlView @JvmOverloads constructor(
 
             val rect = pictureRect(eyeX, viewport[1], eyeWidth, viewport[3], Packing.OU)
 
-            val pad = (perEyePadFrac * rect.height).toInt().coerceAtMost(rect.height - 1)
-            val yAdj = if (fromTopHalf) rect.y + pad else rect.y
-            val hAdj = rect.height - pad
-
-            placeEye(FitRect(rect.x, yAdj, rect.width, hAdj), eyeX, viewport[1], eyeWidth, viewport[3])
+            val area = FitRect(eyeX, viewport[1], eyeWidth, viewport[3])
+            val shown = PictureFit.shifted(rect, area, perEyePadFrac, up = fromTopHalf)
+            placeEye(shown, eyeX, viewport[1], eyeWidth, viewport[3])
 
             val shift = if (left) leftEyeShiftNorm else rightEyeShiftNorm
             val base = if (fromTopHalf) 0.5f else 0f
@@ -1451,7 +1457,7 @@ class OuToSbsGlView @JvmOverloads constructor(
 
         /** The film's picture in the area at [x], [y] that one eye has: see [PictureFit]. */
         private fun pictureRect(x: Int, y: Int, width: Int, height: Int, packing: Packing): FitRect =
-            PictureFit.place(FitRect(x, y, width, height), resizeMode, videoAspectRatio, packing, pixelAspectFor(width))
+            PictureFit.place(FitRect(x, y, width, height), resizeMode, videoAspectRatio, packing, pixelAspectFor(width), namedFullPair)
 
         /**
          * [RESIZE_MODE_SOURCE_ASPECT]: where a cast lands, from [PcLinkFrameLayout], placed in

@@ -39,6 +39,8 @@
 
 - In 3D the film menus and short messages are shown to both eyes, in the same place.
 - "Auto" picture format keeps the shape of the film; it no longer stretches it over the screen.
+- 3D with square or upright pictures is no longer shown twice too wide, and the "Shift" switch no
+  longer squeezes over-under films.
 - After a list closes, the focus is back on the button that opened it. The "More" panel has a
   button for the 2D→3D depth.
 - Text in 3D forms can be typed with a remote: press OK on a field.
@@ -54,14 +56,18 @@
 
 - The list of sound tracks shows the language, the name and the format, such as Dolby Digital 5.1,
   and no bit rate.
-- The sound menu has no "Spatial audio" item any more. The app mixes 5.1 and 7.1 films to stereo
-  itself; a receiver still gets all the channels.
+- The sound menu has no "Spatial audio" item any more. Where the phone has spatial sound on for
+  the headphones, 5.1 and 7.1 films go through it, as loud as before. Otherwise the app mixes them
+  to stereo itself.
 - Quiet films play as loud as the others. The app measures the sound and raises it by up to 15 dB,
   without distorting loud scenes. Loud films stay as they are.
 - 5.1 and 7.1 films: the sound menu has a "Subwoofer" switch that adds the subwoofer channel to the
   stereo sound. It is off at first and is remembered.
 - HDR films have their real colours in the glasses, in 2D→3D and on the picture in the history. They
   were grey and washed out.
+- A film that runs on a television or a monitor moves to the glasses when you plug them in.
+- When a DLNA server gives its films new addresses, a film keeps its place, its tracks and its
+  picture, and no other film gets them.
 - A film stops when you take the glasses off, unplug them or go back to the library, and goes on
   from the same place later.
 - A partly downloaded mkv plays up to where it ends, and says so there.

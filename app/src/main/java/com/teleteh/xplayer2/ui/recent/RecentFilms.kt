@@ -59,6 +59,7 @@ internal fun Fragment.openRecent(entry: RecentEntry) {
     intent.putExtra(PlayerActivity.EXTRA_START_POSITION_MS, entry.lastPositionMs)
     // Pass the stored title so PlayerActivity starts with the correct display title
     intent.putExtra(PlayerActivity.EXTRA_TITLE, entry.title)
+    intent.putExtra(PlayerActivity.EXTRA_FROM_HISTORY, true)
     intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     DisplayUtils.startOnBestDisplay(requireActivity(), intent)
 }
