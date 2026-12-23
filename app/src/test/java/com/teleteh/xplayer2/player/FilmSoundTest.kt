@@ -481,4 +481,95 @@ class FilmSoundTest {
         assertTrue(rms(back, 0, 2, 0, 1) / rms(x, 0, 6, 0, 1) > before * 0.7)
         assertEquals(before, rms(back, 0, 2, 50, 59) / rms(x, 0, 6, 50, 59), before * 0.1)
     }
+
+    // --- How loud a film comes out, on each way it can go ---
+
+    /** Our stereo mix alone, before anything is raised. */
+    private fun folded(input: ShortArray, channels: Int): ShortArray {
+        val sound = StereoFolddownAudioProcessor({ false })
+        sound.configure(AudioProcessor.AudioFormat(rate, channels, C.ENCODING_PCM_16BIT))
+        sound.flush(AudioProcessor.StreamMetadata.DEFAULT)
+        val b = ByteBuffer.allocateDirect(input.size * 2).order(ByteOrder.nativeOrder())
+        b.asShortBuffer().put(input)
+        sound.queueInput(b)
+        val s = sound.output.asShortBuffer()
+        return ShortArray(s.remaining()).also { s.get(it) }
+    }
+
+    private fun longestAtFullScale(x: ShortArray, channels: Int): Int {
+        var longest = 0
+        for (c in 0 until channels) {
+            var run = 0
+            for (i in c until x.size step channels) {
+                run = if (abs(x[i].toInt()) >= 32760) run + 1 else 0
+                longest = maxOf(longest, run)
+            }
+        }
+        return longest
+    }
+
+    /** A network film gets this much boost unless the user chose another. */
+    private val onlineBoostDb = PlayerActivity.DEFAULT_ONLINE_BOOST_MB / 100.0
+
+    @Test
+    fun `films come out at the common loudness, or as near as the raise allows, on every way`() {
+        val target = LoudnessLevelAudioProcessor.TARGET_LUFS
+        // Written out: a lower limit would leave quiet films quiet.
+        val most = 15.0
+        // What the mix takes off every speaker, and surround for the spatialiser gets less.
+        val mixDown = 4.6
+        val reached = mutableSetOf<String>()
+        for (channels in listOf(2, 6, 8)) {
+            // Far too quiet, quiet, and loud.
+            for (db in listOf(-38.0, -22.0, -7.0)) {
+                val speakers = if (channels == 2) listOf(0, 1) else every.take(channels).filter { it != 3 }
+                val x = film(50, db, channels, speakers)
+                for (spatial in if (channels == 2) listOf(false) else listOf(false, true)) {
+                    for (boost in listOf(0.0, onlineBoostDb)) {
+                        val sound = Sound(rate).apply { this.spatial = spatial; this.boost = boost; setUp(channels) }
+                        val out = sound.play(x, channels)
+                        val plain = if (spatial || channels == 2) x else folded(x, channels)
+                        val before = loudnessOfAll(plain, sound.channelsOut, 35)
+                        val down = if (spatial) mixDown else 0.0
+                        // Raised to the target, within what may be raised; a loud film is left alone.
+                        val expected = minOf(maxOf(target, before - down), before - down + most) +
+                            // Ours to add only for surround that goes on; else the system's effect does.
+                            if (spatial) boost else 0.0
+                        val got = loudnessOfAll(out, sound.channelsOut, 35)
+                        val case = "$channels ch, film at $db dB, spatial $spatial, boost $boost"
+                        assertEquals(case, expected, got, 1.0)
+                        assertTrue("clipped: $case", longestAtFullScale(out, sound.channelsOut) < 4)
+                        if (abs(got - target - (if (spatial) boost else 0.0)) < 1.0) reached += "$channels $spatial"
+                    }
+                }
+            }
+        }
+        // The quiet film of each shape did reach the target, not only its limit.
+        assertEquals(setOf("2 false", "6 false", "6 true", "8 false", "8 true"), reached)
+    }
+
+    @Test
+    fun `a loud scene in a raised network film is not clipped on any way`() {
+        for (channels in listOf(2, 6, 8)) {
+            val speakers = if (channels == 2) listOf(0, 1) else every.take(channels).filter { it != 3 }
+            val x = film(40, -30.0, channels, speakers)
+            for (spatial in if (channels == 2) listOf(false) else listOf(false, true)) {
+                // A loud scene after half a minute of quiet, when the raise is at its largest. In the
+                // mix the speakers add up, and all of them in one phase at full scale do not fit
+                // before any raise (the mix cuts them, as it always did), so there they are quieter.
+                val peak = if (!spatial && channels > 2) 12000 else 32000
+                for (i in 35 * rate until 38 * rate) for (c in speakers) {
+                    x[i * channels + c] = (peak * sin(2 * PI * 200 * i / rate)).toInt().toShort()
+                }
+                val sound = Sound(rate).apply { this.spatial = spatial; boost = onlineBoostDb; setUp(channels) }
+                val out = sound.play(x, channels)
+                // It was raised: several times louder than it came, or than our mix of it.
+                val plain = if (spatial || channels == 2) x else folded(x, channels)
+                val quiet = rms(out, 0, sound.channelsOut, 25, 34) / rms(plain, 0, sound.channelsOut, 25, 34)
+                assertTrue("$channels ch, spatial $spatial: raised $quiet times only", quiet > 3.0)
+                val longest = longestAtFullScale(out, sound.channelsOut)
+                assertTrue("$channels ch, spatial $spatial: at the limit for $longest samples", longest < 4)
+            }
+        }
+    }
 }
