@@ -45,7 +45,6 @@
     <string name="remote_now_playing">正在播放</string>
     <string name="remote_ou_to_sbs">OU→SBS</string>
     <string name="remote_auto">自动</string>
-    <string name="remote_head_lock_off">3DoF 关闭</string>
     <string name="remote_head_lock_pinned">固定</string>
     <string name="remote_head_lock_follow">跟随</string>
     <string name="remote_recenter">居中</string>
@@ -330,7 +329,6 @@
 
     <!-- Remote redesign section captions -->
     <string name="remote_section_display">画面</string>
-    <string name="remote_section_audio">音频和字幕</string>
 
     <!-- Yandex Disk public-link browser -->
     <string name="yadisk_title">Yandex Disk</string>
@@ -389,4 +387,13 @@
     <string name="head_tabs_how">向左或向右转头</string>
     <string name="head_start_how">头向右肩倾斜并保持</string>
     <string name="head_back_how">头向左肩倾斜并保持</string>
+    <string name="remote_sound">声音</string>
+    <string name="remote_subtitles">字幕</string>
+    <string name="remote_picture">画面</string>
+    <string name="remote_format_title">格式与眼镜</string>
+    <string name="remote_pocket_short">口袋</string>
+    <string name="remote_aspect">画面比例</string>
+    <string name="remote_screen_3dof">3DoF 屏幕</string>
+    <string name="remote_boost">音量增强（dB）</string>
+    <string name="remote_more">更多</string>
 </resources>

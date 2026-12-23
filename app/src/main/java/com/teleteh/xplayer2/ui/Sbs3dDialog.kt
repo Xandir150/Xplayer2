@@ -20,6 +20,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import com.teleteh.xplayer2.R
 import com.google.android.material.button.MaterialButton
+import com.teleteh.xplayer2.ui.sheet.ChoiceSheet
 import com.google.android.material.color.MaterialColors
 import com.teleteh.xplayer2.ui.util.TvFocus
 
@@ -29,8 +30,9 @@ import com.teleteh.xplayer2.ui.util.TvFocus
  * A system dialog is a window of its own. [SbsMirrorLayout] mirrors the activity's content, but it
  * cannot reach into another window, so on a 32:9 screen a stock dialog stretches across both eyes.
  * This builder has the same fluent calls as the ones the app uses on `AlertDialog.Builder`. On a
- * normal screen it shows a normal `AlertDialog`. On an ultra-wide screen it builds its own dialog
- * with the content inside a [SbsMirrorLayout], so each eye gets a complete copy.
+ * normal screen a list of choices is a [ChoiceSheet] and everything else a normal `AlertDialog`.
+ * On an ultra-wide screen it builds its own dialog with the content inside a [SbsMirrorLayout], so
+ * each eye gets a complete copy.
  */
 object Sbs3dDialog {
 
@@ -48,6 +50,7 @@ object Sbs3dDialog {
         private var view: View? = null
         private var items: Array<out CharSequence>? = null
         private var itemListener: DialogInterface.OnClickListener? = null
+        private var checkedItem = -1
         private var positive: Pair<CharSequence, DialogInterface.OnClickListener?>? = null
         private var negative: Pair<CharSequence, DialogInterface.OnClickListener?>? = null
         private var onCancel: DialogInterface.OnCancelListener? = null
@@ -60,6 +63,9 @@ object Sbs3dDialog {
         fun setView(v: View?) = apply { view = v }
         fun setItems(labels: Array<out CharSequence>, l: DialogInterface.OnClickListener) =
             apply { items = labels; itemListener = l }
+        /** As [setItems], with the choice in force at [checked]. */
+        fun setSingleChoiceItems(labels: Array<out CharSequence>, checked: Int, l: DialogInterface.OnClickListener) =
+            apply { items = labels; checkedItem = checked; itemListener = l }
 
         fun setPositiveButton(text: CharSequence, l: DialogInterface.OnClickListener?) =
             apply { positive = text to l }
@@ -81,7 +87,24 @@ object Sbs3dDialog {
             return null
         }
 
-        fun show(): Dialog = if (mirrored) showMirrored() else showSystem()
+        fun show(): Dialog = when {
+            mirrored -> showMirrored()
+            // A sheet has no buttons: a swipe, Back and a tap outside are its "Cancel".
+            items != null && view == null && message == null && positive == null &&
+                negative?.second == null -> showSheet()
+            else -> showSystem()
+        }
+
+        private fun showSheet(): Dialog {
+            val sheet = ChoiceSheet(context, title)
+            items?.forEachIndexed { i, label ->
+                sheet.addChoice(label, i == checkedItem) { itemListener?.onClick(sheet, i) }
+            }
+            sheet.setOnCancelListener(onCancel)
+            sheet.setOnDismissListener(onDismiss)
+            sheet.show()
+            return sheet
+        }
 
         private fun showSystem(): Dialog {
             val b = AlertDialog.Builder(context)
@@ -168,7 +191,7 @@ object Sbs3dDialog {
                 val list = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
                 labels.forEachIndexed { i, label ->
                     val row = TextView(context).apply {
-                        text = label
+                        text = if (i == checkedItem) "✓ $label" else label
                         textSize = 16f
                         setTextColor(onSurface)
                         setPadding(dp(8), dp(12), dp(8), dp(12))

@@ -7,6 +7,7 @@
         android:id="@+id/rvRecent"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:tag="barPadding"
         android:clipToPadding="false"
         android:padding="8dp"
         android:focusable="true"
@@ -29,6 +30,8 @@
 
     <ScrollView
         android:id="@+id/emptyRecent"
+        android:tag="barPadding"
+        android:clipToPadding="false"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:fillViewport="true"

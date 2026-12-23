@@ -7,7 +7,7 @@
          surface — where the film remote puts a touchpad, a desktop puts the two numbers that
          answer "is this working right now";
        * the controls card below it, in the same tonal rows;
-       * Stop, centred below the settings.
+       * Stop, a red button beside the title.
 
      There is no transport row and no seekbar: a desktop has no timeline. -->
 <com.teleteh.xplayer2.ui.fold.FoldRemoteLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -48,6 +48,15 @@
             android:maxLines="1"
             android:ellipsize="end"
             android:text="@string/pclink_title" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnStop"
+            style="@style/Widget.XPlayer.RemoteStop"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginStart="8dp"
+            android:contentDescription="@string/pclink_disconnect"
+            app:icon="@drawable/ic_stop" />
     </LinearLayout>
 
     <!-- The surface: the live numbers, and the gestures for someone who cannot see the phone.
@@ -152,87 +161,78 @@
          them. One slim card directly under the pad, where a hand reaches for it while watching;
          gone entirely unless the PC granted input AND said it speaks these keys, so against an
          older server, or a session without input, the remote is exactly what it was. -->
-    <com.google.android.material.card.MaterialCardView
+    <com.teleteh.xplayer2.ui.fold.RemoteActionRow
         android:id="@+id/boxMedia"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginStart="16dp"
         android:layout_marginEnd="16dp"
         android:layout_marginBottom="10dp"
-        android:visibility="gone"
-        app:cardBackgroundColor="@color/rc_card"
-        app:cardCornerRadius="20dp"
-        app:cardElevation="0dp"
-        app:strokeColor="@color/rc_outline"
-        app:strokeWidth="1dp">
+        android:background="@drawable/remote_block_background"
+        android:paddingStart="4dp"
+        android:paddingEnd="4dp"
+        android:visibility="gone">
 
-        <com.teleteh.xplayer2.ui.fold.RemoteActionRow
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingStart="4dp"
-            android:paddingEnd="4dp">
+        <ImageButton
+            android:id="@+id/btnMediaPrevious"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:src="@android:drawable/ic_media_previous"
+            app:tint="@color/rc_on_surface"
+            android:scaleType="centerInside"
+            android:contentDescription="@string/pclink_media_previous" />
 
-            <ImageButton
-                android:id="@+id/btnMediaPrevious"
-                android:layout_width="wrap_content"
-                android:layout_height="48dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:src="@android:drawable/ic_media_previous"
-                app:tint="@color/rc_on_surface"
-                android:scaleType="centerInside"
-                android:contentDescription="@string/pclink_media_previous" />
+        <ImageButton
+            android:id="@+id/btnMediaPlayPause"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:src="@drawable/ic_media_play_pause_24"
+            app:tint="?attr/colorPrimary"
+            android:scaleType="centerInside"
+            android:contentDescription="@string/pclink_media_play_pause" />
 
-            <ImageButton
-                android:id="@+id/btnMediaPlayPause"
-                android:layout_width="wrap_content"
-                android:layout_height="48dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:src="@drawable/ic_media_play_pause_24"
-                app:tint="?attr/colorPrimary"
-                android:scaleType="centerInside"
-                android:contentDescription="@string/pclink_media_play_pause" />
+        <ImageButton
+            android:id="@+id/btnMediaNext"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:src="@android:drawable/ic_media_next"
+            app:tint="@color/rc_on_surface"
+            android:scaleType="centerInside"
+            android:contentDescription="@string/pclink_media_next" />
 
-            <ImageButton
-                android:id="@+id/btnMediaNext"
-                android:layout_width="wrap_content"
-                android:layout_height="48dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:src="@android:drawable/ic_media_next"
-                app:tint="@color/rc_on_surface"
-                android:scaleType="centerInside"
-                android:contentDescription="@string/pclink_media_next" />
+        <ImageButton
+            android:id="@+id/btnMediaVolumeDown"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:src="@drawable/ic_volume_down_24"
+            app:tint="@color/rc_on_surface"
+            android:scaleType="centerInside"
+            android:contentDescription="@string/pclink_media_volume_down" />
 
-            <ImageButton
-                android:id="@+id/btnMediaVolumeDown"
-                android:layout_width="wrap_content"
-                android:layout_height="48dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:src="@drawable/ic_volume_down_24"
-                app:tint="@color/rc_on_surface"
-                android:scaleType="centerInside"
-                android:contentDescription="@string/pclink_media_volume_down" />
+        <ImageButton
+            android:id="@+id/btnMediaVolumeUp"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:src="@drawable/ic_volume_up_24"
+            app:tint="@color/rc_on_surface"
+            android:scaleType="centerInside"
+            android:contentDescription="@string/pclink_media_volume_up" />
 
-            <ImageButton
-                android:id="@+id/btnMediaVolumeUp"
-                android:layout_width="wrap_content"
-                android:layout_height="48dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:src="@drawable/ic_volume_up_24"
-                app:tint="@color/rc_on_surface"
-                android:scaleType="centerInside"
-                android:contentDescription="@string/pclink_media_volume_up" />
-
-            <ImageButton
-                android:id="@+id/btnMediaMute"
-                android:layout_width="wrap_content"
-                android:layout_height="48dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:src="@drawable/ic_volume_mute_24"
-                app:tint="@color/rc_on_surface"
-                android:scaleType="centerInside"
-                android:contentDescription="@string/pclink_media_mute" />
-        </com.teleteh.xplayer2.ui.fold.RemoteActionRow>
-    </com.google.android.material.card.MaterialCardView>
+        <ImageButton
+            android:id="@+id/btnMediaMute"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:src="@drawable/ic_volume_mute_24"
+            app:tint="@color/rc_on_surface"
+            android:scaleType="centerInside"
+            android:contentDescription="@string/pclink_media_mute" />
+    </com.teleteh.xplayer2.ui.fold.RemoteActionRow>
 
     <ScrollView
         android:layout_width="match_parent"
@@ -731,21 +731,6 @@
                         android:visibility="gone" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnStop"
-                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:minHeight="48dp"
-                android:layout_gravity="center_horizontal"
-                android:text="@string/pclink_disconnect"
-                android:textAllCaps="false"
-                android:textColor="@color/rc_danger"
-                app:icon="@drawable/ic_stop"
-                app:iconTint="@color/rc_danger"
-                app:iconGravity="textStart"
-                app:strokeColor="@color/rc_danger" />
         </LinearLayout>
     </ScrollView>
 </com.teleteh.xplayer2.ui.fold.FoldRemoteLayout>

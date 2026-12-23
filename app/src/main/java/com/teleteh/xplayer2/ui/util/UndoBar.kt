@@ -39,7 +39,7 @@ object UndoBar {
         whenEmpty: () -> View?,
         undo: (shown: () -> Unit) -> Unit,
         gone: () -> Unit = {},
-        above: View? = activity.findViewById(R.id.bottomNav),
+        above: View? = activity.findViewById(R.id.bottomBar),
     ) {
         val remote = !list.isInTouchMode
         val bar = Snackbar.make(list, text, if (remote) REMOTE_MS else TOUCH_MS)

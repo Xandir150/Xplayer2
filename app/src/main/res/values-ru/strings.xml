@@ -45,7 +45,6 @@
     <string name="remote_now_playing">Воспроизводится</string>
     <string name="remote_ou_to_sbs">OU→SBS</string>
     <string name="remote_auto">Авто</string>
-    <string name="remote_head_lock_off">3DoF выкл</string>
     <string name="remote_head_lock_pinned">Закреплён</string>
     <string name="remote_head_lock_follow">Следует</string>
     <string name="remote_recenter">Центр</string>
@@ -354,7 +353,6 @@
 
     <!-- Remote redesign section captions -->
     <string name="remote_section_display">Изображение</string>
-    <string name="remote_section_audio">Звук и субтитры</string>
     <string name="remote_touchpad_hint">Тап — пауза / плей\nСвайп ⇆ — ±10 с\nСвайп ⇅ — громкость\nЭкран гаснет сам — коснитесь, чтобы разбудить</string>
     <string name="remote_page_handle_desc">Свайп или тап — переключить кнопки/тачпад</string>
     <string name="remote_button_page_hint">Тап — пауза / плей\nСвайп или двойной тап ⇆ — ±10 с</string>
@@ -399,4 +397,13 @@
     <string name="head_tabs_how">поворот влево или вправо</string>
     <string name="head_start_how">наклон к правому плечу и держать</string>
     <string name="head_back_how">наклон к левому плечу и держать</string>
+    <string name="remote_sound">Звук</string>
+    <string name="remote_subtitles">Субтитры</string>
+    <string name="remote_picture">Картинка</string>
+    <string name="remote_format_title">Формат и очки</string>
+    <string name="remote_pocket_short">В кармане</string>
+    <string name="remote_aspect">Пропорции кадра</string>
+    <string name="remote_screen_3dof">Экран в 3DoF</string>
+    <string name="remote_boost">Усиление громкости, дБ</string>
+    <string name="remote_more">Ещё</string>
 </resources>
