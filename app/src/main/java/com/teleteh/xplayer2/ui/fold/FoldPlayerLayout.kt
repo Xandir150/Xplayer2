@@ -16,6 +16,7 @@ class FoldPlayerLayout(
     private val playerView: PlayerView,
     private val glView: View?,
     private val enabled: () -> Boolean,
+    private val onFold: () -> Unit,
 ) {
     private var fold: FoldingFeature? = null
     private var wasSplit = false
@@ -40,9 +41,12 @@ class FoldPlayerLayout(
         FrameLayout.LayoutParams(it.layoutParams as FrameLayout.LayoutParams)
     }
 
+    /** Half folded, as on a table. The film has its own half then, and the window must not turn. */
+    val halfFolded: Boolean get() = fold?.state == FoldingFeature.State.HALF_OPENED
+
     fun start() {
         root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> refresh() }
-        observeFold(activity) { fold = it; refresh() }
+        observeFold(activity) { fold = it; refresh(); onFold() }
     }
 
     fun refresh() {

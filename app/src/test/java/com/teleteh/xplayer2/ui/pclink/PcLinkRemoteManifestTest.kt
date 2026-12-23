@@ -51,14 +51,6 @@ class PcLinkRemoteManifestTest {
     }
 
     @Test
-    fun `the player follows the device posture`() {
-        assertTrue(
-            "PlayerActivity must allow user orientations for tabletop and book postures",
-            activityAttributes(".player.PlayerActivity").contains("""android:screenOrientation="fullUser"""")
-        )
-    }
-
-    @Test
     fun `both remotes stay in portrait, since they are held like a phone`() {
         // Locked on purpose (d026bcf): the remotes are the handheld half of the glasses setup.
         for (name in listOf(".player.RemoteControlActivity", ".ui.pclink.PcLinkRemoteActivity")) {
