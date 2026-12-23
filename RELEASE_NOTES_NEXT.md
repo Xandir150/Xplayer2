@@ -52,6 +52,10 @@
 
 ## Films and links
 
+- The list of sound tracks shows the language, the name and the format, such as Dolby Digital 5.1,
+  and no bit rate.
+- The sound menu has no "Spatial audio" item any more. The app mixes 5.1 and 7.1 films to stereo
+  itself; a receiver still gets all the channels.
 - Quiet films play as loud as the others. The app measures the sound and raises it by up to 15 dB,
   without distorting loud scenes. Loud films stay as they are.
 - 5.1 and 7.1 films: the sound menu has a "Subwoofer" switch that adds the subwoofer channel to the

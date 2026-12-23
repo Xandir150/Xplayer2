@@ -27,8 +27,8 @@ internal fun filmSound(
  * Peaks that would go over full scale are turned down smoothly a few milliseconds ahead, so a loud
  * scene is not distorted. A film that is loud enough passes through with every sample unchanged.
  *
- * Runs after [StereoFolddownAudioProcessor]. Surround that goes on to a receiver or to the
- * platform's spatialiser is left alone: there the volume is theirs.
+ * Runs after [StereoFolddownAudioProcessor]. Surround that goes on to a receiver is left alone:
+ * there the volume is the receiver's.
  */
 @UnstableApi
 class LoudnessLevelAudioProcessor(private val log: (String) -> Unit = {}) : BaseAudioProcessor() {

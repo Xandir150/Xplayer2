@@ -1077,14 +1077,19 @@ class RemoteControlActivity : AppCompatActivity() {
         addGlassesModes(player, this@RemoteControlActivity, glasses) { hapticClick() }
     }
 
-    private fun showAudioSheet() = showSheet(R.string.dialog_audio_track_title) { player ->
-        val tracks = player.getAudioTracks()
-        val selected = player.getSelectedAudioTrackIndex()
-        val checked = tracks.indexOfFirst { it.second == selected }.coerceAtLeast(0)
-        tracks.forEachIndexed { i, (label, trackIndex) ->
+    private fun showAudioSheet() {
+        val shown = SoundSheetRows()
+        showSheet(R.string.dialog_audio_track_title) { player -> addSound(player, shown) }
+    }
+
+    private fun ChoiceSheet.addSound(player: PlayerActivity, shown: SoundSheetRows) {
+        val (tracks, checked) = shown.tracks(player.getAudioTracks(), player.getSelectedAudioTrackIndex())
+        tracks.forEachIndexed { i, (label, _) ->
             addChoice(label, i == checked) {
                 hapticClick()
-                player.selectAudioTrack(trackIndex)
+                // By its name: the list may be older than the player's.
+                player.getAudioTracks().firstOrNull { it.first == label }
+                    ?.let { player.selectAudioTrack(it.second) }
             }
         }
         // Lifts a quiet source.
@@ -1094,10 +1099,13 @@ class RemoteControlActivity : AppCompatActivity() {
             player.selectVolumeBoost(it)
             updateButtons()
         }
-        // Only for a film that has the channel and is made stereo here.
-        if (player.canAddSubwoofer()) {
+        // Only for a surround film that is made stereo here; the choice is kept meanwhile.
+        val subwoofer = shown.subwoofer(player.canAddSubwoofer())
+        if (subwoofer.shown) {
             addGroup()
-            addToggle(getString(R.string.subwoofer), player.isSubwooferEnabled()) {
+            addToggle(
+                getString(R.string.subwoofer), player.isSubwooferEnabled(), enabled = subwoofer.active
+            ) {
                 hapticClick()
                 player.setSubwooferEnabled(!player.isSubwooferEnabled())
             }
