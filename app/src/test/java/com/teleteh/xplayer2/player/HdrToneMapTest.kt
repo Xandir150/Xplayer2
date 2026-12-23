@@ -65,6 +65,45 @@ class HdrToneMapTest {
         assertTrue("green ${c[1]} blue ${c[2]}", c[1] < 0.12 && c[2] < 0.12)
     }
 
+    /** What `forScreen` of the shader takes from the table: four points of the cell. */
+    private fun fromTable(table: IntArray, r: Double, g: Double, b: Double): DoubleArray {
+        val n = HdrToneMap.SIZE
+        val at = doubleArrayOf(r, g, b).map { it * (n - 1) }
+        val corner = IntArray(3) { minOf(at[it].toInt(), n - 2) }
+        val part = DoubleArray(3) { at[it] - corner[it] }
+        val out = DoubleArray(3)
+        fun add(weight: Double) {
+            val pixel = table[corner[1] * n * n + corner[2] * n + corner[0]]
+            for (c in 0..2) out[c] += weight * (pixel ushr (10 * c) and 1023) / 1023.0
+        }
+        val order = (0..2).sortedByDescending { part[it] }
+        add(1 - part[order[0]])
+        for (i in 0..2) {
+            corner[order[i]]++
+            add(part[order[i]] - if (i < 2) part[order[i + 1]] else 0.0)
+        }
+        return out
+    }
+
+    @Test
+    fun `a grey ramp out of the table has no rings`() {
+        for (source in listOf(Source.PQ, Source.HLG)) {
+            val table = HdrToneMap.table(source)
+            var last = 0.0
+            // Every code of a 10-bit film.
+            for (code in 0..1023) {
+                val v = code / 1023.0
+                val c = fromTable(table, v, v, v)
+                assertEquals("$source $code", sdr(source, v)[0], c[0], 1.0 / 255)
+                // The rounded primaries leave a few greys of the table one 10-bit code apart.
+                assertEquals(c[0], c[1], 1.5 / 1023)
+                assertEquals(c[0], c[2], 1.5 / 1023)
+                assertTrue("$source falls at $code", c[0] >= last - 1.0 / 1023)
+                last = c[0]
+            }
+        }
+    }
+
     @Test
     fun `the table holds the colours where the shader looks for them`() {
         val n = HdrToneMap.SIZE
