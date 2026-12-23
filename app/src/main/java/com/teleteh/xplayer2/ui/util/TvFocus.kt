@@ -8,6 +8,8 @@ import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import androidx.viewpager2.widget.ViewPager2
+import com.google.android.material.floatingactionbutton.FloatingActionButton
 import com.teleteh.xplayer2.R
 
 /**
@@ -58,9 +60,29 @@ object TvFocus {
 
     /** Recursively apply [ring] to every Button / ImageButton under [root]. */
     fun applyToButtons(root: View) {
-        if (root is Button || root is ImageButton) ring(root)
+        if (root is FloatingActionButton) {
+            root.foreground = ContextCompat.getDrawable(root.context, R.drawable.pill_focus_ring)
+        } else if (root is Button || root is ImageButton) {
+            ring(root)
+        }
         if (root is ViewGroup) {
             for (i in 0 until root.childCount) applyToButtons(root.getChildAt(i))
+        }
+    }
+
+    /**
+     * The pager keeps its neighbour pages attached beside the visible one, and an arrow key found
+     * the buttons there: the focus left the screen. Only the page [current] may take it.
+     */
+    fun keepOnPage(pager: ViewPager2, current: Int = pager.currentItem) {
+        val pages = pager.getChildAt(0) as? RecyclerView ?: return
+        for (i in 0 until pages.childCount) {
+            val page = pages.getChildAt(i) as? ViewGroup ?: continue
+            page.descendantFocusability = if (pages.getChildAdapterPosition(page) == current) {
+                ViewGroup.FOCUS_BEFORE_DESCENDANTS
+            } else {
+                ViewGroup.FOCUS_BLOCK_DESCENDANTS
+            }
         }
     }
 

@@ -19,6 +19,7 @@ import coil3.request.placeholder
 import com.teleteh.xplayer2.R
 import com.teleteh.xplayer2.data.network.NetworkItem
 import com.teleteh.xplayer2.data.network.WebSourceType
+import com.teleteh.xplayer2.ui.util.TvFocus
 
 class NetworkAdapter(
     private val onClick: (NetworkItem) -> Unit,
@@ -100,6 +101,7 @@ class NetworkAdapter(
 
             deleteButton?.isFocusable = true
             deleteButton?.isFocusableInTouchMode = true
+            if (deleteButton != null && TvFocus.isTelevision(itemView.context)) TvFocus.ring(deleteButton)
             deleteButton?.setOnClickListener {
                 // Only the deletable rows have the button visible (SMB shares, remembered web sources).
                 when (val c = current) {

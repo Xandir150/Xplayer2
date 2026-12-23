@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Focus on a tab of the TV strip. Unlike tv_focus_ring it leaves the selected tab alone. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <shape android:shape="rectangle">
+            <stroke android:width="3dp" android:color="@color/focus_ring" />
+            <corners android:radius="12dp" />
+        </shape>
+    </item>
+</selector>

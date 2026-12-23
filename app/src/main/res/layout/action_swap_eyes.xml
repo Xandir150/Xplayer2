@@ -23,6 +23,8 @@
         android:paddingBottom="6dp"
         android:scaleType="fitCenter"
         android:background="@drawable/bg_toolbar_toggle_pill"
+        android:duplicateParentState="true"
+        android:foreground="@drawable/pill_focus_ring"
         android:importantForAccessibility="no"
         android:src="@drawable/ic_swap_eyes_frame_24" />
 </FrameLayout>
