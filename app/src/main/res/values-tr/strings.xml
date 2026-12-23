@@ -23,6 +23,9 @@
 
     <!-- Volume boost -->
     <string name="volume_boost_off">Ses yükseltme: kapalı</string>
+    <string name="subwoofer">Subwoofer</string>
+    <string name="subwoofer_on">Subwoofer: açık</string>
+    <string name="subwoofer_off">Subwoofer: kapalı</string>
     <string name="volume_boost_with_value">Ses yükseltme: +%1$d dB</string>
 
     <!-- Stereo modes -->

@@ -85,4 +85,18 @@ class SourceLayoutRuleTest {
         assertEquals(true, SourceLayoutRule.tooNarrowForPair(840, 720))
         assertEquals(false, SourceLayoutRule.tooNarrowForPair(860, 411))
     }
+
+    // "Auto" changes the size of the picture while a film plays: the glasses must not change their mode.
+    @Test
+    fun `every quality of one film is guessed alike`() {
+        val films = listOf(3840 to 1080, 1920 to 2160, 1920 to 1080, 1920 to 804, 1440 to 1080)
+        for ((width, height) in films) {
+            val expected = SourceLayoutRule.guess(width, height)
+            for (h in listOf(144, 240, 360, 480, 720, 1080, 1440, 2160)) {
+                // Widths as encoders make them: even numbers.
+                val w = (h.toLong() * width / height).toInt() and 1.inv()
+                assertEquals("$width x $height at $h", expected, SourceLayoutRule.guess(w, h))
+            }
+        }
+    }
 }

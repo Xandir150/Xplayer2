@@ -45,6 +45,9 @@
 -keep class org.bouncycastle.jcajce.provider.symmetric.AES$Mappings { public <init>(); }
 -keep class org.bouncycastle.jcajce.provider.symmetric.AES$AESCMAC { public <init>(); }
 
+# The player's log names the errors of a film by their class, so keep those names readable.
+-keepnames class * extends java.io.IOException
+
 # Release builds drop informational logging: every Log.v/d/i call (and the string building feeding
 # it) is removed by R8. Warnings and errors stay, they are the only trace of a field failure.
 # The rule applies to libraries too; debug builds are not minified and keep all logs.

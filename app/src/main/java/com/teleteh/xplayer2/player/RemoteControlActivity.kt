@@ -1084,6 +1084,13 @@ class RemoteControlActivity : AppCompatActivity() {
             player.selectVolumeBoost(it)
             updateButtons()
         }
+        // Only for a film that has the channel and is made stereo here.
+        if (player.canAddSubwoofer()) {
+            addToggle(getString(R.string.subwoofer), player.isSubwooferEnabled()) {
+                hapticClick()
+                player.setSubwooferEnabled(!player.isSubwooferEnabled())
+            }
+        }
     }
 
     private fun showSubtitleSheet() = showSheet(R.string.select_subtitle) { player ->
@@ -1129,7 +1136,7 @@ class RemoteControlActivity : AppCompatActivity() {
                 player.toggleTiltLock()
             }
         }
-        // Only sources with several qualities (VK, OK.ru).
+        // Only sources with several qualities.
         if (player.hasMultipleQualities()) {
             addSection(getString(R.string.quality))
             val current = player.getSelectedQualityIndex()

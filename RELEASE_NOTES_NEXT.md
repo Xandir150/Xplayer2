@@ -44,6 +44,8 @@
   headphones and glasses that support it.
 - Quiet films play as loud as the others. The app measures the sound and raises it by up to 15 dB,
   without distorting loud scenes. Loud films stay as they are.
+- 5.1 and 7.1 films: the sound menu has a "Subwoofer" switch that adds the subwoofer channel to the
+  stereo sound. It is off at first and is remembered.
 - HDR films have their real colours in the glasses, in 2D→3D and on the picture in the history. They
   were grey and washed out.
 - A film stops when you take the glasses off, unplug them or go back to the library, and goes on
@@ -53,6 +55,15 @@
 - The same link can be opened again after the film was closed.
 - Back from a film opened in a VK, Yandex Disk or Mail list returns to that list.
 - Films run more evenly in the glasses: each frame is shown at its own moment.
+- A film from a media server, a network drive or a link is held up to a minute ahead, so a short
+  pause of the network does not stop it. A film from your home network that did stop gathers
+  10 seconds before it goes on.
+- Streams with several qualities (YouTube, VK, OK, Yandex Disk, HLS and DASH links) start at once
+  in a smaller picture and get sharper in a few seconds, as fast as your link allows. In VK, OK and
+  Yandex Disk this is the new "Auto" quality: the fixed ones are still in the list, and the player
+  goes to them by itself if Auto does not play.
+- YouTube goes up to 4K, and videos longer than about 18 minutes follow the link too.
+- 4K films from OK open in 4K again: the player took the 1440p file and called it 2160p.
 
 ## Network
 
