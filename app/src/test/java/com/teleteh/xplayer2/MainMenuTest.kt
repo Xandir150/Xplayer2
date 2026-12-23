@@ -68,7 +68,7 @@ class MainMenuTest {
     /** Both states have a spoken name in every language the app has. */
     @Test
     fun `every locale can say which way the eyes are`() {
-        for (values in listOf("values", "values-ru", "values-es", "values-zh")) {
+        for (values in listOf("values", "values-ru", "values-es", "values-zh", "values-tr", "values-ja")) {
             val strings = resource("$values/strings.xml")
             assertTrue("$values lacks swap_eyes_off", strings.contains("""<string name="swap_eyes_off">"""))
             assertTrue("$values lacks swap_eyes_on", strings.contains("""<string name="swap_eyes_on">"""))

@@ -1,0 +1,397 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="press_back_again_to_exit">終了するには、もう一度「戻る」を押してください</string>
+
+    <!-- Tabs -->
+    <string name="tab_recent">最近</string>
+    <string name="tab_files">ファイル</string>
+    <string name="tab_network">ネット</string>
+    <string name="tab_pc_mirror">PC-Mirror</string>
+
+    <!-- Player menu -->
+    <string name="menu_audio">音声トラック</string>
+    <string name="menu_subtitle">字幕</string>
+    <string name="menu_stereo">ステレオモード</string>
+    <string name="menu_stereo_short">SBS</string>
+    <string name="menu_back">戻る</string>
+    <string name="select_audio_track">音声トラックを選択</string>
+    <string name="select_subtitle">字幕を選択</string>
+    <string name="quality">画質</string>
+    <string name="subtitle_off">オフ</string>
+    <string name="subtitle_none">字幕はありません</string>
+    <string name="subtitle_forced">強制字幕</string>
+
+    <!-- Volume boost -->
+    <string name="volume_boost_off">音量ブースト: オフ</string>
+    <string name="subwoofer">サブウーファー</string>
+    <string name="volume_boost_with_value">音量ブースト: +%1$d dB</string>
+
+    <string name="sbs_toggle_description">画面を両目に表示</string>
+
+    <!-- Player controls overlay -->
+    <string name="player_more">その他の再生オプション</string>
+    <string name="player_back">戻る</string>
+    <string name="player_ou_to_sbs">OU➤SBS</string>
+    <string name="player_auto">自動</string>
+    <string name="player_shift">位置補正</string>
+    <string name="player_rewind">10秒戻る</string>
+    <string name="player_play_pause">再生 / 一時停止</string>
+    <string name="player_forward">10秒進む</string>
+
+    <!-- Remote control -->
+    <string name="remote_now_playing">再生中</string>
+    <string name="remote_ou_to_sbs">OU→SBS</string>
+    <string name="remote_auto">自動</string>
+    <string name="remote_head_lock_pinned">固定</string>
+    <string name="remote_head_lock_follow">追従</string>
+    <string name="remote_recenter">中央へ</string>
+    <string name="remote_screen_size">サイズ %1$d%%</string>
+    <string name="remote_screen_smaller">画面を小さく</string>
+    <string name="remote_screen_larger">画面を大きく</string>
+    <string name="remote_tilt_lock">寝ながら視聴</string>
+    <string name="remote_curved">湾曲</string>
+    <string name="remote_lock_screen">画面をロック</string>
+    <string name="remote_lock">ロック</string>
+    <string name="remote_depth">奥行き %1$d%%</string>
+    <string name="remote_depth_less">奥行きを弱く</string>
+    <string name="remote_depth_more">奥行きを強く</string>
+    <string name="remote_lock_hint">ロックアイコンを長押しで解除</string>
+    <string name="remote_pocket_mode">ポケットモード</string>
+    <string name="remote_pocket_hint">スマートフォンの上部を覆うと（ポケットに入れる、伏せて置く）、グラスの再生はそのままで、スマートフォンの画面が消えます。電源ボタンを押すとグラスの再生も止まります。</string>
+    <string name="remote_shift">位置補正</string>
+    <string name="swap_eyes_off">左右の映像を入れ替える（オフ）</string>
+    <string name="swap_eyes_on">左右の映像を入れ替え中（オン）</string>
+    <string name="remote_lazy3d">2D→3D</string>
+    <string name="remote_audio_track">音声トラック</string>
+    <string name="remote_stop_playback">再生を停止</string>
+
+    <!-- Glasses -->
+    <string name="glasses_mode">グラスのモード</string>
+    <string name="remote_glasses">グラス: %1$s</string>
+    <string name="glasses_mode_title">グラスの表示モード</string>
+    <string name="glasses_mode_current">現在: %1$s（タップで切り替え）</string>
+    <string name="glasses_mode_2d">2D %1$dHz</string>
+    <string name="glasses_mode_3d_sbs">3D SBS %1$dHz</string>
+    <string name="glasses_mode_2d_plain">2D</string>
+    <string name="glasses_mode_3d_plain">3D（SBS）</string>
+    <string name="glasses_needs_permission">グラスを使うにはUSBの許可が必要です</string>
+    <string name="glasses_not_3d_warning">グラスが3Dモードになっていないようです。映像が正しく見えません。グラスを3D（SBS）モードに切り替えてください。</string>
+    <string name="glasses_send_failed">グラスのモードを切り替えられませんでした</string>
+    <string name="glasses_brand_unsupported">グラスの表示モードの切り替えには非公開の%1$s SDKが必要ですが、このアプリには含まれていません。グラス本体のメニューでモードを切り替えてください。</string>
+    <string name="glasses_xbx_title">%1$sで3Dを使う</string>
+    <string name="glasses_xbx_dont_show">今後表示しない</string>
+    <string name="glasses_xbx_manual">このグラスはXPlayer2から3Dに切り替えられません。グラスのXボタンを使ってください。\n\n1. 3Dにするには、Xを約1秒長押しします。短く押すとグラスのメニューが開きます。グラスはフル幅の3D（3840 × 1080）になり、XPlayer2は3D映画とLazy 3Dをフル解像度で表示します。\n2. 3D中にXを短く押すとハーフ幅になります。XPlayer2はハーフ幅に対応していません（映像が崩れます）。もう一度Xを押すとフル幅に戻ります。\n3. 2Dに戻すには、もう一度Xを長押しします。グラスを抜いても3Dはオフになります。\n4. 手順1のあと画面が真っ暗になる場合、このスマートフォンは3840 × 1080を出力できません。Xを長押しして2Dに戻すか、グラスを抜いてください。\n\n音声: グラスはケーブル経由で音を再生します。スマートフォンから音が出る場合は、スマートフォンの「メディアの出力」（または「音声出力」）を開き、「ディスプレイデバイス」を選んでください。</string>
+    <string name="glasses_rayneo_manual">RayNeo Airの2D/3Dはグラス本体で切り替えます。左のつるの音量ボタンと右のつるの明るさボタンを同時に押してください。接続を外すと3Dは自動でオフになります。</string>
+    <string name="glasses_not_connected">対応するXRグラスがUSBに見つかりません。グラス（%1$s）を接続し、確認が出たらUSBアクセスを許可してください。</string>
+    <string name="glasses_not_connected_companion">XPlayer2はこのグラスをUSBで操作できません。Pocket TVのように、グラスが本体の画面になるデバイスでは正常な動作です。2D/3Dはグラスのボタンで切り替えてください。画面が32:9のときは、両目用に左右並びで表示します。</string>
+    <string name="glasses_fallback_name">グラス</string>
+
+    <!-- PC Link -->
+    <string name="pclink_get_desktop_app">PC用アプリが必要ですか？ xplayer2.app/#pclink から入手できます</string>
+    <!-- Lazy 3D -->
+    <string name="depth_model_confirm_data">2D→3D変換モデル（約65 MB）をダウンロードしますか？通信料がかかる場合があります。</string>
+    <string name="depth_model_download">ダウンロード</string>
+    <string name="lazy3d_downloading">2D→3D深度モデル（約65 MB）をダウンロード中…</string>
+    <string name="lazy3d_downloaded">2D→3D深度モデルの準備ができました</string>
+    <string name="lazy3d_download_failed_host">%1$sから3Dモデルをダウンロードできませんでした。接続を確認してください</string>
+    <string name="lazy3d_thermal_reduced">本体が熱くなっているため、2D→3Dの品質を下げました</string>
+    <string name="lazy3d_thermal_paused">本体を冷ますため、2D→3Dの深度更新を一時停止しました</string>
+
+    <string name="depth_model_picker_title">2D→3D — 深度モデル</string>
+    <string name="depth_model_label_midas">MiDaS small — 高速（現在の標準）</string>
+    <string name="depth_model_label_v_model">V-Model — 独自のDA-V2蒸留モデル（ベータ版）</string>
+
+    <!-- Network -->
+    <string name="network_enter_url">動画のリンク</string>
+    <string name="network_smb_user">ユーザー名（任意）</string>
+    <string name="network_smb_password">パスワード</string>
+    <string name="network_smb_domain">ドメイン（任意）</string>
+    <string name="smb_login_title">%sにサインイン</string>
+    <string name="smb_server_subtitle">ネットワークドライブ · %s</string>
+    <string name="shared_one_of">共有されたファイルのうち1つを開きます</string>
+    <string name="shared_nothing">共有された内容に動画やリンクがありません</string>
+    <string name="playback_page_failure">このリンクには動画がありません。動画そのもののリンクをコピーしてください。</string>
+    <string name="network_nothing_found">何も見つかりません。サーバーの電源が入っていて、同じネットワークにあることを確認してください。</string>
+    <string name="network_not_allowed">XPlayer2はローカルネットワークを使えません。スマートフォンの設定の「アプリ」→「XPlayer2」→「権限」で許可してください。</string>
+    <string name="smb_login_forgotten">保存したログイン情報を削除しました</string>
+    <string name="network_enter_url_error">先にURLを入力してください</string>
+    <string name="network_url_invalid">URLが正しくありません</string>
+    <string name="network_open_failed">開けませんでした: %1$s</string>
+    <string name="dlna_list_truncated">フォルダが大きすぎるため、最初の項目だけを表示しています</string>
+    <string name="list_incomplete">このフォルダの一部を読み込めず、一覧は不完全です</string>
+
+    <!-- PC Link -->
+    <string name="pclink_title">PC Link</string>
+    <string name="pclink_manual_ip_hint">PCのIPアドレス</string>
+    <string name="pclink_connect">接続</string>
+    <string name="pclink_discovered_label">ネットワーク上で見つかったPC</string>
+    <string name="pclink_refresh">更新</string>
+    <string name="pclink_empty">コンピューターでXPlayer Linkを起動すると、ここに表示されます</string>
+    <string name="pclink_connecting">接続中…</string>
+    <string name="pclink_invalid_host">正しいIPアドレスかホスト名を入力してください</string>
+    <string name="pclink_error_ipv6_unsupported">IPv6アドレスにはまだ対応していません。XPlayer Linkに表示されるIPv4アドレスを使ってください</string>
+    <string name="pclink_manual_unreachable">そのアドレスのXPlayer Linkに接続できませんでした</string>
+    <string name="pclink_recentered">画面を中央に戻しました</string>
+    <string name="pclink_audio_on">音声: グラス</string>
+    <string name="pclink_audio_muted">音声: コンピューター</string>
+    <string name="pclink_ended_for_playback">PC Linkを切断しました</string>
+
+    <string name="pclink_add_pc">コンピューターを追加</string>
+    <string name="pclink_disconnect">切断</string>
+    <string name="pclink_state_connecting">接続中…</string>
+    <string name="pclink_state_streaming">グラスに配信中</string>
+    <string name="pclink_state_streaming_clear">グラスに配信中（暗号化なし）</string>
+    <string name="pclink_state_reconnecting">再接続中…</string>
+    <string name="pclink_state_failed">切断されました</string>
+
+    <string name="pclink_stat_fps">フレーム</string>
+    <string name="pclink_stat_bitrate">ビットレート</string>
+
+    <string name="pclink_stats_details">詳細</string>
+    <string name="pclink_details_show">詳細を表示</string>
+    <string name="pclink_details_hide">詳細を隠す</string>
+    <string name="pclink_stat_latency">ネットワーク遅延</string>
+    <string name="pclink_stat_format">配信形式</string>
+    <string name="pclink_stat_media_encryption">映像と音声</string>
+    <string name="pclink_value_encrypted">暗号化あり</string>
+    <string name="pclink_value_not_encrypted">暗号化なし</string>
+    <string name="pclink_media_downgraded">映像と音声が暗号化されなくなりました。PCのXPlayer Linkが古いバージョンです。</string>
+    <string name="pclink_stat_dropped">破棄フレーム</string>
+    <string name="pclink_stat_audio_output">音声出力</string>
+    <string name="pclink_stat_audio_buffer">音声バッファ</string>
+    <string name="pclink_stat_skew">映像と音声のずれ</string>
+    <string name="pclink_stat_audio_dropouts">音切れ</string>
+
+    <string name="pclink_value_fps">%1$s fps</string>
+    <string name="pclink_value_mbps">%1$s Mbps</string>
+    <string name="pclink_value_ms">%1$s ms</string>
+    <string name="pclink_value_format">%1$s · %2$d×%3$d · %4$s</string>
+    <string name="pclink_value_audio_format">%1$d kHz · %2$d ch</string>
+    <string name="pclink_value_none">—</string>
+
+    <string name="pclink_section_audio">音声</string>
+    <string name="pclink_audio_to_glasses">音声: グラス</string>
+    <string name="pclink_audio_to_computer">音声: コンピューター</string>
+    <string name="pclink_audio_hint_glasses">ここで聞いている間、コンピューターは消音されます</string>
+    <string name="pclink_audio_hint_computer">音声はコンピューターで再生されています</string>
+    <string name="pclink_audio_none">このPCは音声を送っていません</string>
+
+    <string name="pclink_paired_no_address">アドレスはまだ記録されていません</string>
+    <string name="pclink_paired_unreachable">そのコンピューターに接続できませんでした。XPlayer Linkが動作していることを確認してください。</string>
+    <string name="pclink_open_remote">リモコンを開く</string>
+
+    <string name="pclink_primary_prompt">このデバイスの画面はグラスだけですか？PC Linkはこの画面にデスクトップを表示します。</string>
+    <string name="pclink_use_primary">この画面を使う</string>
+    <string name="pclink_needs_glasses_title">グラスを接続してください</string>
+    <string name="pclink_needs_glasses_body">PC Linkはコンピューターの画面をXRグラスに映します。グラスをこのスマートフォンに接続して（または外部ディスプレイを接続して）、もう一度お試しください。</string>
+
+    <string name="pclink_recenter">画面を中央に戻す</string>
+    <string name="pclink_remote_surface_hint">上下にドラッグで音量\n長押しで中央に戻す</string>
+
+    <string name="pclink_section_input">PCを操作</string>
+    <string name="pclink_input_control">マウスとキーボード</string>
+    <string name="pclink_input_absolute">パッドを画面として使う</string>
+    <string name="pclink_input_keyboard">PCに入力</string>
+    <string name="pclink_input_mouse_speed">マウスの速度</string>
+    <string name="pclink_input_hint_ready">ドラッグで移動、タップでクリック、2本指でスクロール</string>
+    <string name="pclink_input_hint_absolute">パッドをタップした位置にカーソルを移動します</string>
+    <string name="pclink_input_hint_captured">マウスをキャプチャ中。「戻る」で解除します</string>
+    <string name="pclink_input_hint_not_encrypted">この接続は暗号化されていないため、操作はオフです。このPCの登録を削除して、もう一度ペアリングしてください。</string>
+    <string name="pclink_input_hint_operator_off">PCのXPlayer Linkの設定で、マウスとキーボードの操作をオンにしてください。</string>
+    <string name="pclink_input_surface_hint">ドラッグで移動 · タップでクリック\n2本指でスクロール</string>
+
+    <string name="pclink_section_depth">3Dの奥行き</string>
+    <string name="pclink_depth_strength">効果の強さ</string>
+    <string name="pclink_depth_convergence">画面の距離</string>
+    <string name="pclink_depth_reset">初期値に戻す</string>
+    <string name="pclink_depth_off">PCのXPlayer Linkで3Dがオフになっています</string>
+
+    <string name="pclink_stat_pc_capture">PCキャプチャ</string>
+    <string name="pclink_stat_pc_encode">PCエンコード</string>
+    <string name="pclink_stat_pc_encode_time">PCエンコード時間</string>
+    <string name="pclink_stat_pc_sent">PC送信</string>
+
+    <string name="pclink_media_previous">前のトラック</string>
+    <string name="pclink_media_play_pause">PCで再生 / 一時停止</string>
+    <string name="pclink_media_next">次のトラック</string>
+    <string name="pclink_media_volume_down">PCの音量を下げる</string>
+    <string name="pclink_media_volume_up">PCの音量を上げる</string>
+    <string name="pclink_media_mute">PCを消音</string>
+
+    <!-- PC Link pairing -->
+    <string name="pclink_pair_title">「%1$s」とペアリングしますか？</string>
+    <string name="pclink_pair_body">PCに同じコードが表示されていることを確認してください:</string>
+    <string name="pclink_pair_hint">コードが違う場合や、PCにコードが表示されない場合は「キャンセル」をタップしてください。</string>
+    <string name="pclink_pair_code_description">ペアリングコード</string>
+    <string name="pclink_pair_accept">ペアリング</string>
+    <string name="pclink_pairing_progress">ペアリング中…</string>
+    <string name="pclink_authenticating">このPCを確認中…</string>
+    <string name="pclink_paired_badge">ペアリング済み</string>
+
+    <string name="pclink_pair_cancelled">ペアリングはキャンセルされました。</string>
+    <string name="pclink_pair_failed">ペアリングに失敗しました。もう一度お試しください。</string>
+    <string name="pclink_pair_busy">そのPCは別のデバイスとペアリング中です。</string>
+    <string name="pclink_pair_rate_limited">試行回数が多すぎます。しばらく待ってからお試しください。</string>
+    <string name="pclink_pair_version">このPCにはXPlayerの新しいバージョンが必要です。</string>
+    <string name="pclink_pair_timeout">時間内に承認されませんでした。もう一度お試しください。</string>
+    <string name="pclink_pair_lost">そのPCとの接続が切れました。</string>
+    <string name="pclink_auth_failed">このPCを確認できませんでした。ネットワークが妨害されているか、ペアリング情報が壊れている可能性があります。</string>
+    <string name="pclink_encryption_required">この接続は暗号化されていませんが、このPCは以前は暗号化を使っていました。ネットワークが妨害されているか、PCのXPlayer Linkが古いバージョンに戻った可能性があります。心当たりがある場合は、PCの登録を削除して、もう一度ペアリングしてください。</string>
+
+    <string name="pclink_stream_auth_failed">このPCを確認できませんでした。ネットワークが妨害されているか、ペアリング情報が壊れている可能性があります。</string>
+    <string name="pclink_stream_auth_error">このPCにサインインできませんでした。もう一度接続してください。</string>
+    <string name="pclink_stream_encryption_required">この接続は暗号化されていませんが、このPCは以前は暗号化を使っていました。ネットワークが妨害されている可能性があります。</string>
+    <string name="pclink_stream_unknown_client">このPCはお使いのデバイスを認識しなくなりました。</string>
+    <string name="pclink_stream_reconnecting">再接続中（%1$d回目）</string>
+    <string name="pclink_stream_disconnected">切断されました: %1$s</string>
+
+    <string name="pclink_repair_title">もう一度ペアリングしますか？</string>
+    <string name="pclink_repair_body">このPCはお使いのデバイスを認識しなくなりました。もう一度ペアリングしますか？</string>
+    <string name="pclink_repair_accept">ペアリングし直す</string>
+
+    <string name="pclink_invite_title">「%1$s」がペアリングを求めています</string>
+    <string name="pclink_invite_accept">接続</string>
+    <string name="pclink_invite_ignore">無視</string>
+
+    <string name="pclink_forget_title">「%1$s」の登録を削除しますか？</string>
+    <string name="pclink_forget_body">次に接続するときは、このPCと新しいコードでペアリングし直す必要があります。</string>
+    <string name="pclink_forget">登録を削除</string>
+    <string name="pclink_forget_name">%1$sの登録を削除</string>
+    <string name="pclink_forgotten">「%1$s」の登録を削除しました</string>
+
+    <!-- Common -->
+    <string name="common_add">追加</string>
+    <string name="common_cancel">キャンセル</string>
+    <string name="delete">削除</string>
+    <string name="recent_deleted">削除しました</string>
+    <string name="recent_delete_confirm">最近の一覧から削除しますか？</string>
+    <string name="recent_hold_hint">映画を選んで決定ボタンを長押しすると、一覧から削除できます</string>
+    <string name="undo">元に戻す</string>
+    <string name="stop">停止</string>
+
+    <!-- Errors / status -->
+    <string name="loading_stream">動画を読み込み中…</string>
+    <string name="stream_extraction_failed">動画のストリームを取得できませんでした</string>
+    <string name="file_unavailable">ファイルを利用できません。もう一度選んでください。</string>
+    <string name="file_open_failed">ファイルを開けませんでした: %1$s</string>
+
+    <!-- Playback notification -->
+    <string name="playback_channel_name">再生</string>
+    <string name="playback_channel_description">外部ディスプレイで再生中の通知</string>
+    <string name="playing_on_external_display">外部ディスプレイで再生中</string>
+
+    <!-- Files fragment -->
+    <string name="file_picker_unavailable">システムのファイル選択画面を使えません。ファイルマネージャーから動画を開くか、「ネット」タブを使ってください。</string>
+    <string name="file_picker_open">動画を開く</string>
+
+    <!-- Recent fragment -->
+    <string name="recent_empty">最近の項目はありません</string>
+    <string name="source_type">ソースの種類</string>
+
+    <string name="dialog_audio_track_title">音声トラック</string>
+
+    <!-- DLNA list items -->
+    <string name="dlna_up_subtitle">上へ</string>
+    <string name="dlna_folder_subtitle">フォルダ</string>
+    <string name="dlna_device_fallback">DLNAデバイス</string>
+
+    <!-- Recent subtitle -->
+    <string name="recent_position_prefix">"再生位置: "</string>
+    <string name="recent_left_min">残り%1$d分</string>
+    <string name="recent_left_hours_min">残り%1$d時間%2$d分</string>
+    <string name="recent_left_hours">残り%1$d時間</string>
+    <string name="recent_more">ほかの最近の項目</string>
+
+    <!-- Hughey VK 3D-films shortcut -->
+    <string name="network_hughey">Hughey</string>
+    <string name="network_hughey_added">Hugheyのソースを追加しました</string>
+    <string name="vk_club_empty">動画が見つかりません</string>
+    <string name="vk_club_error">一覧を読み込めませんでした。インターネット接続を確認してください。</string>
+    <string name="vk_club_boosty">BoostyのHughey</string>
+    <string name="vk_club_search_hint">タイトルで検索</string>
+
+    <string name="remote_section_display">画面</string>
+    <string name="remote_touchpad_hint">タップ — 再生 / 一時停止\nスワイプ ⇆ — ±10秒\nスワイプ ⇅ — 音量\n画面は自動で暗くなります（タッチで復帰）</string>
+    <string name="remote_page_handle_desc">スワイプかタップで、ボタンとタッチパッドを切り替え</string>
+    <string name="remote_button_page_hint">タップ — 再生 / 一時停止\nスワイプか2回タップ ⇆ — ±10秒</string>
+
+    <string name="yadisk_title">Yandex Disk</string>
+    <string name="yadisk_empty">動画はありません</string>
+    <string name="yadisk_error">このYandex Diskのリンクを開けませんでした</string>
+    <string name="yadisk_folder">フォルダ</string>
+
+    <string name="mailru_title">Mail.ru Cloud</string>
+    <string name="mailru_empty">動画はありません</string>
+    <string name="mailru_error">このMail.ru Cloudのリンクを開けませんでした</string>
+
+    <!-- XREAL One glasses control -->
+    <string name="tab_glasses">グラス</string>
+    <string name="xreal_connected">接続済み</string>
+    <string name="xreal_screen_mode">画面モード</string>
+    <string name="xreal_screen_mode_hint">3Dは3840×1080の1画面に両目の映像を表示します。通常の動画は2Dを選んでください。</string>
+    <string name="xreal_brightness">明るさ</string>
+    <string name="xreal_brightness_value">%1$d / %2$d</string>
+    <string name="xreal_dimmer">調光</string>
+    <string name="xreal_dimmer_lightest">弱</string>
+    <string name="xreal_dimmer_middle">中</string>
+    <string name="xreal_dimmer_dimmest">強</string>
+    <string name="xreal_last_value_note">グラスは明るさや調光の値を通知しません。このアプリで最後に設定した値を表示しています。</string>
+    <string name="xreal_id_label">ID: %1$s</string>
+    <string name="xreal_command_failed">グラスがコマンドを受け付けませんでした。もう一度お試しください。</string>
+    <string name="xreal_detail_hd">1080p · %1$d Hz</string>
+    <string name="xreal_detail_sbs">3840×1080 · %1$d Hz</string>
+    <string name="files_hint">このデバイスに保存されている動画を選びます。</string>
+
+    <!-- The menu in the glasses, controlled with the head -->
+    <string name="head_menu_wait">スマートフォンで映画を選んでください</string>
+    <string name="head_menu_phone">スマートフォンで続けてください</string>
+    <string name="head_menu_loading">読み込み中…</string>
+    <string name="head_scroll">スクロール</string>
+    <string name="head_tabs">タブ</string>
+    <string name="head_start">決定</string>
+    <string name="head_back">戻る</string>
+    <string name="head_scroll_how">上か下にうなずく</string>
+    <string name="head_tabs_how">左か右を向く</string>
+    <string name="head_start_how">頭を右肩のほうへ傾けたまま</string>
+    <string name="head_back_how">頭を左肩のほうへ傾けたまま</string>
+    <string name="remote_sound">音声</string>
+    <string name="remote_subtitles">字幕</string>
+    <string name="remote_picture">映像</string>
+    <string name="remote_format_title">形式とグラス</string>
+    <string name="remote_pocket_short">ポケット</string>
+    <string name="remote_aspect">アスペクト比</string>
+    <string name="remote_screen_3dof">3DoFの画面</string>
+    <string name="remote_boost">音量ブースト（dB）</string>
+    <string name="remote_more">その他</string>
+    <string name="files_on_this_phone">このスマートフォン内</string>
+    <string name="files_on_this_device">このデバイス内</string>
+    <string name="network_open_link">リンクを開く</string>
+    <string name="network_my_folders">マイフォルダ</string>
+    <string name="network_add_folder">ネットワークフォルダを追加</string>
+    <string name="network_found_nearby">近くで見つかったデバイス</string>
+    <string name="network_links">リンク</string>
+    <string name="network_searching_short">検索中</string>
+    <string name="network_media_server">メディアサーバー</string>
+    <string name="network_connecting">接続中…</string>
+    <string name="network_folder_failed">このフォルダを開けません</string>
+    <string name="network_retry">再試行</string>
+    <string name="source_remove">削除</string>
+    <string name="source_remove_name">%1$sを削除</string>
+    <string name="smb_login_remove">保存したログイン情報を削除</string>
+    <string name="smb_login_remove_name">%1$sの保存したログイン情報を削除</string>
+    <string name="smb_name_optional">名前（任意）</string>
+    <string name="smb_guest">ゲスト</string>
+    <string name="smb_with_password">パスワードあり</string>
+    <string name="smb_username">ユーザー名</string>
+    <string name="smb_address_error">smb://server/share の形式で入力してください</string>
+    <string name="smb_username_error">ユーザー名を入力してください</string>
+    <string name="pclink_online">オンライン</string>
+    <string name="pclink_looking">検索中…</string>
+    <string name="pclink_other_computers">ほかのコンピューター</string>
+    <string name="pclink_get_link">コンピューター用のXPlayer Link</string>
+    <string name="source_yadisk">Yandex Disk</string>
+    <string name="source_mailru">Mail.ru Cloud</string>
+    <string name="source_removed">削除しました</string>
+    <string name="pclink_last_connected">前回の接続: %s</string>
+    <string name="pclink_just_now">たった今</string>
+</resources>
