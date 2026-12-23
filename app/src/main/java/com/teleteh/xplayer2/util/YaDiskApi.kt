@@ -197,9 +197,9 @@ object YaDiskApi {
      * Fetch the per-quality HLS renditions for a public video — the way Yandex Disk's own web player
      * does it (the documented API exposes only the original). Two steps: scrape the `sk` CSRF token
      * from the public page (keeping its cookies), then POST the internal `get-video-streams` endpoint
-     * with `hash = "<item public_key>:<path>"`. Returns qualities HIGHEST-FIRST (the "adaptive" master
-     * is dropped — we expose explicit qualities like VK/OK), or empty on ANY failure so the caller
-     * falls back to the original-file href. Internal/undocumented endpoint → wrapped defensively.
+     * with `hash = "<item public_key>:<path>"`. Returns the "adaptive" master as "Auto" and then the
+     * qualities HIGHEST-FIRST (see [YaDiskStreams]), or empty on ANY failure so the caller falls back
+     * to the original-file href. Internal/undocumented endpoint → wrapped defensively.
      */
     suspend fun getVideoStreams(shareUrl: String, itemPublicKey: String, path: String): List<VideoQuality> =
         withContext(Dispatchers.IO) {
@@ -223,16 +223,7 @@ object YaDiskApi {
                 }
                 if (json == null || json.optBoolean("error", false)) return@withContext emptyList()
                 val videos = json.optJSONObject("data")?.optJSONArray("videos") ?: return@withContext emptyList()
-                val out = ArrayList<VideoQuality>()
-                for (i in 0 until videos.length()) {
-                    val v = videos.optJSONObject(i) ?: continue
-                    val dim = v.optString("dimension")
-                    val u = v.optString("url")
-                    if (u.isBlank() || dim.isBlank() || dim == "adaptive") continue
-                    out.add(VideoQuality(dim, u, v.optJSONObject("size")?.optInt("height", 0) ?: 0))
-                }
-                out.sortByDescending { it.height }   // highest first -> index 0 is the default (max)
-                out
+                YaDiskStreams.parse(videos)
             } catch (e: Exception) {
                 Log.w(TAG, "getVideoStreams failed (${e.javaClass.simpleName})"); emptyList()
             }
