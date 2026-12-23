@@ -42,6 +42,8 @@
 - After a list closes, the focus is back on the button that opened it. The "More" panel has a
   button for the 2D→3D depth.
 - Text in 3D forms can be typed with a remote: press OK on a field.
+- PC Link: in 3D the computer's name, the sound button and the figures are shown to both eyes, and
+  the remote reaches them: an arrow or OK shows where you are.
 
 ## Remote
 

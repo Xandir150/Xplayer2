@@ -252,6 +252,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         private const val DEFAULT_VIDEO_PORT = 48632
         private const val PCLINK_DEBUG_INTERVAL_MS = 500L
         private const val PCLINK_NOTE_INTERVAL_MS = 1_000L
+        private const val PC_CHIPS_AWAKE_MS = 6000L
         // How long a client outlives its session so its farewell `set_audio` can leave. See
         // [disconnectPcLink].
         private const val PCLINK_FAREWELL_MS = 300L
@@ -1259,7 +1260,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) hideSystemBars()
-        foldPlayerLayout?.setCovered(!hasFocus)
+        // In split screen the focus goes to the other app while the film plays on: nothing covers it.
+        foldPlayerLayout?.setCovered(!hasFocus && !isInMultiWindowMode)
     }
 
     private fun closePlayerActions(): Boolean {
@@ -1279,6 +1281,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (isPcLinkMode && event.action == KeyEvent.ACTION_DOWN && wakePcChips(event.keyCode)) return true
         // When the UI is hidden, swallow LEFT/RIGHT D-pad events at the dispatch stage
         // so PlayerView doesn't auto-show its controller before we get a chance to seek.
         if (!isPcLinkMode && isPlaybackUiHidden() &&
@@ -4771,6 +4774,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         pcAudioOffered = false
         pcLastRenderedPtsUs = 0L
         stopPcLinkDebugTicker()
+        uiHandler.removeCallbacks(restPcChips)
         (pcOverlay?.parent as? ViewGroup)?.removeView(pcOverlay)
         pcOverlay = null
         pcStatusView = null
@@ -5035,6 +5039,28 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             if (pcAudioMuted) R.string.pclink_audio_muted else R.string.pclink_audio_on
         )
         dimPcChip(button, !pcAudioMuted)
+    }
+
+    /**
+     * The remote's way to the two buttons over the PC's picture: the first press only shows where it
+     * stands, and after a few quiet seconds the buttons go back to their faint selves.
+     * True when the press was spent on that.
+     */
+    private fun wakePcChips(keyCode: Int): Boolean {
+        val arrow = keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_CENTER
+        if (!arrow && keyCode != KeyEvent.KEYCODE_ENTER) return false
+        val chips = listOfNotNull(pcAudioButton, pcStatusView).filter { it.visibility == View.VISIBLE }
+        if (chips.isEmpty()) return false
+        uiHandler.removeCallbacks(restPcChips)
+        uiHandler.postDelayed(restPcChips, PC_CHIPS_AWAKE_MS)
+        if (chips.any { it.isFocused }) return false
+        chips.forEach { it.isFocusable = true }
+        chips.first().requestFocus()
+        return true
+    }
+
+    private val restPcChips = Runnable {
+        listOfNotNull(pcAudioButton, pcStatusView).forEach { it.isFocusable = false }
     }
 
     /** Faint over the picture while all is well, but never while the remote stands on it. */
@@ -5588,7 +5614,12 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 setMargins(pad, pad, pad, pad)
             }
         )
-        listOf(status, audio).forEach { chip -> chip.setOnFocusChangeListener { v, _ -> dimPcChip(v, v.tag == true) } }
+        // Out of reach of the focus until a remote asks: the first view able to take it would get it at
+        // once and stand bright, ringed, over the desktop for the whole session.
+        listOf(status, audio).forEach { chip ->
+            chip.isFocusable = false
+            chip.setOnFocusChangeListener { v, _ -> dimPcChip(v, v.tag == true) }
+        }
         val overlay = com.teleteh.xplayer2.ui.SbsMirrorLayout(this).apply {
             addView(chips)
             attachOverlay()

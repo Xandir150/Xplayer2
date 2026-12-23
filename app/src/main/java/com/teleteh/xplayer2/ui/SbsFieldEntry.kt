@@ -1,5 +1,7 @@
 package com.teleteh.xplayer2.ui
 
+import android.view.View
+import android.view.ViewTreeObserver
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -13,17 +15,14 @@ object SbsFieldEntry {
 
     /** OK or a tap on [field]: the question in 3D, the system keyboard otherwise. */
     fun attach(field: EditText) {
-        // A tap or a mouse click focuses the field, and focus alone brings the system keyboard up.
-        // Looked at on each layout: the glasses change between 2D and 3D under a living screen.
-        field.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            field.showSoftInputOnFocus = !Sbs3dDialog.isUltraWide(field.context)
-        }
+        followScreen(field)
         field.setOnClickListener {
             val context = field.context
             if (!Sbs3dDialog.isUltraWide(context)) {
                 // With a click listener on it, OK no longer brings the keyboard up by itself.
-                context.getSystemService(InputMethodManager::class.java)
-                    ?.showSoftInput(field, InputMethodManager.SHOW_IMPLICIT)
+                // Asked for by the person, as the field itself would: a box remote counts as a keyboard,
+                // and an implicit request is refused then.
+                context.getSystemService(InputMethodManager::class.java)?.showSoftInput(field, 0)
                 return@setOnClickListener
             }
             val entry = EditText(context).apply {
@@ -44,5 +43,24 @@ object SbsFieldEntry {
                 .setNegativeButton(android.R.string.cancel, null)
                 .show()
         }
+    }
+
+    /**
+     * In 3D a tap must be a click at once: a field that takes the focus by touch spends the first tap
+     * on that, and the focus alone would bring the system keyboard up. Looked at on each layout of the
+     * window, since the glasses change between 2D and 3D under a living screen and the field, drawn
+     * into one half of the pair, keeps its own bounds.
+     */
+    private fun followScreen(field: EditText) {
+        val follow = ViewTreeObserver.OnGlobalLayoutListener {
+            val pair = Sbs3dDialog.isUltraWide(field.context)
+            if (field.isFocusableInTouchMode == pair) field.isFocusableInTouchMode = !pair
+            field.showSoftInputOnFocus = !pair
+        }
+        field.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = v.viewTreeObserver.addOnGlobalLayoutListener(follow)
+            override fun onViewDetachedFromWindow(v: View) = v.viewTreeObserver.removeOnGlobalLayoutListener(follow)
+        })
+        if (field.isAttachedToWindow) field.viewTreeObserver.addOnGlobalLayoutListener(follow)
     }
 }
