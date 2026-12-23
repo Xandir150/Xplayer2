@@ -250,6 +250,36 @@
             android:paddingTop="6dp"
             android:paddingBottom="14dp">
 
+            <!-- The glasses' own 2D or 3D, which the PC follows: the same row as the film
+                 remote's format row. Gone when there is nothing to switch. -->
+            <FrameLayout
+                android:id="@+id/rowGlasses"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="10dp"
+                android:visibility="gone">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnGlasses"
+                    style="@style/Widget.XPlayer.RemoteRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="56dp"
+                    android:paddingEnd="44dp"
+                    app:cornerRadius="18dp"
+                    app:icon="@drawable/ic_cube_24" />
+
+                <ImageView
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:layout_gravity="center_vertical|end"
+                    android:layout_marginEnd="12dp"
+                    android:elevation="4dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_chevron_up_24"
+                    app:tint="@color/rc_secondary" />
+            </FrameLayout>
+
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
