@@ -49,6 +49,9 @@
 - The same link can be opened again after the film was closed.
 - Back from a film opened in a VK, Yandex Disk or Mail list returns to that list.
 - Films run more evenly in the glasses: each frame is shown at its own moment.
+- A film from a media server, a network drive or a link is held up to a minute ahead, so a short
+  pause of the network does not stop it. A film from your home network that did stop gathers
+  10 seconds before it goes on.
 
 ## Network
 

@@ -1387,6 +1387,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                     )
                     .build()
             )
+        } else {
+            playerBuilder.setLoadControl(networkLoadControl(this, uri))
         }
         // Until this one has opened the film it knows no length, and must not save that.
         sourceOpened = false
@@ -1557,6 +1559,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 }
                 // What the server called the answer that failed: a link to a page is not a broken film.
                 var unreadableType: String? = null
+                exo.addAnalyticsListener(StallLog(exo))
                 exo.addAnalyticsListener(object : AnalyticsListener {
                     override fun onLoadError(
                         eventTime: AnalyticsListener.EventTime, loadEventInfo: LoadEventInfo,
