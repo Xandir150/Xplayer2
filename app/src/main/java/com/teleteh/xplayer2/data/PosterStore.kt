@@ -55,16 +55,19 @@ object PosterStore {
     }
 
     /**
-     * The one small request for the poster a network source named. Nothing is asked for a film
-     * that has its poster already.
+     * Looks for the film's poster: at [url], where its source named one, else by [search]. Both run
+     * in the background, one film after another. Nothing is asked for a film that has its poster.
      */
-    fun fetchPoster(context: Context, key: String, url: String) {
+    fun lookForPoster(context: Context, key: String, url: String?, search: () -> ByteArray?) {
         val files = files(context.applicationContext)
-        val checked = NetLimits.httpUrl(url) ?: return
         net.execute {
             if (files.poster(key).isFile) return@execute
-            val bytes = download(checked) ?: return@execute
-            io.execute { decode(bytes)?.let { write(files, files.poster(key), it) } }
+            val picture = NetLimits.httpUrl(url)?.let { download(it) }?.let(::decode)
+                    // YouTube puts a wide video's preview between black bars.
+                    ?.let(::withoutBars)
+                ?: runCatching(search).getOrNull()?.let(::decode)
+                ?: return@execute
+            io.execute { write(files, files.poster(key), picture) }
         }
     }
 
@@ -75,7 +78,7 @@ object PosterStore {
     fun offerFrame(context: Context, key: String, first: Boolean, produce: () -> Bitmap?) {
         val files = files(context.applicationContext)
         io.execute {
-            if (first && files.kept(key) != Kept.NOTHING) return@execute
+            if (first && files.kept(key).let { it == Kept.FRAME || it == Kept.POSTER }) return@execute
             val bitmap = runCatching(produce).getOrNull() ?: return@execute
             if (saysNothing(bitmap)) return@execute
             if (first) write(files, files.firstFrame(key), withoutBars(bitmap))
@@ -150,22 +153,33 @@ object PosterStore {
         return written
     }
 
-    private fun download(url: String): ByteArray? = runCatching {
+    /**
+     * The [length] bytes of the file at [url] that start at [from], or fewer at its end. Null when
+     * the server does not give parts: the way to the end of a film would be all of it.
+     */
+    fun downloadPart(url: String, from: Long, length: Int): ByteArray? =
+        NetLimits.httpUrl(url)?.let { download(it, from, length) }
+
+    private fun download(url: String, from: Long = 0, length: Int = 0): ByteArray? = runCatching {
         val connection = URL(url).openConnection() as HttpURLConnection
         connection.connectTimeout = TIMEOUT_MS
         connection.readTimeout = TIMEOUT_MS
         connection.setRequestProperty("User-Agent", "XPlayer2/1.0 (Android)")
+        val part = length > 0
+        if (part) connection.setRequestProperty("Range", "bytes=$from-${from + length - 1}")
+        val most = if (part) length else MAX_DOWNLOAD_BYTES
         try {
             runBlocking {
                 NetLimits.withDeadline(connection, DEADLINE_MS) { expired ->
-                    if (connection.responseCode !in 200..299) return@withDeadline null
+                    val code = connection.responseCode
+                    if (if (part) code != HttpURLConnection.HTTP_PARTIAL else code !in 200..299) return@withDeadline null
                     connection.inputStream.use { input ->
                         val out = ByteArrayOutputStream()
                         val buffer = ByteArray(8192)
                         while (true) {
                             val n = input.read(buffer)
                             if (n < 0) break
-                            if (out.size() + n > MAX_DOWNLOAD_BYTES || expired()) {
+                            if (out.size() + n > most || expired()) {
                                 return@withDeadline null
                             }
                             out.write(buffer, 0, n)

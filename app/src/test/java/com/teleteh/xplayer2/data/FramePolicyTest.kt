@@ -40,6 +40,11 @@ class FramePolicyTest {
         assertEquals(FramePolicy.Look.WAIT, FramePolicy.look(Kept.NOTHING, 900_000, film, settled = false))
     }
 
+    @Test fun theFirstFrameIsTakenAgainWhenThePairIsFoundLate() {
+        assertEquals(FramePolicy.Look.TAKE_FIRST, FramePolicy.look(Kept.FIRST_FRAME, 20_000, 7_200_000, settled = true, redo = true))
+        assertEquals(FramePolicy.Look.DONE, FramePolicy.look(Kept.POSTER, 20_000, 7_200_000, settled = true, redo = true))
+    }
+
     @Test fun aPlainScreenIsRefusedAndAPictureIsNot() {
         assertTrue(FramePolicy.isFlat(IntArray(0)))
         assertTrue(FramePolicy.isFlat(IntArray(1000) { -1 }))

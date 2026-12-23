@@ -45,6 +45,23 @@ class SmbClient(context: Context) {
         }
     }
 
+    /** The names in the folder that [uri], a file, lies in. */
+    fun namesBeside(uri: String): List<String> =
+        withFile(folderOf(uri)) { dir -> dir.list().orEmpty().map { it.trimEnd('/') } }
+
+    /** The file called [name] in the folder of [uri]; null when it is larger than [maxBytes]. */
+    fun readBeside(uri: String, name: String, maxBytes: Int): ByteArray? =
+        withFile(folderOf(uri) + Uri.encode(name)) { file ->
+            val length = file.length()
+            if (length !in 1..maxBytes.toLong()) null else file.inputStream.use { input ->
+                val bytes = ByteArray(length.toInt())
+                java.io.DataInputStream(input).readFully(bytes)
+                bytes
+            }
+        }
+
+    private fun folderOf(uri: String) = uri.substringBeforeLast('/') + "/"
+
     /**
      * Runs [block] on the file at [uri] over the shared connection to its server. Creating the file
      * object sends nothing, so all network calls that open it belong inside [block]: a stale

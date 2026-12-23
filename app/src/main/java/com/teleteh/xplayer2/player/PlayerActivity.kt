@@ -544,6 +544,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     private var resolvedAudioUri: Uri? = null
     private var extractedHeaders: Map<String, String>? = null
     private var extractedTitle: String? = null
+    private var extractedPoster: String? = null
     // Flag to prevent premature player initialization during stream extraction
     private var isExtractingStream: Boolean = false
     private var extractionJob: Job? = null
@@ -559,10 +560,11 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     private var restoredRecentKey: String? = null
     /** [onNewIntent] has replaced the intent this activity was started with. */
     private var intentReplaced = false
-    private var restoredTrackParameters: Bundle? = null
     // Picked by hand for this film, kept in its history entry.
     private var pickedAudio: TrackChoice? = null
     private var pickedText: TrackChoice? = null
+    /** The two above belong to the film that is open, and the history may be behind them. */
+    private var picksKnown = false
     /** The tracks of a newly loaded source are not chosen yet: a pick names a group of the old one. */
     private var tracksDue = true
     private var foldPlayerLayout: com.teleteh.xplayer2.ui.fold.FoldPlayerLayout? = null
@@ -669,7 +671,11 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 resumePositionMs = it.getLong("playback.position")
                 resumeSavedAtMs = it.getLong("playback.savedAt")
             }
-            restoredTrackParameters = it.getBundle("playback.tracks")
+            if (it.getBoolean("playback.picksKnown")) {
+                pickedAudio = TrackChoice.parse(it.getString("playback.pickedAudio"))
+                pickedText = TrackChoice.parse(it.getString("playback.pickedText"))
+                picksKnown = true
+            }
             restoredRecentKey = it.getString("playback.recentKey")
         }
         liveInstances.add(this)
@@ -897,12 +903,13 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         resolvedAudioUri = null
         extractedHeaders = null
         extractedTitle = null
+        extractedPoster = null
         resumePlayWhenReady = true
         pausedForLifecycle = false
         resumePositionMs = null
         resumeSavedAtMs = null
         restoredRecentKey = null
-        restoredTrackParameters = null
+        picksKnown = false
         streamVariants = emptyList()
         selectedVariantIndex = 0
         autoFailed = false
@@ -1108,6 +1115,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                         resolvedAudioUri = extracted.audioUrl?.let { Uri.parse(it) }
                         extractedHeaders = extracted.headers
                         extractedTitle = extracted.title
+                        extractedPoster = extracted.posterUrl
                         // The primary URL is the first variant, and that one opens: unless it is an
                         // Auto that has failed for this film.
                         streamVariants = extracted.variants
@@ -1187,7 +1195,6 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             openPlaybackUri(share, intent = null, refreshLink = true)
         } else if (failure.cause == PlaybackFailure.INCOMPLETE) {
             // The download may have ended since: a new player looks for the index again.
-            restoredTrackParameters = player?.trackParametersForResume() ?: restoredTrackParameters
             releaseFailedPlayer()
             initializePlayer()
             updatePlaybackService()
@@ -1397,6 +1404,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             playerBuilder.setLoadControl(networkLoadControl(this, uri))
         }
         pictureWaitMs = 0L
+        firstTakenUnsure = false
         // Until this one has opened the film it knows no length, and must not save that.
         sourceOpened = false
         val variant = streamVariants.getOrNull(selectedVariantIndex)
@@ -1533,8 +1541,11 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 // commonly quiet, wide-dynamic-range cinema mixes (~ -20 LUFS), worse on the quieter
                 // glasses audio path; local files default to 0. Always user-overridable (0 = off),
                 // applied once the audio session is ready (see rebindLoudnessEnhancer).
-                pickedAudio = recent?.audioTrack
-                pickedText = recent?.textTrack
+                if (!picksKnown || recentIsNewer) {
+                    pickedAudio = recent?.audioTrack
+                    pickedText = recent?.textTrack
+                }
+                picksKnown = true
                 tracksDue = true
                 volumeBoostMb = (recent?.volumeBoostMb ?: defaultBoostMbFor(sourceUri ?: uri))
                     .coerceIn(0, 2400)
@@ -1543,9 +1554,6 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 applyRenderConfig()
                 btnSbsRef?.let { applySbsButtonVisual(it) }
                 applyVideoPipeline()
-                restoredTrackParameters?.let {
-                    exo.trackSelectionParameters = androidx.media3.common.TrackSelectionParameters.fromBundle(it)
-                }
                 val play = resumePlayWhenReady && !pausedForLifecycle
                 // Opened while the glasses change their mode, it starts when they are back.
                 if (panelLostAtMs != 0L) pausedForPanel = play
@@ -1616,7 +1624,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                                 AppNotice.show(this@PlayerActivity, R.string.playback_partial_file, Toast.LENGTH_LONG)
                             }
                             // Once for a source, not after every seek.
-                            if (!sourceOpened) fetchNamedPoster()
+                            if (!sourceOpened) lookForPoster()
                             sourceOpened = true
                             variantPlayed = true
                             if (playbackFailure != null) setPlaybackFailure(null)
@@ -1862,7 +1870,6 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 resumePlayWhenReady = it.playWhenReady && !progress.completed
                 resumePositionMs = progress.resumeMs
                 resumeSavedAtMs = null
-                restoredTrackParameters = it.trackParametersForResume()
             }
             pausedForLifecycle = true
             glView?.onPause()
@@ -2023,7 +2030,11 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         if (intentReplaced) intentToSave()?.let { outState.putParcelable("playback.intent", it) }
         outState.putString("playback.source", sourceFromIntent(intent)?.toString())
         outState.putString("playback.recentKey", recentKeyUri?.toString())
-        outState.putBundle("playback.tracks", player?.trackParametersForResume() ?: restoredTrackParameters)
+        if (picksKnown) {
+            outState.putBoolean("playback.picksKnown", true)
+            outState.putString("playback.pickedAudio", pickedAudio?.toJson()?.toString())
+            outState.putString("playback.pickedText", pickedText?.toJson()?.toString())
+        }
         super.onSaveInstanceState(outState)
     }
 
@@ -2375,7 +2386,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
 
     /** A pick made by hand: applied, and kept for this film. */
     private fun applyTrackSelection(item: TrackMenuItem, trackType: Int) {
-        val choice = choicesOf(trackType).firstOrNull { it.first == item }?.second
+        val choice = choicesOf(trackType).firstOrNull { (shown, _) ->
+            // Not the whole item: what is selected may have changed while the menu was open.
+            shown.group?.mediaTrackGroup == item.group?.mediaTrackGroup && shown.trackIndexInGroup == item.trackIndexInGroup
+        }?.second
         if (trackType == C.TRACK_TYPE_AUDIO) {
             pickedAudio = choice
             // "Auto" gives the choice of the language back as well. A track that names none says nothing.
@@ -2400,7 +2414,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     private fun choicesOf(trackType: Int): List<Pair<TrackMenuItem, TrackChoice>> =
         buildTrackMenuItems(trackType).filter { it.group != null }.mapIndexed { i, item ->
             val format = item.group!!.getTrackFormat(item.trackIndexInGroup!!)
-            item to TrackChoice(format.language, format.label, format.sampleMimeType, format.channelCount, i)
+            item to TrackChoice(format.language.takeUnless { it == C.LANGUAGE_UNDETERMINED }, format.label, format.sampleMimeType, format.channelCount, i)
         }
 
     /** Once for every source loaded: the tracks picked for this film the last time it was open. */
@@ -2791,14 +2805,6 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         finishAndClose()
     }
 
-    /**
-     * Track choices for the next player. Sound is never off by choice here (there is no such menu
-     * item), only for the ~100 ms of [reconfigureAudioSink], and a snapshot taken inside that gap
-     * would bring the film back silent.
-     */
-    private fun Player.trackParametersForResume(): Bundle = trackSelectionParameters.buildUpon()
-        .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false).build().toBundle()
-
     private fun Player.progressForResume() = PlaybackProgress.from(
         currentPosition, duration, playbackState == Player.STATE_ENDED
     )
@@ -2819,15 +2825,25 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     /** Under what the film's picture is kept: the key of its history entry. Null for a cast. */
     fun pictureKey(): String? = if (isPcLinkMode) null else (recentKeyUri ?: sourceUri)?.toString()
 
-    /** The poster the network source named, if the file has none yet. One small request. */
-    private fun fetchNamedPoster() {
-        val from = intent?.takeIf { InternalLaunch.isInternal(it) } ?: return
-        val url = from.getStringExtra(EXTRA_POSTER_URL) ?: return
-        PosterStore.fetchPoster(this, pictureKey() ?: return, url)
+    /**
+     * The film's poster: named by its source, else a picture that lies beside it on a network drive,
+     * else the cover inside a Matroska file, which the player itself does not read. An MP4's cover
+     * comes with its metadata.
+     */
+    private fun lookForPoster() {
+        val key = pictureKey() ?: return
+        val named = intent?.takeIf { InternalLaunch.isInternal(it) }?.getStringExtra(EXTRA_POSTER_URL) ?: extractedPoster
+        val file = resolvedStreamUri ?: sourceUri ?: return
+        val matroska = listOfNotNull(player?.videoFormat, player?.audioFormat)
+            .any { it.containerMimeType?.contains("matroska") == true || it.containerMimeType?.contains("webm") == true }
+        PosterStore.lookForPoster(this, key, named, CoverSearch(applicationContext, file, matroska)::find)
     }
 
     /** For how long this film has played, as [pictureCheck] counts it. */
     private var pictureWaitMs = 0L
+
+    /** The first frame was taken before the film was known to be a pair or not. */
+    private var firstTakenUnsure = false
 
     /**
      * Gives a film without a poster a frame of what is playing: the first good one within seconds,
@@ -2841,13 +2857,14 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             val key = pictureKey() ?: return
             pictureWaitMs += PICTURE_CHECK_MS
             // The search for a pair in the picture takes some seconds. The phone's own view has none.
-            val settled = !drawnByGl() || manualStereoMode != null || seenStereoMode != null || detectedSourceStereoMode != null ||
-                pictureWaitMs >= PICTURE_SETTLE_MS
+            val known = manualStereoMode != null || seenStereoMode != null || detectedSourceStereoMode != null
+            val settled = !drawnByGl() || known || pictureWaitMs >= PICTURE_SETTLE_MS
             // Sound alone has no picture, and the surface may still show an earlier film.
             val look = if (exo.videoFormat == null) FramePolicy.Look.WAIT else FramePolicy.look(
                 PosterStore.kept(this@PlayerActivity, key), exo.currentPosition,
-                exo.duration.takeIf { it > 0 } ?: 0L, settled,
+                exo.duration.takeIf { it > 0 } ?: 0L, settled, redo = known && firstTakenUnsure,
             )
+            if (look == FramePolicy.Look.TAKE_FIRST) firstTakenUnsure = !known
             when (look) {
                 FramePolicy.Look.DONE -> return
                 FramePolicy.Look.TAKE_FIRST -> capturePicture(key, first = true)

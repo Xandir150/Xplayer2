@@ -56,6 +56,8 @@ data class TrackChoice(
             )
         }
 
+        fun parse(text: String?): TrackChoice? = text?.let { runCatching { fromJson(JSONObject(it)) }.getOrNull() }
+
         private fun blank(text: String?) = text.isNullOrBlank()
 
         private fun same(a: String?, b: String?) =

@@ -107,7 +107,7 @@ class YaDiskActivity : AppCompatActivity() {
                 playFile(
                     downloadPath = null, name = listing.fileName, direct = listing.fileDirectUrl,
                     recentUri = publicKey, streamKey = listing.filePublicKey, streamPath = listing.filePath,
-                    finishAfter = true,
+                    preview = listing.filePreview, finishAfter = true,
                 )
                 return@launch
             }
@@ -149,7 +149,8 @@ class YaDiskActivity : AppCompatActivity() {
             // Key recents by the file's durable public link (yadi.sk/i/…), not the ephemeral href.
             playFile(
                 downloadPath = e.path, name = e.name, direct = e.directUrl,
-                recentUri = e.publicUrl, streamKey = e.itemPublicKey, streamPath = e.path, finishAfter = false,
+                recentUri = e.publicUrl, streamKey = e.itemPublicKey, streamPath = e.path,
+                preview = e.preview, finishAfter = false,
             )
         }
     }
@@ -157,7 +158,7 @@ class YaDiskActivity : AppCompatActivity() {
     /** Resolve a fresh signed href (preferred over the possibly-stale `file` field) and open it. */
     private fun playFile(
         downloadPath: String?, name: String?, direct: String?,
-        recentUri: String?, streamKey: String?, streamPath: String?, finishAfter: Boolean,
+        recentUri: String?, streamKey: String?, streamPath: String?, preview: String?, finishAfter: Boolean,
     ) {
         resolving?.cancel()
         progress.visibility = View.VISIBLE
@@ -173,6 +174,7 @@ class YaDiskActivity : AppCompatActivity() {
                 action = Intent.ACTION_VIEW
                 putExtra(PlayerActivity.EXTRA_TITLE, name)
                 putExtra(PlayerActivity.EXTRA_FROM_LIST, !finishAfter)
+                preview?.let { putExtra(PlayerActivity.EXTRA_POSTER_URL, YaDiskApi.largePreview(it)) }
                 // Durable identity so this lands in Recents and replays/resumes (the play URL expires).
                 if (!recentUri.isNullOrBlank()) putExtra(PlayerActivity.EXTRA_RECENT_URI, recentUri)
             }

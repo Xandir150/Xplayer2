@@ -46,6 +46,8 @@ object VideoStreamExtractor {
         val audioUrl: String? = null,
         // Extra HTTP headers some CDNs require for the stream requests (e.g. YouTube's client UA).
         val headers: Map<String, String>? = null,
+        /** The preview the service shows for this video. */
+        val posterUrl: String? = null,
     )
 
     /** [host] is [domain] or one of its subdomains; a substring match also took `book.ru` for `ok.ru`. */
@@ -100,6 +102,8 @@ object VideoStreamExtractor {
 
     private fun extractYouTube(uri: Uri): ExtractedStream? =
         extractYouTubeVideoId(uri)?.let(YouTubeExtractor::extract)
+            // There for every video, unlike the larger ones.
+            ?.let { it.copy(posterUrl = "https://i.ytimg.com/vi/${extractYouTubeVideoId(uri)}/hqdefault.jpg") }
 
     /**
      * Extracts video stream from ok.ru
@@ -140,7 +144,9 @@ object VideoStreamExtractor {
                     val videos = metaJson.optJSONArray("videos")
                     
                     val stream = extractBestVideoFromArray(videos, title, metaJson.optString("hlsManifestUrl"))
-                    if (stream != null) return stream
+                    if (stream != null) return stream.copy(
+                        posterUrl = metaJson.optJSONObject("movie")?.optString("poster")?.takeIf { it.startsWith("http") }
+                    )
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to parse ok.ru data-options JSON (${e.javaClass.simpleName})")
@@ -574,7 +580,10 @@ object VideoStreamExtractor {
         if (all.isNotEmpty()) {
             val primary = all.first()
             Log.i(TAG, "VK extracted: ${variants.size} files, playlist=${playlist != null}")
-            return ExtractedStream(primary.url, title, primary.label, all)
+            return ExtractedStream(
+                primary.url, title, primary.label, all,
+                posterUrl = p.optString("jpg").takeIf { it.startsWith("http") },
+            )
         }
         Log.w(TAG, "VK al_video: params[0] had no hls/url* fields")
         return null
