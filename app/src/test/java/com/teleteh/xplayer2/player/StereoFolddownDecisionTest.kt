@@ -163,10 +163,15 @@ class StereoFolddownDecisionTest {
         assertTrue(p.handsToSpatializer)
         assertEquals(8, p.surroundChannels)
         assertEquals(44_100, p.surroundRate)
+        // The sink is set up anew when the viewer switches: the film still has its surround.
+        p.reset()
+        assertEquals(8, p.filmSurroundChannels)
+        assertEquals(0, p.surroundChannels)
         p.configure(pcm(2))
         assertFalse(p.foldsSurround)
         assertFalse(p.handsToSpatializer)
         assertEquals(0, p.surroundChannels)
+        assertEquals(0, p.filmSurroundChannels)
     }
 
     @Test

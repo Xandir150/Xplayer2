@@ -1092,6 +1092,13 @@ class RemoteControlActivity : AppCompatActivity() {
             player.selectVolumeBoost(it)
             updateButtons()
         }
+        // Only for a surround film that the phone can spatialise. Off unless chosen.
+        if (player.canSwitchSpatial()) {
+            addToggle(getString(R.string.spatial_audio), player.isSpatialAudioEnabled()) {
+                hapticClick()
+                player.setSpatialAudioEnabled(!player.isSpatialAudioEnabled())
+            }
+        }
         // Only for a film that has the channel and is made stereo here.
         if (player.canAddSubwoofer()) {
             addToggle(getString(R.string.subwoofer), player.isSubwooferEnabled()) {

@@ -41,8 +41,8 @@
 
 ## Films and links
 
-- When spatial sound is switched on in the phone's settings, 5.1 and 7.1 films play through it on
-  headphones and glasses that support it.
+- Spatial audio for 5.1 and 7.1 films can be switched on from the film remote, on phones that can
+  do it. Films stay as loud with it. It is off unless you switch it on.
 - Quiet films play as loud as the others. The app measures the sound and raises it by up to 15 dB,
   without distorting loud scenes. Loud films stay as they are.
 - 5.1 and 7.1 films: the sound menu has a "Subwoofer" switch that adds the subwoofer channel to the

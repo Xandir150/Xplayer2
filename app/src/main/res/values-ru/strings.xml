@@ -24,6 +24,9 @@
 
     <!-- Volume boost -->
     <string name="volume_boost_off">Усиление: выкл</string>
+    <string name="spatial_audio">Объёмный звук</string>
+    <string name="spatial_audio_on">Объёмный звук: вкл</string>
+    <string name="spatial_audio_off">Объёмный звук: выкл</string>
     <string name="subwoofer">Сабвуфер</string>
     <string name="subwoofer_on">Сабвуфер: вкл</string>
     <string name="subwoofer_off">Сабвуфер: выкл</string>

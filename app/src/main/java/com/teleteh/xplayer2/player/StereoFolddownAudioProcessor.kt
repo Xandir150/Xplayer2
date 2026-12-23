@@ -29,8 +29,8 @@ import java.nio.ByteBuffer
  * down:
  *  * [multichannelSinkAvailable] — a real surround sink (HDMI / USB-DAC / dock reporting ≥6
  *    channels) is attached, and the untouched 6/8-channel stream reaches it exactly as before;
- *  * [spatializerWillRender] — the user has spatial sound switched on in the system and the
- *    platform will render this track on the headphones it is going out to
+ *  * [spatializerWillRender] — the viewer switched spatial audio on in the app, it is on in the
+ *    system too, and the platform will render this track on the headphones it is going out to
  *    (see [platformWillSpatialize]). Folding first would leave it a stereo pair and nothing to
  *    place.
  *
@@ -80,6 +80,11 @@ class StereoFolddownAudioProcessor(
 
     @Volatile
     var surroundRate = 0
+        private set
+
+    /** As [surroundChannels], but kept while the sink is set up anew: what the film has. */
+    @Volatile
+    var filmSurroundChannels = 0
         private set
 
     override fun onFlush() {
@@ -135,6 +140,7 @@ class StereoFolddownAudioProcessor(
         foldsSurround = true
         handsToSpatializer = false
         surroundChannels = inputAudioFormat.channelCount
+        filmSurroundChannels = surroundChannels
         return AudioProcessor.AudioFormat(inputAudioFormat.sampleRate, 2, C.ENCODING_PCM_16BIT)
     }
 
@@ -142,6 +148,7 @@ class StereoFolddownAudioProcessor(
         foldsSurround = false
         handsToSpatializer = toSpatializer
         surroundChannels = surround
+        filmSurroundChannels = surround
         return AudioProcessor.AudioFormat.NOT_SET
     }
 

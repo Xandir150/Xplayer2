@@ -171,6 +171,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         const val IMU_OWNER = "player"
         const val IMU_KEEPALIVE_MS = 2000L
         const val AUDIO_ROUTE_SETTLE_MS = 700L
+        const val SPATIAL_KEY = "spatial_audio"
 
         /** The subwoofer channel of a surround film, mixed into both ears. */
         const val SUBWOOFER_KEY = "subwoofer"
@@ -484,14 +485,33 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     }
 
     /**
-     * Spatial sound follows the system: on for surround when the viewer has it on there and the
-     * platform can do it on these headphones, our stereo mix otherwise. There is no switch here.
+     * Surround goes on to the platform's spatialiser only when the viewer switched it on here and
+     * the platform can do it on these headphones. Our stereo mix otherwise, which is the default:
+     * some phones turn spatial sound on for glasses by themselves and give no switch for it.
      */
     private fun spatialAudioWanted(channelCount: Int, sampleRate: Int): Boolean {
-        val wanted = !spatialRefused &&
+        val wanted = isSpatialAudioEnabled() && !spatialRefused &&
             StereoFolddownAudioProcessor.platformWillSpatialize(applicationContext, channelCount, sampleRate)
         if (wanted) surroundWentToSpatializer = true
         return wanted
+    }
+
+    /** There is a choice to make: a surround film that the platform can spatialise here. */
+    fun canSwitchSpatial(): Boolean {
+        val fold = foldDown ?: return false
+        val channels = fold.filmSurroundChannels
+        return channels != 0 && !spatialRefused &&
+            !StereoFolddownAudioProcessor.multichannelSinkAvailable(applicationContext) &&
+            StereoFolddownAudioProcessor.platformWillSpatialize(applicationContext, channels, fold.surroundRate)
+    }
+
+    fun isSpatialAudioEnabled(): Boolean =
+        getSharedPreferences(SPATIAL_PREFS, MODE_PRIVATE).getBoolean(SPATIAL_KEY, false)
+
+    /** Heard at once, and kept for all films. */
+    fun setSpatialAudioEnabled(on: Boolean) {
+        getSharedPreferences(SPATIAL_PREFS, MODE_PRIVATE).edit().putBoolean(SPATIAL_KEY, on).apply()
+        reconfigureAudioSink()
     }
 
     /** There is a subwoofer channel to add: a surround film that is made stereo here. */
@@ -2139,6 +2159,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     private fun subwooferLabel(on: Boolean): String =
         getString(if (on) R.string.subwoofer_on else R.string.subwoofer_off)
 
+    private fun spatialLabel(on: Boolean): String =
+        getString(if (on) R.string.spatial_audio_on else R.string.spatial_audio_off)
+
     /** Current volume-boost button label, e.g. "Boost: off" / "Boost: +12 dB". */
     fun getVolumeBoostLabel(): String = boostLabel(getVolumeBoostMb())
 
@@ -2280,6 +2303,13 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // Under the tracks: they are what the sheet is opened for.
         if (audio) {
             sheet.addAction(boostLabel(getVolumeBoostMb())) { cycleVolumeBoost() }
+            if (canSwitchSpatial()) {
+                sheet.addAction(spatialLabel(isSpatialAudioEnabled())) {
+                    val on = !isSpatialAudioEnabled()
+                    setSpatialAudioEnabled(on)
+                    spatialLabel(on)
+                }
+            }
             if (canAddSubwoofer()) {
                 sheet.addAction(subwooferLabel(isSubwooferEnabled())) {
                     setSubwooferEnabled(!isSubwooferEnabled())
@@ -2361,6 +2391,24 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 com.teleteh.xplayer2.ui.util.TvFocus.makeFocusableItem(boostTv)
                 if (firstFocusable == null) firstFocusable = boostTv
                 inner.addView(boostTv)
+
+                if (canSwitchSpatial()) {
+                    val spatialTv = TextView(this).apply {
+                        text = spatialLabel(isSpatialAudioEnabled())
+                        setPadding(dp(16), dp(10), dp(16), dp(10))
+                        setTextColor(Color.WHITE)
+                        textSize = 14f
+                        isAllCaps = false
+                        alpha = 0.95f
+                        setOnClickListener {
+                            val on = !isSpatialAudioEnabled()
+                            setSpatialAudioEnabled(on)
+                            text = spatialLabel(on)
+                        }
+                    }
+                    com.teleteh.xplayer2.ui.util.TvFocus.makeFocusableItem(spatialTv)
+                    inner.addView(spatialTv)
+                }
 
                 if (canAddSubwoofer()) {
                     val subwooferTv = TextView(this).apply {
