@@ -41,8 +41,10 @@ import java.nio.ByteBuffer
  *   L = FL + 0.707·FC + 0.707·Ls(+0.707·Lb for 7.1)
  *   R = FR + 0.707·FC + 0.707·Rs(+0.707·Rb for 7.1)
  * scaled by [MASTER_GAIN] (partial normalization: full 1/(1+2·0.707) normalization is what makes
- * platform downmixes so quiet; we accumulate in float and hard-clamp instead, trading rare
- * loud-peak saturation for dialogue you can actually hear).
+ * platform downmixes so quiet; a [PeakLimiter] turns down the rare peaks that do not fit).
+ *
+ * The subwoofer channel is left out unless the user asked for it ([subwoofer]): then it goes to both
+ * sides at the level of a front speaker.
  *
  * Channel order (both FFmpeg's native 5.1(side)/5.1(back) and AOSP's canonical order):
  *   6ch: FL FR FC LFE SL/BL SR/BR      8ch: FL FR FC LFE BL BR SL SR
@@ -52,7 +54,38 @@ class StereoFolddownAudioProcessor(
     private val multichannelSinkAvailable: () -> Boolean,
     private val spatializerWillRender: (channelCount: Int, sampleRate: Int) -> Boolean =
         { _, _ -> false },
+    private val subwoofer: () -> Boolean = { false },
 ) : BaseAudioProcessor() {
+
+    private var limiter: PeakLimiter? = null
+    private var lfeGain = 0f
+    private var lfeStep = 0f
+
+    /** True while a film with a subwoofer channel is made stereo here. Read from the main thread. */
+    @Volatile
+    var foldsSurround = false
+        private set
+
+    override fun onFlush() {
+        foldsSurround = isActive
+        if (!isActive) return
+        val rate = outputAudioFormat.sampleRate
+        limiter = PeakLimiter(rate, 2)
+        lfeStep = (LFE_GAIN / (rate * LFE_FADE_SECONDS)).toFloat()
+        lfeGain = if (subwoofer()) LFE_GAIN else 0f
+    }
+
+    override fun onQueueEndOfStream() {
+        // Asked again while the last frames still wait to be read: they must stay.
+        val limiter = limiter?.takeIf { it.pending > 0 } ?: return
+        val out = replaceOutputBuffer(limiter.pending * 4)
+        limiter.finish(out)
+        out.flip()
+    }
+
+    override fun onReset() {
+        foldsSurround = false
+    }
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         // The sink's built-in chain (ToInt16PcmAudioProcessor) runs before user processors, so
@@ -85,6 +118,8 @@ class StereoFolddownAudioProcessor(
         val inChannels = inputAudioFormat.channelCount
         val frames = inputBuffer.remaining() / (2 * inChannels)
         if (frames == 0) return
+        val limiter = limiter ?: return
+        val lfeWanted = if (subwoofer()) LFE_GAIN else 0f
         val out = replaceOutputBuffer(frames * 2 * 2)
         val src = inputBuffer.asShortBuffer()
         var base = 0
@@ -92,27 +127,30 @@ class StereoFolddownAudioProcessor(
             val fl = src.get(base).toFloat()
             val fr = src.get(base + 1).toFloat()
             val fc = src.get(base + 2).toFloat() * SIDE_GAIN
-            // base+3 = LFE, intentionally dropped (standard fold-down practice; folding it in
-            // mostly adds mud on small speakers).
-            var l = fl + fc + src.get(base + 4).toFloat() * SIDE_GAIN
-            var r = fr + fc + src.get(base + 5).toFloat() * SIDE_GAIN
+            // Turned on or off during a film it fades, a step would be heard as a click.
+            if (lfeGain != lfeWanted) {
+                lfeGain = if (lfeGain < lfeWanted) minOf(lfeWanted, lfeGain + lfeStep) else maxOf(lfeWanted, lfeGain - lfeStep)
+            }
+            val lfe = src.get(base + 3).toFloat() * lfeGain
+            var l = fl + fc + lfe + src.get(base + 4).toFloat() * SIDE_GAIN
+            var r = fr + fc + lfe + src.get(base + 5).toFloat() * SIDE_GAIN
             if (inChannels == 8) {
                 l += src.get(base + 6).toFloat() * SIDE_GAIN
                 r += src.get(base + 7).toFloat() * SIDE_GAIN
             }
-            out.putShort(clampToShort(l * MASTER_GAIN))
-            out.putShort(clampToShort(r * MASTER_GAIN))
+            limiter.put(0, l * MASTER_GAIN)
+            limiter.put(1, r * MASTER_GAIN)
+            limiter.next(out)
             base += inChannels
         }
         inputBuffer.position(inputBuffer.position() + frames * 2 * inChannels)
         out.flip()
     }
 
-    private fun clampToShort(v: Float): Short =
-        v.coerceIn(Short.MIN_VALUE.toFloat(), Short.MAX_VALUE.toFloat()).toInt().toShort()
-
     companion object {
         private const val SIDE_GAIN = 0.7071f   // −3 dB for center + surrounds
+        private const val LFE_GAIN = 1f
+        private const val LFE_FADE_SECONDS = 0.05
         private const val MASTER_GAIN = 0.59f   // partial normalization — see class doc
 
         /**
