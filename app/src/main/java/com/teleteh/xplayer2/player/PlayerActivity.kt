@@ -1339,7 +1339,6 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             android.util.Log.w("XPlayer2", "Player already initialized, skipping")
             return
         }
-        val isYouTube = sourceUri?.let(VideoStreamExtractor::isYouTubeUrl) == true
         val selector = DefaultTrackSelector(this)
         trackSelector = selector
         // MODE_ON: try platform (hardware) renderers first, fall back to extension (FFmpeg)
@@ -1396,14 +1395,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             // Pause when the audio route drops (headphones or glasses audio unplugged) instead of
             // blasting the film out of the phone speaker.
             .setHandleAudioBecomingNoisy(true)
-        if (isYouTube) {
-            playerBuilder.setLoadControl(
-                DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(20_000, 60_000, 3_000, 5_000)
-                    .setPrioritizeTimeOverSizeThresholds(true)
-                    .build()
-            )
-        } else if (isLocalUri) {
+        if (isLocalUri) {
             // Local reads are essentially free; the default 50-second buffer just inflates
             // RAM use and disk activity. Drop it down to a few seconds for better battery.
             playerBuilder.setLoadControl(
