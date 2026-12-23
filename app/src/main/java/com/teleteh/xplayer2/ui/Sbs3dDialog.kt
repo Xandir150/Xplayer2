@@ -9,6 +9,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.view.FocusFinder
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -152,7 +153,7 @@ object Sbs3dDialog {
             mirrored -> {
                 // Above the keyboard drawn into the card, a long form has to scroll.
                 if (formSheet) {
-                    view = ScrollView(context).apply { addView(view) }
+                    view = FormScrollView(context).apply { addView(view) }
                     // A remote works these glasses, on a phone too: the default highlight is hard to see.
                     view?.let { TvFocus.applyToButtons(it) }
                 }
@@ -344,5 +345,19 @@ object Sbs3dDialog {
             (firstFocus ?: view?.let { firstEditText(it) })?.let { start -> start.post { start.requestFocus() } }
             return dialog
         }
+    }
+}
+
+/**
+ * A form above the drawn keyboard. Up and down stay in it while it has somewhere to go: the arrows
+ * are measured from the cursor of a field, so the keys under the form would win over its buttons,
+ * and a remote would never get to them.
+ */
+private class FormScrollView(context: Context) : ScrollView(context) {
+    override fun focusSearch(focused: View?, direction: Int): View? {
+        if (focused != null && focused !== this && (direction == View.FOCUS_UP || direction == View.FOCUS_DOWN)) {
+            FocusFinder.getInstance().findNextFocus(this, focused, direction)?.let { return it }
+        }
+        return super.focusSearch(focused, direction)
     }
 }
