@@ -78,6 +78,7 @@ internal fun Fragment.confirmRemoveFilm(entry: RecentEntry, remove: () -> Unit) 
  *
  * @param position where the film is in [list].
  * @param whenEmpty takes the selection when the list has no rows left.
+ * @param above what the "Undo" bar must not cover, for a page with its own buttons under the list.
  */
 internal fun Fragment.removeFilm(
     entry: RecentEntry,
@@ -85,6 +86,7 @@ internal fun Fragment.removeFilm(
     position: Int,
     whenEmpty: () -> View?,
     reload: (shown: () -> Unit) -> Unit,
+    above: View? = null,
 ) {
     val activity = requireActivity()
     val app = activity.applicationContext
@@ -100,6 +102,7 @@ internal fun Fragment.removeFilm(
         },
         // The pictures go with the film, once there is no way back and it has not come back.
         gone = { if (RecentStore(app).find(entry.uri) == null) PosterStore.delete(app, entry.uri) },
+        above = above ?: activity.findViewById(R.id.bottomBar),
     )
 }
 

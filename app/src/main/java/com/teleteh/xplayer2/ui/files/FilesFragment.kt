@@ -97,6 +97,8 @@ class FilesFragment : Fragment(R.layout.fragment_files) {
             entry, list, position,
             whenEmpty = { view?.findViewById(R.id.btnOpenFile) },
             reload = { shown -> load(shown) },
+            // The page has its own button under the list: the bar stays above it.
+            above = view?.findViewById(R.id.openFileBar),
         )
     }
 
