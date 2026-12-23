@@ -108,7 +108,10 @@ internal object MatroskaCover {
                 for (part in children(b, file)) {
                     if (part.id == DATA) {
                         if (part.size in 1..MAX_COVER_BYTES && isPicture(name, mime)) {
-                            found += Entry(name.lowercase(), mime, at + part.start, part.size.toInt())
+                            val entry = Entry(name.lowercase(), mime, at + part.start, part.size.toInt())
+                            found += entry
+                            // Nothing after it can be better.
+                            if (rank(entry) == 0) return found
                         }
                         break
                     }

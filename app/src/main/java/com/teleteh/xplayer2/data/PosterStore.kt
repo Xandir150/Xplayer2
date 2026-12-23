@@ -12,6 +12,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 /**
@@ -40,6 +41,15 @@ object PosterStore {
     /** A slow server must not hold up the files. */
     private val net = background("PosterFetch")
 
+    /** Films whose frame was taken before it was known whether they are a pair. */
+    private val unsure: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    /** Films looked through to the end without finding a poster. */
+    private val without: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    /** The film opened last: a slow search for one before it is not worth waiting for. */
+    @Volatile private var wanted: String? = null
+
+    internal fun isUnsure(key: String) = key in unsure
+
     private fun files(context: Context) = PosterFiles(File(context.filesDir, DIR))
 
     fun find(context: Context, key: String): File? = files(context).find(key)
@@ -57,32 +67,44 @@ object PosterStore {
     /**
      * Looks for the film's poster: at [url], where its source named one, else by [search]. Both run
      * in the background, one film after another. Nothing is asked for a film that has its poster.
+     * [search] gives null when there is none, and throws when it could not find out.
      */
     fun lookForPoster(context: Context, key: String, url: String?, search: () -> ByteArray?) {
         val files = files(context.applicationContext)
+        wanted = key
         net.execute {
-            if (files.poster(key).isFile) return@execute
+            if (key != wanted || files.poster(key).isFile) return@execute
             val picture = NetLimits.httpUrl(url)?.let { download(it) }?.let(::decode)
                     // YouTube puts a wide video's preview between black bars.
                     ?.let(::withoutBars)
-                ?: runCatching(search).getOrNull()?.let(::decode)
+                    // Some services name a black frame. The film's own first good one is better.
+                    ?.takeUnless { FramePolicy.isFlat(sample(it)) }
+                ?: cover(key, search)
                 ?: return@execute
             io.execute { write(files, files.poster(key), picture) }
         }
     }
 
+    private fun cover(key: String, search: () -> ByteArray?): Bitmap? {
+        if (key in without) return null
+        val found = runCatching(search)
+        return found.getOrNull()?.let(::decode).also { if (it == null && found.isSuccess) without += key }
+    }
+
     /**
      * A frame of the film that is playing. [produce] makes the bitmap off the caller's thread; a
-     * black, almost black or plain one is refused. The [first] one only fills in until a better.
+     * black, almost black or plain one is refused. The [first] one only fills in until a better. [known]: whether the
+     * film is a pair, and [produce] gives one eye of it then.
      */
-    fun offerFrame(context: Context, key: String, first: Boolean, produce: () -> Bitmap?) {
+    fun offerFrame(context: Context, key: String, first: Boolean, known: Boolean, produce: () -> Bitmap?) {
         val files = files(context.applicationContext)
         io.execute {
             if (first && files.kept(key).let { it == Kept.FRAME || it == Kept.POSTER }) return@execute
             val bitmap = runCatching(produce).getOrNull() ?: return@execute
             if (saysNothing(bitmap)) return@execute
-            if (first) write(files, files.firstFrame(key), withoutBars(bitmap))
-            else if (write(files, files.frame(key), withoutBars(bitmap))) files.firstFrame(key).delete()
+            if (!write(files, if (first) files.firstFrame(key) else files.frame(key), withoutBars(bitmap))) return@execute
+            if (known) unsure -= key else unsure += key
+            if (!first) files.firstFrame(key).delete()
         }
     }
 
@@ -91,6 +113,8 @@ object PosterStore {
         val files = files(context.applicationContext)
         io.execute {
             files.delete(key)
+            unsure -= key
+            without -= key
             changes.value++
         }
     }
@@ -131,11 +155,13 @@ object PosterStore {
         )
     }.getOrNull()
 
-    private fun saysNothing(bitmap: Bitmap): Boolean {
-        val small = Bitmap.createScaledBitmap(bitmap, 64, 36, true)
+    private fun saysNothing(bitmap: Bitmap): Boolean =
+        sample(bitmap).let { FramePolicy.isNearlyBlack(it) || FramePolicy.isFlat(it) }
+
+    private fun sample(bitmap: Bitmap): IntArray {
         val pixels = IntArray(64 * 36)
-        small.getPixels(pixels, 0, 64, 0, 0, 64, 36)
-        return FramePolicy.isNearlyBlack(pixels) || FramePolicy.isFlat(pixels)
+        Bitmap.createScaledBitmap(bitmap, 64, 36, true).getPixels(pixels, 0, 64, 0, 0, 64, 36)
+        return pixels
     }
 
     private fun withoutBars(bitmap: Bitmap): Bitmap {
@@ -168,6 +194,7 @@ object PosterStore {
         val part = length > 0
         if (part) connection.setRequestProperty("Range", "bytes=$from-${from + length - 1}")
         val most = if (part) length else MAX_DOWNLOAD_BYTES
+        var whole = false
         try {
             runBlocking {
                 NetLimits.withDeadline(connection, DEADLINE_MS) { expired ->
@@ -184,12 +211,14 @@ object PosterStore {
                             }
                             out.write(buffer, 0, n)
                         }
+                        whole = true
                         out.toByteArray()
                     }
                 }
             }
         } finally {
-            connection.disconnect()
+            // Read to its end, the connection serves the next part as well.
+            if (!whole) connection.disconnect()
         }
     }.getOrNull()
 }

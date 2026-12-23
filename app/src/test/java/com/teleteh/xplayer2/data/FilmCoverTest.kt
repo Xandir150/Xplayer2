@@ -87,6 +87,22 @@ class FilmCoverTest {
         for (cut in 0..200) MatroskaCover.find(Reader(whole.copyOf(cut))::read)
     }
 
+    @Test
+    fun wildSizesAndPlacesEndTheSearch() {
+        val far = el(0x114D9B74, seek(0x1941A469, Long.MAX_VALUE))
+        assertNull(MatroskaCover.find(Reader(head + el(0x18538067, far, film))::read))
+        val huge = id(0x465C) + byteArrayOf(1, 0x7F, -1, -1, -1, -1, -1, -2)
+        assertNull(MatroskaCover.find(Reader(head + el(0x18538067, el(0x1941A469, el(0x61A7, el(0x466E, "cover.jpg".toByteArray()), huge))))::read))
+        val many = Array(200) { attached("$it.ttf", "font/ttf", other) } + attached("cover.jpg", "image/jpeg", upright)
+        assertNull(MatroskaCover.find(Reader(withIndex(el(0x1941A469, *many)))::read))
+    }
+
+    @Test
+    fun addressBesideAFilmIsWrittenAsItIs() {
+        assertEquals("smb://nas/films/Мой фильм #2 [100%].jpg",
+            com.teleteh.xplayer2.data.network.SmbClient.beside("smb://nas/films/Film.mkv", "Мой фильм #2 [100%].jpg"))
+    }
+
     private fun pick(film: String, vararg names: String) =
         PictureBeside.pick(film, listOf(film, *names)) { it.endsWith(".mkv") }
 

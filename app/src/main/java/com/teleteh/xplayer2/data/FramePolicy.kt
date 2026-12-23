@@ -10,14 +10,17 @@ internal object FramePolicy {
     /**
      * What to do now. A film gets its first good frame as soon as it plays, and later one from
      * further in, past the logos. Not before it is [settled] whether the film is a pair: both
-     * halves in one picture would stay for ten minutes. If that became known only after the first
-     * frame, it is taken again ([redo]).
+     * halves in one picture would stay for ten minutes. A picture taken
+     * before that was [known] is [unsure], and is taken again once it is.
      */
-    fun look(kept: Kept, positionMs: Long, durationMs: Long, settled: Boolean, redo: Boolean = false): Look = when {
-        kept == Kept.POSTER || kept == Kept.FRAME -> Look.DONE
+    fun look(
+        kept: Kept, positionMs: Long, durationMs: Long, settled: Boolean, known: Boolean = true, unsure: Boolean = false,
+    ): Look = when {
+        kept == Kept.POSTER -> Look.DONE
+        kept == Kept.FRAME -> if (!unsure) Look.DONE else if (known) Look.TAKE_BETTER else Look.WAIT
         !settled -> Look.WAIT
         positionMs >= captureAfterMs(durationMs) -> Look.TAKE_BETTER
-        kept == Kept.NOTHING || redo -> Look.TAKE_FIRST
+        kept == Kept.NOTHING || (unsure && known) -> Look.TAKE_FIRST
         else -> Look.WAIT
     }
 

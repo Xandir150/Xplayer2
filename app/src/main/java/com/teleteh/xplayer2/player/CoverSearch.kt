@@ -11,6 +11,8 @@ import com.teleteh.xplayer2.data.MatroskaCover
 import com.teleteh.xplayer2.data.PictureBeside
 import com.teleteh.xplayer2.data.PosterStore
 import com.teleteh.xplayer2.data.network.SmbClient
+import java.io.ByteArrayOutputStream
+import java.io.IOException
 
 /**
  * The cover that belongs to the film at [film], when its source names none: a picture beside it on a
@@ -18,41 +20,56 @@ import com.teleteh.xplayer2.data.network.SmbClient
  */
 @OptIn(UnstableApi::class)
 internal class CoverSearch(private val app: Context, private val film: Uri, private val matroska: Boolean) {
-    private val until = System.nanoTime() + MAX_NS
+    private var until = 0L
 
-    fun find(): ByteArray? = runCatching { beside() }.getOrNull()
-        ?: if (matroska) MatroskaCover.find(::read) else null
+    /** The picture's bytes, or null when there is none. Throws when that could not be found out. */
+    fun find(): ByteArray? {
+        until = System.nanoTime() + MAX_NS
+        val beside = runCatching { beside() }
+        beside.getOrNull()?.let { return it }
+        return (if (matroska) MatroskaCover.find(::readFilm) else null) ?: beside.getOrThrow()
+    }
 
     private fun beside(): ByteArray? {
         if (!film.scheme.equals("smb", ignoreCase = true)) return null
-        val client = SmbClient(app)
         val uri = film.toString()
-        val name = PictureBeside.pick(film.lastPathSegment ?: return null, client.namesBeside(uri), ::isVideo) ?: return null
-        return client.readBeside(uri, name, MatroskaCover.MAX_COVER_BYTES)
+        val name = PictureBeside.pick(uri.substringAfterLast('/'), SmbClient(app).namesBeside(uri), ::isVideo) ?: return null
+        val most = MatroskaCover.MAX_COVER_BYTES
+        return readFile(Uri.parse(SmbClient.beside(uri, name)), 0, most + 1).takeIf { it.size in 1..most }
     }
 
     private fun isVideo(name: String) =
         SmbClient.isMedia(name) && name.substringAfterLast('.').lowercase() !in SOUND
 
-    private fun read(from: Long, length: Int): ByteArray? {
-        if (System.nanoTime() - until > 0) return null
+    private fun readFilm(from: Long, length: Int): ByteArray {
         if (film.scheme.equals("http", true) || film.scheme.equals("https", true)) {
-            return PosterStore.downloadPart(film.toString(), from, length)
+            checkTime()
+            return PosterStore.downloadPart(film.toString(), from, length) ?: throw IOException("No such part")
         }
+        return readFile(film, from, length)
+    }
+
+    private fun readFile(file: Uri, from: Long, length: Int): ByteArray {
+        checkTime()
         val source = SmbAwareDataSourceFactory(app, DefaultDataSource.Factory(app)).createDataSource()
-        return try {
-            source.open(DataSpec.Builder().setUri(film).setPosition(from).build())
-            val bytes = ByteArray(length)
-            var size = 0
-            while (size < length) {
-                val n = source.read(bytes, size, length - size)
+        try {
+            source.open(DataSpec.Builder().setUri(file).setPosition(from).build())
+            val out = ByteArrayOutputStream()
+            val buffer = ByteArray(64 * 1024)
+            while (out.size() < length) {
+                val n = source.read(buffer, 0, minOf(buffer.size, length - out.size()))
                 if (n == C.RESULT_END_OF_INPUT) break
-                size += n
+                out.write(buffer, 0, n)
+                checkTime()
             }
-            bytes.copyOf(size)
+            return out.toByteArray()
         } finally {
             source.close()
         }
+    }
+
+    private fun checkTime() {
+        if (System.nanoTime() - until > 0) throw IOException("Took too long")
     }
 
     private companion object {

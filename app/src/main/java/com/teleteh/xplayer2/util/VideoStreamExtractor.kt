@@ -125,7 +125,7 @@ object VideoStreamExtractor {
         null
     }
 
-    private fun okRuStream(html: String): ExtractedStream? {
+    internal fun okRuStream(html: String): ExtractedStream? {
         // Method 1: Try to find data-options JSON in the page
         val optionsPattern = Pattern.compile("data-options=[\"']([^\"']+)[\"']", Pattern.DOTALL)
         val optionsMatcher = optionsPattern.matcher(html)
@@ -140,12 +140,13 @@ object VideoStreamExtractor {
                 val metadataStr = flashvars?.optString("metadata")
                 if (!metadataStr.isNullOrBlank()) {
                     val metaJson = JSONObject(metadataStr)
-                    val title = metaJson.optString("title")
+                    val movie = metaJson.optJSONObject("movie")
+                    val title = metaJson.optString("title").ifBlank { movie?.optString("title") }
                     val videos = metaJson.optJSONArray("videos")
                     
                     val stream = extractBestVideoFromArray(videos, title, metaJson.optString("hlsManifestUrl"))
                     if (stream != null) return stream.copy(
-                        posterUrl = metaJson.optJSONObject("movie")?.optString("poster")?.takeIf { it.startsWith("http") }
+                        posterUrl = movie?.optString("poster")?.takeIf { it.startsWith("http") }
                     )
                 }
             } catch (e: Exception) {

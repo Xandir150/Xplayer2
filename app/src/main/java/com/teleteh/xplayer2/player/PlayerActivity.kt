@@ -1404,7 +1404,6 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             playerBuilder.setLoadControl(networkLoadControl(this, uri))
         }
         pictureWaitMs = 0L
-        firstTakenUnsure = false
         // Until this one has opened the film it knows no length, and must not save that.
         sourceOpened = false
         val variant = streamVariants.getOrNull(selectedVariantIndex)
@@ -2842,9 +2841,6 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     /** For how long this film has played, as [pictureCheck] counts it. */
     private var pictureWaitMs = 0L
 
-    /** The first frame was taken before the film was known to be a pair or not. */
-    private var firstTakenUnsure = false
-
     /**
      * Gives a film without a poster a frame of what is playing: the first good one within seconds,
      * and a better one from further in ([FramePolicy]). Nothing is read for it: the frame is the
@@ -2862,13 +2858,12 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             // Sound alone has no picture, and the surface may still show an earlier film.
             val look = if (exo.videoFormat == null) FramePolicy.Look.WAIT else FramePolicy.look(
                 PosterStore.kept(this@PlayerActivity, key), exo.currentPosition,
-                exo.duration.takeIf { it > 0 } ?: 0L, settled, redo = known && firstTakenUnsure,
+                exo.duration.takeIf { it > 0 } ?: 0L, settled, known, PosterStore.isUnsure(key),
             )
-            if (look == FramePolicy.Look.TAKE_FIRST) firstTakenUnsure = !known
             when (look) {
                 FramePolicy.Look.DONE -> return
-                FramePolicy.Look.TAKE_FIRST -> capturePicture(key, first = true)
-                FramePolicy.Look.TAKE_BETTER -> capturePicture(key, first = false)
+                FramePolicy.Look.TAKE_FIRST -> capturePicture(key, first = true, known)
+                FramePolicy.Look.TAKE_BETTER -> capturePicture(key, first = false, known)
                 FramePolicy.Look.WAIT -> Unit
             }
             uiHandler.postDelayed(this, PICTURE_CHECK_MS)
@@ -2877,11 +2872,11 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
 
     private fun drawnByGl() = activeGlView() != null && (presentation != null || currentPipeline == VideoPipeline.GL)
 
-    private fun capturePicture(key: String, first: Boolean) {
+    private fun capturePicture(key: String, first: Boolean, known: Boolean) {
         val app = applicationContext
         val gl = activeGlView()
         if (gl != null && drawnByGl()) {
-            gl.requestStill(PICTURE_LONG_SIDE) { produce -> PosterStore.offerFrame(app, key, first, produce) }
+            gl.requestStill(PICTURE_LONG_SIDE) { produce -> PosterStore.offerFrame(app, key, first, known, produce) }
             return
         }
         val surfaceView = playerView.videoSurfaceView as? SurfaceView ?: return
@@ -2900,7 +2895,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         runCatching {
             PixelCopy.request(surfaceView, bitmap, { result ->
                 if (result == PixelCopy.SUCCESS && key == pictureKey()) {
-                    PosterStore.offerFrame(app, key, first) { oneEye(bitmap, named) }
+                    PosterStore.offerFrame(app, key, first, known) { oneEye(bitmap, named) }
                 }
             }, uiHandler)
         }

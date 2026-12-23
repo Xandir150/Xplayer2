@@ -45,22 +45,9 @@ class SmbClient(context: Context) {
         }
     }
 
-    /** The names in the folder that [uri], a file, lies in. */
+    /** The names in the folder that [uri], a file, lies in, without the hidden ones. */
     fun namesBeside(uri: String): List<String> =
-        withFile(folderOf(uri)) { dir -> dir.list().orEmpty().map { it.trimEnd('/') } }
-
-    /** The file called [name] in the folder of [uri]; null when it is larger than [maxBytes]. */
-    fun readBeside(uri: String, name: String, maxBytes: Int): ByteArray? =
-        withFile(folderOf(uri) + Uri.encode(name)) { file ->
-            val length = file.length()
-            if (length !in 1..maxBytes.toLong()) null else file.inputStream.use { input ->
-                val bytes = ByteArray(length.toInt())
-                java.io.DataInputStream(input).readFully(bytes)
-                bytes
-            }
-        }
-
-    private fun folderOf(uri: String) = uri.substringBeforeLast('/') + "/"
+        withFile(folderOf(uri)) { dir -> dir.list().orEmpty().map { it.trimEnd('/') }.filter { !it.startsWith(".") } }
 
     /**
      * Runs [block] on the file at [uri] over the shared connection to its server. Creating the file
@@ -81,6 +68,12 @@ class SmbClient(context: Context) {
     private fun String.withTrailingSlash() = if (endsWith("/")) this else "$this/"
 
     companion object {
+        /** The folder that [uri], a file, lies in. */
+        internal fun folderOf(uri: String) = uri.substringBeforeLast('/') + "/"
+
+        /** The address of the file called [name] next to [uri]. As it is: jcifs takes no escapes. */
+        internal fun beside(uri: String, name: String) = folderOf(uri) + name
+
         /** Whether [name] looks like something the player can open. */
         fun isMedia(name: String): Boolean =
             name.substringAfterLast('.', "").lowercase() in MEDIA_EXTENSIONS
