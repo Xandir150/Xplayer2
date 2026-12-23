@@ -2148,6 +2148,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         else getString(R.string.volume_boost_with_value, db)
     }
 
+    private fun subwooferLabel(on: Boolean): String =
+        getString(if (on) R.string.subwoofer_on else R.string.subwoofer_off)
+
     /** Current spatial-audio row label, e.g. "Объёмный звук: выкл." */
     private fun spatialLabel(on: Boolean): String = getString(
         if (on) R.string.spatial_audio_on else R.string.spatial_audio_off
@@ -2294,6 +2297,12 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // Under the tracks: they are what the sheet is opened for.
         if (audio) {
             sheet.addAction(boostLabel(getVolumeBoostMb())) { cycleVolumeBoost() }
+            if (canAddSubwoofer()) {
+                sheet.addAction(subwooferLabel(isSubwooferEnabled())) {
+                    setSubwooferEnabled(!isSubwooferEnabled())
+                    subwooferLabel(isSubwooferEnabled())
+                }
+            }
             if (StereoFolddownAudioProcessor.platformWillSpatialize(applicationContext, 6, 48_000)) {
                 sheet.addAction(spatialLabel(isSpatialAudioEnabled())) {
                     val on = !isSpatialAudioEnabled()
@@ -2376,6 +2385,23 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 com.teleteh.xplayer2.ui.util.TvFocus.makeFocusableItem(boostTv)
                 if (firstFocusable == null) firstFocusable = boostTv
                 inner.addView(boostTv)
+
+                if (canAddSubwoofer()) {
+                    val subwooferTv = TextView(this).apply {
+                        text = subwooferLabel(isSubwooferEnabled())
+                        setPadding(dp(16), dp(10), dp(16), dp(10))
+                        setTextColor(Color.WHITE)
+                        textSize = 14f
+                        isAllCaps = false
+                        alpha = 0.95f
+                        setOnClickListener {
+                            setSubwooferEnabled(!isSubwooferEnabled())
+                            text = subwooferLabel(isSubwooferEnabled())
+                        }
+                    }
+                    com.teleteh.xplayer2.ui.util.TvFocus.makeFocusableItem(subwooferTv)
+                    inner.addView(subwooferTv)
+                }
 
                 // Spatial audio, on the routes that can do it. The row is only drawn where it
                 // would do something: on a phone speaker or a plain stereo sink the platform
