@@ -9,7 +9,8 @@ import kotlin.math.roundToInt
 /** Equal targets, wrapping whole groups in reading order when the pane/font requires it. */
 class RemoteActionRow(context: Context, attrs: AttributeSet?) : FrameLayout(context, attrs) {
     private val target = (48 * resources.displayMetrics.density).roundToInt()
-    private val gap = (4 * resources.displayMetrics.density).roundToInt()
+    /** Between the targets, across and down. */
+    var gap = (4 * resources.displayMetrics.density).roundToInt()
     private var columns = 1
     private var rowHeight = 0
 

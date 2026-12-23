@@ -47,6 +47,10 @@ class ChoiceSheet(private val host: Context, private val title: CharSequence?) :
     private fun dp(value: Int) = (value * density).toInt()
 
     private var rows = column()
+    /** What stands last in the rows: the space above the next one depends on it. */
+    private var above = Above.NOTHING
+
+    private enum class Above { NOTHING, BREAK, CAPTION, ROW, CONTROL }
     /** What the rows say, to tell a change from a repeat. */
     private val signature = StringBuilder()
     private var idleMs = 0L
@@ -81,6 +85,7 @@ class ChoiceSheet(private val host: Context, private val title: CharSequence?) :
         initialFocus = null
         checkedRow = null
         rows = column()
+        above = Above.NOTHING
         build()
         val rebuilt = rows
         rows = shown
@@ -146,22 +151,55 @@ class ChoiceSheet(private val host: Context, private val title: CharSequence?) :
         super.onStop()
     }
 
-    /** A small caption over a group of rows. */
-    fun addSection(text: CharSequence) = apply {
-        signature.append("section|$text\n")
-        rows.addView(caption(text).apply {
-            setPadding(dp(14), dp(14), dp(14), dp(6))
-            ViewCompat.setAccessibilityHeading(this, true)
+    /**
+     * The one place that spaces a sheet. Controls stand [CONTROL_GAP] apart, rows of one list
+     * [ROW_GAP], and groups are parted by [addGroup].
+     */
+    private fun put(view: View, kind: Above, params: LinearLayout.LayoutParams = wide()) {
+        params.topMargin = when {
+            above == Above.NOTHING || above == Above.BREAK || above == Above.CAPTION -> 0
+            above == Above.ROW && kind == Above.ROW -> dp(ROW_GAP)
+            else -> dp(CONTROL_GAP)
+        }
+        rows.addView(view, params)
+        above = kind
+    }
+
+    private fun wide() = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+    )
+
+    /** Parts what follows from what is above it: space and a hairline. */
+    fun addGroup() = apply {
+        if (above == Above.NOTHING || above == Above.BREAK) return@apply
+        signature.append("group\n")
+        val line = View(context).apply {
+            setBackgroundColor(ContextCompat.getColor(context, R.color.rc_outline))
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        rows.addView(line, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
+            setMargins(dp(TEXT_INSET), dp(GROUP_GAP), dp(TEXT_INSET), dp(GROUP_GAP))
         })
+        above = Above.BREAK
+    }
+
+    /** A group with a small caption over it. */
+    fun addSection(text: CharSequence) = apply {
+        addGroup()
+        signature.append("section|$text\n")
+        put(caption(text).apply {
+            setPadding(dp(TEXT_INSET), 0, dp(TEXT_INSET), dp(CONTROL_GAP))
+            ViewCompat.setAccessibilityHeading(this, true)
+        }, Above.CAPTION)
     }
 
     /** A line that only says something. */
     fun addNote(text: CharSequence) = apply {
         signature.append("note|$text\n")
-        rows.addView(caption(text).apply {
+        put(caption(text).apply {
             textSize = 15f
-            setPadding(dp(14), dp(8), dp(14), dp(16))
-        })
+            setPadding(dp(TEXT_INSET), dp(CONTROL_GAP), dp(TEXT_INSET), dp(GROUP_GAP))
+        }, Above.CAPTION)
     }
 
     private fun caption(text: CharSequence) = TextView(context).apply {
@@ -173,7 +211,7 @@ class ChoiceSheet(private val host: Context, private val title: CharSequence?) :
     /** A few short values side by side, one of them in force. The sheet stays. */
     fun addOptions(labels: List<CharSequence>, checked: Int, onPick: (Int) -> Unit) = apply {
         signature.append("options|${labels.joinToString("|")}|$checked\n")
-        val line = RemoteActionRow(context, null)
+        val line = RemoteActionRow(context, null).apply { gap = dp(CONTROL_GAP) }
         labels.forEachIndexed { i, label ->
             val button = LayoutInflater.from(context)
                 .inflate(R.layout.view_sheet_option, line, false) as MaterialButton
@@ -194,7 +232,7 @@ class ChoiceSheet(private val host: Context, private val title: CharSequence?) :
             if (initialFocus == null) initialFocus = button
             line.addView(button)
         }
-        rows.addView(line)
+        put(line, Above.CONTROL)
     }
 
     /** A value between a less and a more button. The sheet stays. */
@@ -220,7 +258,7 @@ class ChoiceSheet(private val host: Context, private val title: CharSequence?) :
             }
             if (initialFocus == null) initialFocus = button
         }
-        rows.addView(line)
+        put(line, Above.CONTROL)
     }
 
     /** An on/off row. The sheet stays. [key] keeps the focus on a row whose label changes. */
@@ -286,7 +324,7 @@ class ChoiceSheet(private val host: Context, private val title: CharSequence?) :
         setTextColor(ContextCompat.getColor(context, R.color.rc_on_surface))
         gravity = Gravity.CENTER_VERTICAL
         minHeight = dp(52)
-        setPadding(dp(14), dp(10), dp(14), dp(10))
+        setPadding(dp(TEXT_INSET), dp(10), dp(TEXT_INSET), dp(10))
         compoundDrawablePadding = dp(12)
         if (icon != 0) {
             setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0)
@@ -296,7 +334,7 @@ class ChoiceSheet(private val host: Context, private val title: CharSequence?) :
         TvFocus.makeFocusableItem(this)
         isClickable = true
         if (initialFocus == null) initialFocus = this
-        rows.addView(this, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        put(this, Above.ROW)
     }
 
     private fun mark(row: TextView) {
@@ -345,7 +383,7 @@ class ChoiceSheet(private val host: Context, private val title: CharSequence?) :
                 textSize = 17f
                 setTypeface(typeface, Typeface.BOLD)
                 setTextColor(ContextCompat.getColor(context, R.color.rc_on_surface))
-                setPadding(dp(14), 0, dp(14), dp(10))
+                setPadding(dp(TEXT_INSET), 0, dp(TEXT_INSET), dp(GROUP_GAP))
                 ViewCompat.setAccessibilityHeading(this, true)
             })
             ViewCompat.setAccessibilityPaneTitle(panel, text)
@@ -354,6 +392,9 @@ class ChoiceSheet(private val host: Context, private val title: CharSequence?) :
         val scroll = ScrollView(context).apply {
             isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
+            // A list longer than the sheet fades out where it goes on, not cut through a row.
+            isVerticalFadingEdgeEnabled = true
+            setFadingEdgeLength(dp(24))
             addView(rows)
         }
         panel.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -379,7 +420,7 @@ class ChoiceSheet(private val host: Context, private val title: CharSequence?) :
             params.rightMargin = bars.right
             params.topMargin = bars.top + dp(24)
             panel.layoutParams = params
-            panel.setPadding(dp(12), 0, dp(12), bars.bottom + dp(12) + frame.overshoot)
+            panel.setPadding(dp(12), 0, dp(12), bars.bottom + dp(BOTTOM_ROOM) + frame.overshoot)
             insets
         }
         frame.doOnPreDraw { frame.enter() }
@@ -432,5 +473,15 @@ class ChoiceSheet(private val host: Context, private val title: CharSequence?) :
             return
         }
         frame.exit { if (isShowing) end() }
+    }
+
+    private companion object {
+        /** Text of rows, captions and the title starts this far inside the panel's padding. */
+        const val TEXT_INSET = 14
+        const val ROW_GAP = 4
+        const val CONTROL_GAP = 8
+        const val GROUP_GAP = 12
+        /** Under the last row, above the system bar. */
+        const val BOTTOM_ROOM = 20
     }
 }
