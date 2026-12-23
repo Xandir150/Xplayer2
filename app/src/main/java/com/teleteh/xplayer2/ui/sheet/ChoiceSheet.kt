@@ -383,18 +383,25 @@ class ChoiceSheet(private val host: Context, private val title: CharSequence?) :
                 textSize = 17f
                 setTypeface(typeface, Typeface.BOLD)
                 setTextColor(ContextCompat.getColor(context, R.color.rc_on_surface))
-                setPadding(dp(TEXT_INSET), 0, dp(TEXT_INSET), dp(GROUP_GAP))
+                setPadding(dp(TEXT_INSET + GUTTER), 0, dp(TEXT_INSET + GUTTER), dp(GROUP_GAP))
                 ViewCompat.setAccessibilityHeading(this, true)
             })
             ViewCompat.setAccessibilityPaneTitle(panel, text)
             setTitle(text)
         }
         val scroll = ScrollView(context).apply {
-            isVerticalScrollBarEnabled = false
+            // Stays while there is more than fits: a list cut between two rows looks finished.
+            isVerticalScrollBarEnabled = true
+            isScrollbarFadingEnabled = false
+            scrollBarSize = dp(3)
+            verticalScrollbarThumbDrawable = GradientDrawable().apply {
+                setColor(ContextCompat.getColor(context, R.color.rc_sheet_handle))
+                cornerRadius = dp(2).toFloat()
+            }
             overScrollMode = View.OVER_SCROLL_NEVER
-            // A list longer than the sheet fades out where it goes on, not cut through a row.
-            isVerticalFadingEdgeEnabled = true
-            setFadingEdgeLength(dp(24))
+            // The scrollbar stands in the gutter, clear of the rows and their focus rings.
+            scrollBarStyle = View.SCROLLBARS_OUTSIDE_OVERLAY
+            setPadding(dp(GUTTER), 0, dp(GUTTER), 0)
             addView(rows)
         }
         panel.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -420,7 +427,7 @@ class ChoiceSheet(private val host: Context, private val title: CharSequence?) :
             params.rightMargin = bars.right
             params.topMargin = bars.top + dp(24)
             panel.layoutParams = params
-            panel.setPadding(dp(12), 0, dp(12), bars.bottom + dp(BOTTOM_ROOM) + frame.overshoot)
+            panel.setPadding(dp(GUTTER), 0, dp(GUTTER), bars.bottom + dp(BOTTOM_ROOM) + frame.overshoot)
             insets
         }
         frame.doOnPreDraw { frame.enter() }
@@ -476,7 +483,9 @@ class ChoiceSheet(private val host: Context, private val title: CharSequence?) :
     }
 
     private companion object {
-        /** Text of rows, captions and the title starts this far inside the panel's padding. */
+        /** The panel and the list each keep this much free at the sides. */
+        const val GUTTER = 6
+        /** Text of rows, captions and the title starts this far inside a row. */
         const val TEXT_INSET = 14
         const val ROW_GAP = 4
         const val CONTROL_GAP = 8
