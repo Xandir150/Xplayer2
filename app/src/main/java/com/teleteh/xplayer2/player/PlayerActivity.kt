@@ -4639,7 +4639,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
      * * glasses presentation → the world-fixed [VirtualDesktopGlView]: canvas geometry
      *   (angular width / distance), stereo packing and frame size — head tracking does the rest;
      * * phone-local fallback → the flat [OuToSbsGlView] (a phone isn't head-tracked): a plain
-     *   full-screen picture, no OU→SBS conversion, no mono duplication, no auto-detection (which
+     *   full-screen picture, no OU→SBS conversion, no auto-detection (which
      *   would read a 32:9 canvas as side-by-side content). The one thing honoured is the server
      *   saying its stream *is* already SBS.
      *
@@ -4673,7 +4673,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // there is what put a pair of half-width desktops on a flat panel.
         v.setSbsEnabled(pcLinkSourceIsSbs && stereoPanel)
         v.setSourceIsSbs(pcLinkSourceIsSbs)
-        v.setDuplicateMonoToSbs(false)
+        // A flat desktop in glasses that stand in 3D: once for each eye. The PC sends one for a
+        // second or two after every connection, until its depth is ready, and all the time with 3D
+        // off there. Drawn once, it lay across both eyes and each of them saw a half.
+        v.setDuplicateMonoToSbs(stereoPanel && !pcLinkSourceIsSbs)
         // Never for a cast, whatever the film preference says — see StereoEyeSwap.rendererFlag.
         v.setSwapEyes(rendererSwapFlag())
         // The desktop's shape is known exactly, so stretching it to the panel is never right —

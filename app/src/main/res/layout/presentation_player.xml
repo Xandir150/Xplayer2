@@ -37,13 +37,13 @@
                 android:layout_height="wrap_content"
                 android:layout_gravity="bottom|center_horizontal"
                 android:layout_marginHorizontal="48dp"
-                android:layout_marginBottom="64dp"
+                android:layout_marginBottom="140dp"
                 android:background="@drawable/bg_glasses_note"
                 android:gravity="center"
-                android:paddingHorizontal="20dp"
-                android:paddingVertical="10dp"
+                android:paddingHorizontal="28dp"
+                android:paddingVertical="14dp"
                 android:textColor="#FFFFFF"
-                android:textSize="20sp"
+                android:textSize="32sp"
                 android:visibility="gone" />
 
         </FrameLayout>

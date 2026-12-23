@@ -31,5 +31,6 @@
 
 - Old network drives are found again. Logins for network sources are saved.
 - The PC desktop is shown at its true size, so small text is sharper.
+- A PC desktop without 3D is shown whole to each eye in glasses that stand in 3D.
 - When the connection to the PC is lost, the glasses say so and not only the phone.
 - PC Link is encrypted. Update the server on the PC as well.
