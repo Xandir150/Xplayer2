@@ -78,6 +78,7 @@ object Sbs3dDialog {
         private var title: CharSequence? = null
         private var message: CharSequence? = null
         private var view: View? = null
+        private var formSheet = false
         private var items: Array<out CharSequence>? = null
         private var itemListener: DialogInterface.OnClickListener? = null
         private var checkedItem = -1
@@ -91,6 +92,11 @@ object Sbs3dDialog {
         fun setMessage(m: CharSequence?) = apply { message = m }
         fun setMessage(resId: Int) = apply { message = context.getString(resId) }
         fun setView(v: View?) = apply { view = v }
+        /**
+         * A form with its own button to send it: a sheet on a normal screen, without the dialog's
+         * buttons; a mirrored dialog with them on an ultra-wide one.
+         */
+        fun setFormSheet(v: View) = apply { view = v; formSheet = true }
         fun setItems(labels: Array<out CharSequence>, l: DialogInterface.OnClickListener) =
             apply { items = labels; itemListener = l }
         /** As [setItems], with the choice in force at [checked]. */
@@ -139,7 +145,12 @@ object Sbs3dDialog {
         }
 
         private fun showDialog(): Dialog = when {
-            mirrored -> showMirrored()
+            mirrored -> {
+                // Above the keyboard drawn into the card, a long form has to scroll.
+                if (formSheet) view = ScrollView(context).apply { addView(view) }
+                showMirrored()
+            }
+            formSheet -> showForm()
             // A sheet has no buttons: a swipe, Back and a tap outside are its "Cancel".
             items != null && view == null && message == null && positive == null &&
                 negative?.second == null -> showSheet()
@@ -153,6 +164,18 @@ object Sbs3dDialog {
             }
             sheet.setOnCancelListener(onCancel)
             sheet.setOnDismissListener(onDismiss)
+            sheet.show()
+            return sheet
+        }
+
+        private fun showForm(): Dialog {
+            val form = checkNotNull(view)
+            val sheet = ChoiceSheet(context, title)
+            sheet.addForm(form, firstEditText(form))
+            sheet.setOnCancelListener(onCancel)
+            sheet.setOnDismissListener(onDismiss)
+            TvFocus.prepareFields(form)
+            if (TvFocus.isTelevision(context)) TvFocus.applyToButtons(form)
             sheet.show()
             return sheet
         }

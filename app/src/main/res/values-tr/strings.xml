@@ -106,10 +106,6 @@
 
     <!-- Network -->
     <string name="network_enter_url">Video bağlantısı</string>
-    <string name="network_open">Aç</string>
-    <string name="network_add_share">Paylaşım ekle</string>
-    <string name="network_smb_name">Ad</string>
-    <string name="network_smb_uri">smb://sunucu/paylaşım</string>
     <string name="network_smb_user">Kullanıcı (isteğe bağlı)</string>
     <string name="network_smb_password">Parola</string>
     <string name="network_smb_domain">Etki alanı (isteğe bağlı)</string>
@@ -118,22 +114,17 @@
     <string name="shared_one_of">Paylaşılan dosyalardan biri açılıyor</string>
     <string name="shared_nothing">Paylaştığınız içerikte video veya bağlantı yok</string>
     <string name="playback_page_failure">Bu bağlantıda video yok. Videonun kendi bağlantısını kopyalayın.</string>
-    <string name="network_searching">Ağda medya sunucuları ve paylaşılan klasörler aranıyor…</string>
-    <string name="network_nothing_found">Ağda hiçbir şey bulunamadı. Sunucunun açık ve aynı ağda olduğunu kontrol edin veya paylaşım eklemek için + simgesine dokunun.</string>
+    <string name="network_nothing_found">Hiçbir şey bulunamadı. Sunucunun açık ve aynı ağda olduğunu kontrol edin.</string>
     <string name="network_not_allowed">XPlayer2 yerel ağı kullanamıyor. Telefon ayarlarından izin verin: Uygulamalar, XPlayer2, İzinler.</string>
     <string name="smb_login_forgotten">Kayıtlı giriş silindi</string>
-    <string name="smb_open_failed">Paylaşım açılamıyor: %s</string>
     <string name="network_enter_url_error">Önce bir URL girin</string>
     <string name="network_url_invalid">Geçersiz URL</string>
     <string name="network_open_failed">Açılamadı: %1$s</string>
-    <string name="dlna_not_found">DLNA: ContentDirectory bulunamadı</string>
-    <string name="dlna_browse_failed">DLNA\'da gezinilemedi: %1$s</string>
     <string name="dlna_list_truncated">Klasör çok büyük; yalnızca ilk öğeler gösteriliyor</string>
     <string name="list_incomplete">Klasörün bir kısmı yüklenemedi; liste eksik</string>
 
     <!-- PC Link (PC -> glasses desktop streaming) -->
     <string name="pclink_title">PC Link</string>
-    <string name="pclink_row_subtitle">Bilgisayarınızın ekranını yayınlayın</string>
     <string name="pclink_manual_ip_hint">Bilgisayarın IP adresi</string>
     <string name="pclink_connect">Bağlan</string>
     <string name="pclink_discovered_label">Ağınızda bulunanlar</string>
@@ -189,9 +180,7 @@
     <string name="pclink_audio_hint_computer">Ses bilgisayarda çalıyor</string>
     <string name="pclink_audio_none">Bu PC hiç ses göndermiyor</string>
 
-    <string name="pclink_paired_label">Bilgisayarlarınız</string>
     <string name="pclink_paired_no_address">Adres henüz kaydedilmedi</string>
-    <string name="pclink_paired_empty">Henüz bilgisayar yok — eklemek için + simgesine dokunun</string>
     <string name="pclink_paired_unreachable">Bu bilgisayara ulaşılamadı. Üzerinde XPlayer Link\'in çalıştığından emin olun.</string>
     <string name="pclink_open_remote">Kumandayı aç</string>
 
@@ -278,13 +267,10 @@
     <string name="recent_deleted">Silindi</string>
     <string name="recent_delete_confirm">Son oynatılanlardan kaldırılsın mı?</string>
     <string name="recent_hold_hint">Bir filmi listeden kaldırmak için üzerinde OK tuşunu basılı tutun</string>
-    <string name="source_delete_confirm">\"%1$s\" silinsin mi?</string>
-    <string name="smb_login_delete_confirm">%1$s için kayıtlı giriş silinsin mi?</string>
     <string name="undo">Geri al</string>
     <string name="stop">Durdur</string>
 
     <!-- Errors / status -->
-    <string name="error_invalid_input">Girdiğiniz bilgileri kontrol edin</string>
     <string name="loading_stream">Video yükleniyor…</string>
     <string name="stream_extraction_failed">Video akışı alınamadı</string>
     <string name="file_unavailable">Dosya kullanılamıyor. Lütfen yeniden seçin.</string>
@@ -387,4 +373,35 @@
     <string name="remote_screen_3dof">3DoF ekranı</string>
     <string name="remote_boost">Ses yükseltme, dB</string>
     <string name="remote_more">Diğer</string>
+    <string name="files_on_this_phone">Bu telefonda</string>
+    <string name="files_on_this_device">Bu cihazda</string>
+    <string name="network_open_link">Bağlantıyı aç</string>
+    <string name="network_my_folders">Klasörlerim</string>
+    <string name="network_add_folder">Ağ klasörü ekle</string>
+    <string name="network_found_nearby">Yakında bulunanlar</string>
+    <string name="network_links">Bağlantılar</string>
+    <string name="network_searching_short">Aranıyor</string>
+    <string name="network_media_server">Medya sunucusu</string>
+    <string name="network_connecting">Bağlanıyor…</string>
+    <string name="network_unreachable">Ulaşılamıyor. Cihaz açık mı?</string>
+    <string name="network_folder_failed">Bu klasör açılamıyor</string>
+    <string name="network_retry">Yeniden dene</string>
+    <string name="network_options">%1$s seçenekleri</string>
+    <string name="source_remove">Kaldır</string>
+    <string name="smb_login_remove">Kayıtlı girişi kaldır</string>
+    <string name="smb_name_optional">Ad (isteğe bağlı)</string>
+    <string name="smb_guest">Misafir</string>
+    <string name="smb_with_password">Parolayla</string>
+    <string name="smb_username">Kullanıcı adı</string>
+    <string name="smb_address_error">smb://server/share biçiminde bir adres girin</string>
+    <string name="smb_username_error">Kullanıcı adı girin</string>
+    <string name="pclink_online">Çevrimiçi</string>
+    <string name="pclink_looking">Aranıyor…</string>
+    <string name="pclink_other_computers">Diğer bilgisayarlar</string>
+    <string name="pclink_get_link">Bilgisayarınız için XPlayer Link</string>
+    <string name="source_yadisk">Yandex Disk</string>
+    <string name="source_mailru">Mail.ru Bulut</string>
+    <string name="source_removed">Kaldırıldı</string>
+    <string name="pclink_last_connected">Son bağlantı: %s</string>
+    <string name="pclink_just_now">Az önce</string>
 </resources>

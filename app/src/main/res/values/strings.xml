@@ -123,10 +123,6 @@
 
     <!-- Network -->
     <string name="network_enter_url">Video link</string>
-    <string name="network_open">Open</string>
-    <string name="network_add_share">Add share</string>
-    <string name="network_smb_name">Name</string>
-    <string name="network_smb_uri">smb://server/share</string>
     <string name="network_smb_user">Username (optional)</string>
     <string name="network_smb_password">Password</string>
     <string name="network_smb_domain">Domain (optional)</string>
@@ -135,22 +131,17 @@
     <string name="shared_one_of">Opening one of the shared files</string>
     <string name="shared_nothing">No video or link found in what you shared</string>
     <string name="playback_page_failure">There is no video at this link. Copy the link to the video itself.</string>
-    <string name="network_searching">Looking for media servers and shared folders in the network…</string>
-    <string name="network_nothing_found">Nothing found in the network. Check that the server is on and in the same network, or tap + to add a share.</string>
+    <string name="network_nothing_found">Nothing found. Check that the server is on and in the same network.</string>
     <string name="network_not_allowed">XPlayer2 may not use the local network. Allow it in the phone\'s settings: Apps, XPlayer2, Permissions.</string>
     <string name="smb_login_forgotten">Saved login removed</string>
-    <string name="smb_open_failed">Cannot open the share: %s</string>
     <string name="network_enter_url_error">Enter a URL first</string>
     <string name="network_url_invalid">Invalid URL</string>
     <string name="network_open_failed">Failed to open: %1$s</string>
-    <string name="dlna_not_found">DLNA: ContentDirectory not found</string>
-    <string name="dlna_browse_failed">DLNA browse failed: %1$s</string>
     <string name="dlna_list_truncated">Folder is too large; showing the first entries only</string>
     <string name="list_incomplete">Part of this folder couldn\'t be loaded, the list is incomplete</string>
 
     <!-- PC Link (PC -> glasses desktop streaming) -->
     <string name="pclink_title">PC Link</string>
-    <string name="pclink_row_subtitle">Stream your computer\'s screen</string>
     <string name="pclink_manual_ip_hint">PC IP</string>
     <string name="pclink_connect">Connect</string>
     <string name="pclink_discovered_label">Discovered on your network</string>
@@ -212,12 +203,10 @@
     <string name="pclink_audio_none">This PC isn\'t sending any sound</string>
 
     <!-- The PC-Mirror tab: the computers this phone is already paired with. -->
-    <string name="pclink_paired_label">Your computers</string>
     <string name="pclink_paired_no_address">Address not recorded yet</string>
     <!-- This list is the pairing store, not a discovery scan: starting XPlayer Link on a PC that
          has never been paired cannot add a row here, so it must not be what the empty state asks
          for (that sentence belongs to the connect screen, where discovery really runs). -->
-    <string name="pclink_paired_empty">No computers yet — tap + to add one</string>
     <string name="pclink_paired_unreachable">Couldn\'t reach that computer. Make sure XPlayer Link is running on it.</string>
     <string name="pclink_open_remote">Open the remote</string>
 
@@ -323,13 +312,10 @@
     <string name="recent_deleted">Deleted</string>
     <string name="recent_delete_confirm">Remove from recents?</string>
     <string name="recent_hold_hint">Hold OK on a film to remove it from the list</string>
-    <string name="source_delete_confirm">Remove \"%1$s\"?</string>
-    <string name="smb_login_delete_confirm">Remove the saved login for %1$s?</string>
     <string name="undo">Undo</string>
     <string name="stop">Stop</string>
 
     <!-- Errors / status -->
-    <string name="error_invalid_input">Check your input</string>
     <string name="loading_stream">Loading video…</string>
     <string name="stream_extraction_failed">Failed to extract video stream</string>
     <string name="file_unavailable">File unavailable. Please reselect it.</string>
@@ -342,7 +328,7 @@
 
     <!-- Files fragment -->
     <string name="file_picker_unavailable">The system file picker is unavailable. Open a video from a file manager or go to Network.</string>
-    <string name="file_picker_open">Open Video</string>
+    <string name="file_picker_open">Open video</string>
 
     <!-- Recent fragment -->
     <string name="recent_empty">Recent: empty</string>
@@ -430,4 +416,37 @@
     <string name="remote_3dof" translatable="false">3DoF</string>
     <string name="remote_boost">Volume boost, dB</string>
     <string name="remote_more">More</string>
+    <string name="files_on_this_phone">On this phone</string>
+    <string name="files_on_this_device">On this device</string>
+    <string name="badge_3d" translatable="false">3D</string>
+    <string name="network_open_link">Open link</string>
+    <string name="network_my_folders">My folders</string>
+    <string name="network_add_folder">Add network folder</string>
+    <string name="network_found_nearby">Found nearby</string>
+    <string name="network_links">Links</string>
+    <string name="network_searching_short">Searching</string>
+    <string name="network_media_server">Media server</string>
+    <string name="network_connecting">Connecting…</string>
+    <string name="network_unreachable">Not reachable. Is it switched on?</string>
+    <string name="network_folder_failed">Cannot open this folder</string>
+    <string name="network_retry">Retry</string>
+    <string name="network_options">Options for %1$s</string>
+    <string name="source_remove">Remove</string>
+    <string name="smb_login_remove">Remove saved login</string>
+    <string name="smb_name_optional">Name (optional)</string>
+    <string name="smb_guest">Guest</string>
+    <string name="smb_with_password">With password</string>
+    <string name="smb_username">Username</string>
+    <string name="smb_address_error">Enter an address like smb://server/share</string>
+    <string name="smb_username_error">Enter a username</string>
+    <string name="pclink_online">Online</string>
+    <string name="pclink_looking">Searching…</string>
+    <string name="pclink_other_computers">Other computers</string>
+    <string name="pclink_get_link">XPlayer Link for your computer</string>
+    <string name="source_yadisk">Yandex Disk</string>
+    <string name="source_mailru">Mail.ru Cloud</string>
+    <string name="source_vk" translatable="false">VK</string>
+    <string name="source_removed">Removed</string>
+    <string name="pclink_last_connected">Last connected: %s</string>
+    <string name="pclink_just_now">Just now</string>
 </resources>

@@ -34,19 +34,20 @@ object TvFocus {
 
     /** Return null for normal spatial navigation, including between rows of the same list. */
     internal fun upTarget(page: View, focused: View, activeTab: View): View? {
-        if (focused.id in intArrayOf(R.id.etUrl, R.id.btnOpenUrl, R.id.btnOpenFile, R.id.btnOpenRemote) &&
+        if (focused.id in intArrayOf(R.id.etUrl, R.id.btnOpenUrl, R.id.btnOpenRemote) &&
             page.findViewById<View>(focused.id) === focused
         ) return activeTab
 
+        // Files has its button under the rows.
+        val files = page.findViewById<RecyclerView>(R.id.rvFiles)
+        if (page.findViewById<View>(R.id.btnOpenFile) === focused) return lastRow(files) ?: activeTab
+
         val pcs = page.findViewById<RecyclerView>(R.id.rvPairedPcs)
-        if (pcs != null && page.findViewById<View>(R.id.btnFindPc) === focused) {
-            if ((pcs.adapter?.itemCount ?: 0) == 0) return activeTab
-            val layout = pcs.layoutManager as? LinearLayoutManager ?: return null
-            return layout.findViewByPosition(layout.findLastVisibleItemPosition())
-        }
+        // "Add computer" is a button of its own only while there is no list.
+        if (pcs != null && page.findViewById<View>(R.id.btnFindPc) === focused) return activeTab
 
         // Network has the URL field above its rows. Let Android reach it before the strip.
-        val list = pcs ?: page.findViewById<RecyclerView>(R.id.rvRecent) ?: return null
+        val list = pcs ?: files ?: page.findViewById<RecyclerView>(R.id.rvRecent) ?: return null
         val row = list.findContainingItemView(focused) ?: return null
         val position = list.getChildAdapterPosition(row)
         // In a grid the whole first row leads up to the tabs, not only its first card.
@@ -57,6 +58,13 @@ object TvFocus {
             position == 0
         }
         return activeTab.takeIf { firstRow }
+    }
+
+    /** The last row on the screen of a list that has rows. */
+    private fun lastRow(list: RecyclerView?): View? {
+        if (list == null || !list.isShown || (list.adapter?.itemCount ?: 0) == 0) return null
+        val layout = list.layoutManager as? LinearLayoutManager ?: return null
+        return layout.findViewByPosition(layout.findLastVisibleItemPosition())
     }
 
     /** Draw a bright focus ring (foreground) over a control so D-pad selection is obvious. */
@@ -143,9 +151,12 @@ object TvFocus {
         if (isTelevision(list.context) && !list.isFocused) list.isFocusable = !empty
     }
 
+    /** A layout's tag for a button whose focus ring is a pill, as the button is. */
+    private const val TAG_PILL = "pill"
+
     /** Recursively apply [ring] to every Button / ImageButton under [root]. */
     fun applyToButtons(root: View) {
-        if (root is FloatingActionButton) {
+        if (root is FloatingActionButton || root.tag == TAG_PILL) {
             root.foreground = ContextCompat.getDrawable(root.context, R.drawable.pill_focus_ring)
         } else if (root is Button || root is ImageButton) {
             ring(root)

@@ -1,6 +1,7 @@
 package com.teleteh.xplayer2.ui.pclink
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -9,26 +10,30 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
+import android.widget.Toast
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
-import androidx.recyclerview.widget.DiffUtil
-import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.SimpleItemAnimator
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.teleteh.xplayer2.R
 import com.teleteh.xplayer2.data.glasses.GlassesPresence
 import com.teleteh.xplayer2.data.network.PcLinkPairing
 import com.teleteh.xplayer2.data.network.PcLinkPairingStore
+import com.teleteh.xplayer2.data.network.PcLinkServer
 import com.teleteh.xplayer2.player.PcLinkSession
 import com.teleteh.xplayer2.ui.Sbs3dDialog
+import com.teleteh.xplayer2.ui.glasses.HeadMenu
 import com.teleteh.xplayer2.ui.network.PcConnectActivity
+import com.teleteh.xplayer2.ui.network.PcLinkDiscoverySource
+import com.teleteh.xplayer2.ui.network.RealPcLinkDiscoverySource
 import com.teleteh.xplayer2.ui.util.SwipeToDelete
 import com.teleteh.xplayer2.ui.util.TvFocus
 import com.teleteh.xplayer2.ui.util.UndoBar
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
@@ -43,9 +48,10 @@ import java.time.Instant
  * What this screen is *for* is getting a session going, and it is the only place that can:
  *
  * * **the computers already paired with**, read straight out of [PcLinkPairingStore] — a return
- *   visit is one tap on a name, not a trip through discovery. Rows are forgotten by a swipe or a
- *   long press, exactly as Recent's rows are deleted, down to the undo;
- * * **Find your PC**, which opens [PcConnectActivity] — that screen is for *new* computers now,
+ *   visit is one tap, not a trip through discovery. The one last used stands on a large card of
+ *   its own, which says "Online" when the computer answers a short look made on each visit. A
+ *   computer is forgotten by its "⋮" button, a long press or, below the large card, a swipe;
+ * * **Add computer**, which opens [PcConnectActivity] — that screen is for *new* computers now,
  *   not the toll on every visit. The pairing ceremony stays there and only there: it is
  *   security-sensitive and already tested, and a second copy would be a second thing to keep right;
  * * **a session that is already running**, reduced to a card saying so and the way back to its
@@ -62,12 +68,18 @@ class PcMirrorFragment : Fragment() {
     private lateinit var boxIdle: View
     private lateinit var tvServerName: TextView
     private lateinit var tvLinkState: TextView
-    private lateinit var tvPairedLabel: TextView
-    private lateinit var tvEmpty: TextView
+    private lateinit var emptyPcs: View
     private lateinit var recycler: RecyclerView
-    private lateinit var adapter: PairedAdapter
+    private lateinit var adapter: PcListAdapter
 
     private var store: PcLinkPairingStore? = null
+    private var pairings = emptyList<PcLinkPairing>()
+
+    /** One short look for the computers per visit to the tab, never in the background. */
+    private var discovery: PcLinkDiscoverySource? = null
+    private var search: Job? = null
+    private var searched = false
+    private val answered = mutableListOf<PcLinkServer>()
 
     /** One connect screen at a time — see [ConnectLaunchLatch]. */
     private val connectLaunch = ConnectLaunchLatch()
@@ -92,26 +104,33 @@ class PcMirrorFragment : Fragment() {
         boxIdle = view.findViewById(R.id.boxIdle)
         tvServerName = view.findViewById(R.id.tvServerName)
         tvLinkState = view.findViewById(R.id.tvLinkState)
-        tvPairedLabel = view.findViewById(R.id.tvPairedLabel)
-        tvEmpty = view.findViewById(R.id.tvEmpty)
+        emptyPcs = view.findViewById(R.id.emptyPcs)
         recycler = view.findViewById(R.id.rvPairedPcs)
 
-        adapter = PairedAdapter(
-            onClick = { connectTo(it) },
-            onLongClick = { confirmForget(it) },
-            onDelete = { forget(it) },
-            notSeenLabel = getString(R.string.pclink_paired_no_address)
+        adapter = PcListAdapter(
+            onConnect = ::connectTo,
+            onForget = ::confirmForget,
+            onAdd = ::addComputer,
         )
         recycler.layoutManager = LinearLayoutManager(requireContext())
         recycler.adapter = adapter
+        // The first card changes its second line in place; a cross-fade would only blink.
+        (recycler.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
         recycler.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
-        SwipeToDelete.attach(recycler, requireActivity().findViewById(R.id.viewPager)) { position ->
-            adapter.itemAt(position)?.let(::forget)
-        }
+        SwipeToDelete.attach(
+            recycler,
+            requireActivity().findViewById(R.id.viewPager),
+            // Not the large card: a swipe over it is how one gets to the next tab. It has "⋮".
+            canDelete = { adapter.currentList.getOrNull(it) is PcRow.Other },
+        ) { position -> adapter.pairingAt(position)?.let(::forget) }
 
-        view.findViewById<View>(R.id.btnFindPc).setOnClickListener {
-            openConnect(Intent(requireContext(), PcConnectActivity::class.java))
+        view.findViewById<View>(R.id.btnGetLink).setOnClickListener {
+            val page = Intent(Intent.ACTION_VIEW, Uri.parse(PcConnectActivity.DESKTOP_APP_URL))
+            // A TV often has no browser: then the address is shown, to be typed on the computer.
+            runCatching { startActivity(page) }
+                .onFailure { HeadMenu.tell(requireContext(), PcConnectActivity.DESKTOP_APP_URL, Toast.LENGTH_LONG) }
         }
+        view.findViewById<View>(R.id.btnFindPc).setOnClickListener { addComputer() }
         view.findViewById<MaterialButton>(R.id.btnOpenRemote).setOnClickListener {
             // The same flags the player brings it up with, so a remote that already exists in the
             // task resurfaces instead of a second one landing on top of it.
@@ -136,12 +155,43 @@ class PcMirrorFragment : Fragment() {
         // the session's state lives in the session either way.
         ticker.removeCallbacks(tick)
         ticker.post(tick)
+        searched = false
         loadPairings()
     }
 
     override fun onPause() {
         super.onPause()
         ticker.removeCallbacks(tick)
+        stopSearch()
+    }
+
+    /**
+     * A look that lasts a few seconds, so that the first card can say that its computer is there.
+     * No answer does not mean that it is off, and the card does not say so.
+     */
+    private fun startSearch() {
+        searched = true
+        answered.clear()
+        val source = RealPcLinkDiscoverySource(requireContext(), viewLifecycleOwner.lifecycleScope)
+        discovery = source
+        search = source.discover { server ->
+            answered.add(server)
+            showRows()
+        }.also { job ->
+            job.invokeOnCompletion { ticker.post { showRows() } }
+        }
+    }
+
+    private fun stopSearch() {
+        discovery?.stop()
+        discovery = null
+        search = null
+        answered.clear()
+    }
+
+    override fun onDestroyView() {
+        stopSearch()
+        super.onDestroyView()
     }
 
     /** Which of the two states this screen is in — asked on a clock, like the remote's numbers. */
@@ -151,7 +201,14 @@ class PcMirrorFragment : Fragment() {
         cardSession.visibility = if (stats == null) View.GONE else View.VISIBLE
         scrollSession.visibility = cardSession.visibility
         boxIdle.visibility = if (stats == null) View.VISIBLE else View.GONE
-        if (stats == null) return
+        if (stats == null) {
+            // The tab was opened during a session, which has ended since.
+            if (!searched && isResumed && pairings.isNotEmpty()) {
+                startSearch()
+                showRows()
+            }
+            return
+        }
         tvServerName.text = stats.serverName
         tvLinkState.text = getString(stats.stateText).replaceFirstChar { it.titlecase() }
     }
@@ -175,11 +232,27 @@ class PcMirrorFragment : Fragment() {
     }
 
     private fun showPairings(pairings: List<PcLinkPairing>, shown: () -> Unit) {
-        adapter.submitList(pairings) { if (view != null) shown() }
+        this.pairings = pairings
         val empty = pairings.isEmpty()
         TvFocus.skipWhenEmpty(recycler, empty)
-        tvEmpty.visibility = if (empty) View.VISIBLE else View.GONE
-        tvPairedLabel.visibility = if (empty) View.GONE else View.VISIBLE
+        emptyPcs.visibility = if (empty) View.VISIBLE else View.GONE
+        if (!empty && !searched && isResumed && PcLinkSession.stats() == null) startSearch()
+        showRows(shown)
+    }
+
+    private fun showRows(shown: () -> Unit = {}) {
+        if (view == null) return
+        val first = pairings.firstOrNull()
+        val presence = when {
+            first != null && answered.any { isSameComputer(it, first) } -> Presence.ONLINE
+            search?.isActive == true -> Presence.LOOKING
+            else -> Presence.NOT_SEEN
+        }
+        adapter.submitList(pcRows(pairings, presence)) { if (view != null) shown() }
+    }
+
+    private fun addComputer() {
+        openConnect(Intent(requireContext(), PcConnectActivity::class.java))
     }
 
     /**
@@ -192,7 +265,8 @@ class PcMirrorFragment : Fragment() {
      * address it was given no longer answers.
      */
     private fun connectTo(pairing: PcLinkPairing) {
-        val host = pairing.lastHost
+        // The address it has just answered from: the router may have given it a new one.
+        val host = answered.firstOrNull { isSameComputer(it, pairing) }?.host ?: pairing.lastHost
         val intent = Intent(requireContext(), PcConnectActivity::class.java)
         if (host != null) intent.putExtra(PcConnectActivity.EXTRA_PCLINK_AUTOCONNECT_HOST, host)
         openConnect(intent)
@@ -228,7 +302,7 @@ class PcMirrorFragment : Fragment() {
     }
 
     /** Long press, by touch or on the OK key: a question first, for it is easy to do by accident. */
-    private fun confirmForget(pairing: PcLinkPairing): Boolean {
+    private fun confirmForget(pairing: PcLinkPairing) {
         // The row's own second line goes in the message: with two records for the same machine the
         // title alone ("Forget \"Living Room PC\"?") is the same sentence for both of them.
         val subtitle = pairedRowSubtitle(
@@ -243,7 +317,6 @@ class PcMirrorFragment : Fragment() {
             .setPositiveButton(R.string.pclink_forget) { _, _ -> forget(pairing) }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
-        return true
     }
 
     /**
@@ -254,7 +327,7 @@ class PcMirrorFragment : Fragment() {
     private fun forget(pairing: PcLinkPairing) {
         val store = store ?: return
         val activity = requireActivity()
-        val position = adapter.currentList.indexOf(pairing)
+        val position = adapter.positionOf(pairing)
         val text = getString(R.string.pclink_forgotten, pairing.name)
         // The activity's scope: the page may be gone while the way back is still offered.
         activity.lifecycleScope.launch {
@@ -273,65 +346,7 @@ class PcMirrorFragment : Fragment() {
                         loadPairings(shown)
                     }
                 },
-                above = view?.findViewById(R.id.btnFindPc),
             )
-        }
-    }
-
-    /**
-     * A [ListAdapter] with a diff, like Recent's — not for the animation but because the swipe
-     * depends on it: `notifyDataSetChanged` after a dismissal rebinds the swiped holder without
-     * telling ItemTouchHelper its item is gone, and the row comes back still translated off the
-     * side of the screen.
-     */
-    private class PairedAdapter(
-        private val onClick: (PcLinkPairing) -> Unit,
-        private val onLongClick: (PcLinkPairing) -> Boolean,
-        private val onDelete: (PcLinkPairing) -> Unit,
-        /** Shown instead of an address for a PC we have never recorded one for. */
-        private val notSeenLabel: String
-    ) : ListAdapter<PcLinkPairing, PairedAdapter.VH>(Diff) {
-
-        object Diff : DiffUtil.ItemCallback<PcLinkPairing>() {
-            // A PC is its fingerprint; the name and the address around it are just what we know
-            // about it today.
-            override fun areItemsTheSame(oldItem: PcLinkPairing, newItem: PcLinkPairing): Boolean =
-                oldItem.serverId == newItem.serverId
-
-            override fun areContentsTheSame(oldItem: PcLinkPairing, newItem: PcLinkPairing): Boolean =
-                oldItem == newItem
-        }
-
-        fun itemAt(position: Int): PcLinkPairing? = currentList.getOrNull(position)
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
-            VH(LayoutInflater.from(parent.context).inflate(R.layout.item_pc_server, parent, false).also(TvFocus::ringOnTv))
-
-        override fun onBindViewHolder(holder: VH, position: Int) {
-            val item = getItem(position)
-            // The stored name, always: it is the string that was on screen next to the code the
-            // user compared, so it is the name they actually approved. Nothing here comes off the
-            // network, so there is nothing for a bystander to spoof into this list.
-            holder.title.text = item.name
-            // The last address we successfully used and when, stated as exactly that. Whether the
-            // PC is awake and reachable right now is a question this screen has not asked, so it
-            // does not answer it.
-            holder.subtitle.text =
-                pairedRowSubtitle(item.lastHost, item.lastSeenAt, notSeenLabel, ::relativeSeen)
-            holder.itemView.setOnClickListener { onClick(item) }
-            holder.itemView.setOnLongClickListener { onLongClick(item) }
-            holder.delete.setOnClickListener { onDelete(item) }
-        }
-
-        class VH(view: View) : RecyclerView.ViewHolder(view) {
-            val title: TextView = view.findViewById(R.id.tvTitle)
-            val subtitle: TextView = view.findViewById(R.id.tvSubtitle)
-            val delete: View = view.findViewById(R.id.btnDelete)
-
-            init {
-                delete.visibility = View.VISIBLE
-                TvFocus.linkDeleteButton(view, delete)
-            }
         }
     }
 
