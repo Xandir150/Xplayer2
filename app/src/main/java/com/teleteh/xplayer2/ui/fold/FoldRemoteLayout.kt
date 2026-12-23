@@ -11,6 +11,13 @@ import kotlin.math.roundToInt
 /** Header and touchpad in one pane; scrollable settings in the other. */
 class FoldRemoteLayout @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) :
     LinearLayout(context, attrs) {
+    private companion object {
+        /** Room for the three transport buttons and the page handle. */
+        const val TOUCHPAD_MIN_DP = 180
+        /** One row of the controls under it, so that they can always be reached. */
+        const val REST_MIN_DP = 72
+    }
+
     private var fold: FoldingFeature? = null
     private var panes: FoldGeometry.Panes? = null
 
@@ -22,7 +29,7 @@ class FoldRemoteLayout @JvmOverloads constructor(context: Context, attrs: Attrib
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
         // Use the new measured size during window resizing, before layout updates width/height.
         panes = foldPanes(fold, measuredWidth, measuredHeight)
-        val split = panes ?: return
+        val split = panes ?: return keepTouchpad()
         if (childCount < 3) return
         val header = getChildAt(0)
         header.measure(MeasureSpec.makeMeasureSpec(split.first.width, MeasureSpec.EXACTLY),
@@ -38,6 +45,38 @@ class FoldRemoteLayout @JvmOverloads constructor(context: Context, attrs: Attrib
             available -= child.measuredHeight + lp.topMargin + lp.bottomMargin
         }
         measurePane(getChildAt(childCount - 1), split.second.width, available)
+    }
+
+    /**
+     * The touchpad (second child) takes what the others leave. In a low window that is nothing, so
+     * the last part gives up height and scrolls, down to [REST_MIN_DP]. Only for a last part that
+     * asks for no weight.
+     */
+    private fun keepTouchpad() {
+        if (childCount < 3) return
+        val pad = getChildAt(1)
+        val rest = getChildAt(childCount - 1)
+        if ((rest.layoutParams as LayoutParams).weight != 0f) return
+        val density = resources.displayMetrics.density
+        val wanted = (TOUCHPAD_MIN_DP * density).roundToInt()
+        if (pad.measuredHeight >= wanted) return
+        var available = measuredHeight - paddingTop - paddingBottom
+        for (index in 0 until childCount) {
+            val child = getChildAt(index)
+            if (child.visibility == View.GONE) continue
+            val lp = child.layoutParams as LayoutParams
+            available -= lp.topMargin + lp.bottomMargin
+            if (child !== pad && child !== rest) available -= child.measuredHeight
+        }
+        available = available.coerceAtLeast(0)
+        val restHeight = minOf(
+            rest.measuredHeight,
+            maxOf((REST_MIN_DP * density).roundToInt(), available - wanted),
+            available
+        )
+        fun exact(px: Int) = MeasureSpec.makeMeasureSpec(px, MeasureSpec.EXACTLY)
+        rest.measure(exact(rest.measuredWidth), exact(restHeight))
+        pad.measure(exact(pad.measuredWidth), exact(available - restHeight))
     }
 
     // Relax the card gutters before resorting to a vertical transport column.

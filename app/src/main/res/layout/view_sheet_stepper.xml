@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="6dp"
+    android:gravity="center_vertical"
+    android:orientation="horizontal">
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnStepLess"
+        style="@style/Widget.XPlayer.RemoteRow"
+        android:layout_width="64dp"
+        android:layout_height="48dp"
+        android:minWidth="0dp"
+        android:gravity="center"
+        android:paddingStart="0dp"
+        android:paddingEnd="0dp"
+        android:text="−"
+        android:textSize="22sp" />
+
+    <TextView
+        android:id="@+id/tvStepValue"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:gravity="center"
+        android:textColor="@color/rc_on_surface"
+        android:textSize="15sp" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnStepMore"
+        style="@style/Widget.XPlayer.RemoteRow"
+        android:layout_width="64dp"
+        android:layout_height="48dp"
+        android:minWidth="0dp"
+        android:gravity="center"
+        android:paddingStart="0dp"
+        android:paddingEnd="0dp"
+        android:text="+"
+        android:textSize="22sp" />
+</LinearLayout>
