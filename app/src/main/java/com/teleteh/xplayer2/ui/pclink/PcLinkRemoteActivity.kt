@@ -77,7 +77,7 @@ class PcLinkRemoteActivity : AppCompatActivity() {
     private lateinit var btnAudioRoute: LinearLayout
     private lateinit var ivAudioRoute: ImageView
     private lateinit var tvAudioRoute: TextView
-    private lateinit var swAudioRoute: com.google.android.material.materialswitch.MaterialSwitch
+    private lateinit var swAudioRoute: com.google.android.material.switchmaterial.SwitchMaterial
     private lateinit var btnRecenter: MaterialButton
     private lateinit var chevron: ImageView
     private lateinit var detailsBox: LinearLayout
@@ -91,9 +91,9 @@ class PcLinkRemoteActivity : AppCompatActivity() {
     /** The "control the PC" block: gone entirely until the session says something about input. */
     private lateinit var boxInput: LinearLayout
     private lateinit var btnInputControl: LinearLayout
-    private lateinit var swInputControl: com.google.android.material.materialswitch.MaterialSwitch
+    private lateinit var swInputControl: com.google.android.material.switchmaterial.SwitchMaterial
     private lateinit var btnInputAbsolute: LinearLayout
-    private lateinit var swInputAbsolute: com.google.android.material.materialswitch.MaterialSwitch
+    private lateinit var swInputAbsolute: com.google.android.material.switchmaterial.SwitchMaterial
     private lateinit var btnInputKeyboard: MaterialButton
     private lateinit var tvInputHint: TextView
     private lateinit var boxMouseSpeed: LinearLayout
@@ -212,6 +212,10 @@ class PcLinkRemoteActivity : AppCompatActivity() {
         fpsChip = Chip(findViewById(R.id.chipFps), getString(R.string.pclink_stat_fps), history.fps)
         bitrateChip =
             Chip(findViewById(R.id.chipBitrate), getString(R.string.pclink_stat_bitrate), history.mbps)
+
+        speaksSwitch(btnAudioRoute, swAudioRoute)
+        speaksSwitch(btnInputControl, swInputControl)
+        speaksSwitch(btnInputAbsolute, swInputAbsolute)
 
         audioManager = getSystemService(AudioManager::class.java)
         haptics = RemoteHaptics(this)
@@ -590,7 +594,9 @@ class PcLinkRemoteActivity : AppCompatActivity() {
     /** Whether a real mouse or trackpad is attached to this phone right now. */
     private fun hasPhysicalMouse(): Boolean = android.view.InputDevice.getDeviceIds().any { id ->
         val device = android.view.InputDevice.getDevice(id) ?: return@any false
-        if (device.isVirtual) return@any false
+        // Built-in devices are not mice, whatever they say: Samsung's touchpad mode for the screen
+        // is always listed, as a mouse, and the pad said "Mouse captured" on every such phone.
+        if (device.isVirtual || !device.isExternal) return@any false
         val sources = device.sources
         (sources and android.view.InputDevice.SOURCE_MOUSE) == android.view.InputDevice.SOURCE_MOUSE ||
             (sources and android.view.InputDevice.SOURCE_MOUSE_RELATIVE) ==
@@ -1068,6 +1074,22 @@ class PcLinkRemoteActivity : AppCompatActivity() {
         applyInputState(stats)
         applyDepth(stats.depth)
         if (detailsOpen) applyDetails(stats)
+    }
+
+    /** The row is the control and the switch in it is hidden from TalkBack, so the row says on or off. */
+    private fun speaksSwitch(row: View, switch: android.widget.CompoundButton) {
+        row.accessibilityDelegate = object : View.AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(
+                host: View,
+                info: android.view.accessibility.AccessibilityNodeInfo
+            ) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.className = android.widget.Switch::class.java.name
+                info.isCheckable = true
+                @Suppress("DEPRECATION")
+                info.isChecked = switch.isChecked
+            }
+        }
     }
 
     private fun applyAudioState(stats: PcLinkSession.Stats) {

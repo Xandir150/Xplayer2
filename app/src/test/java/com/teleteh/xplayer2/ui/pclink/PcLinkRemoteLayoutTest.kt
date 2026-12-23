@@ -154,4 +154,18 @@ class PcLinkRemoteLayoutTest {
             assertTrue("$id needs a contentDescription", attributesOf(id).contains("android:contentDescription="))
         }
     }
+
+    @Test
+    fun `the switches can be seen`() {
+        // Material 3's MaterialSwitch takes its pictures from a Material 3 theme. The app's theme is
+        // MaterialComponents, so all three were there, worked, and drew nothing.
+        assertTrue(!layout.contains("materialswitch.MaterialSwitch"))
+        for (id in listOf("swAudioRoute", "swInputControl", "swInputAbsolute")) {
+            val at = layout.indexOf("@+id/$id\"")
+            assertTrue("$id is not in the layout", at >= 0)
+            val attributes = layout.substring(layout.lastIndexOf('<', at), layout.indexOf("/>", at))
+            assertTrue(id, attributes.contains("switchmaterial.SwitchMaterial"))
+            assertTrue(id, attributes.contains("@style/Widget.XPlayer.RemoteSwitch"))
+        }
+    }
 }

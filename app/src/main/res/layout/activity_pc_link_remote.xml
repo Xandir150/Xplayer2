@@ -335,17 +335,15 @@
                             android:textSize="15sp"
                             android:text="@string/pclink_audio_to_glasses" />
 
-                        <com.google.android.material.materialswitch.MaterialSwitch
+                        <com.google.android.material.switchmaterial.SwitchMaterial
                             android:id="@+id/swAudioRoute"
+                            style="@style/Widget.XPlayer.RemoteSwitch"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
+                            android:layout_marginEnd="8dp"
                             android:clickable="false"
                             android:focusable="false"
-                            android:importantForAccessibility="no"
-                            android:text=""
-                            android:textOn=""
-                            android:textOff=""
-                            app:showText="false" />
+                            android:importantForAccessibility="no" />
                     </LinearLayout>
 
                     <TextView
@@ -416,17 +414,15 @@
                                 android:textSize="15sp"
                                 android:text="@string/pclink_input_control" />
 
-                            <com.google.android.material.materialswitch.MaterialSwitch
+                            <com.google.android.material.switchmaterial.SwitchMaterial
                                 android:id="@+id/swInputControl"
+                                style="@style/Widget.XPlayer.RemoteSwitch"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
+                                android:layout_marginEnd="8dp"
                                 android:clickable="false"
                                 android:focusable="false"
-                                android:importantForAccessibility="no"
-                                android:text=""
-                                android:textOn=""
-                                android:textOff=""
-                                app:showText="false" />
+                                android:importantForAccessibility="no" />
                         </LinearLayout>
 
                         <!-- Only while control is on: the pad stops being a relative touchpad and
@@ -464,17 +460,15 @@
                                 android:textSize="15sp"
                                 android:text="@string/pclink_input_absolute" />
 
-                            <com.google.android.material.materialswitch.MaterialSwitch
+                            <com.google.android.material.switchmaterial.SwitchMaterial
                                 android:id="@+id/swInputAbsolute"
+                                style="@style/Widget.XPlayer.RemoteSwitch"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
+                                android:layout_marginEnd="8dp"
                                 android:clickable="false"
                                 android:focusable="false"
-                                android:importantForAccessibility="no"
-                                android:text=""
-                                android:textOn=""
-                                android:textOff=""
-                                app:showText="false" />
+                                android:importantForAccessibility="no" />
                         </LinearLayout>
 
                         <!-- The IME path (2.19.4's "s"): the only way to type a character no key
