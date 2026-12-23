@@ -2288,6 +2288,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         val tracks = player?.currentTracks ?: return items
         val nameProvider = DefaultTrackNameProvider(resources)
         val names = mutableListOf<TrackNames.Track>()
+        // What Media3 says of a track it knows nothing about.
+        val unknown = nameProvider.getTrackName(Format.Builder().setSampleMimeType(MimeTypes.AUDIO_AAC).build())
         val first = items.size
         for (i in 0 until tracks.groups.size) {
             val g = tracks.groups[i]
@@ -2295,9 +2297,25 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             for (j in 0 until g.length) {
                 if (!g.isTrackSupported(j)) continue
                 val f = g.getTrackFormat(j)
+                val sound = TrackNames.soundFormat(f.sampleMimeType, f.channelCount)
+                // Media3 adds the bit rate, which helps nobody to choose. A format named with its
+                // layout says the channels itself.
+                val plain = f.buildUpon()
+                    .setAverageBitrate(Format.NO_VALUE)
+                    .setPeakBitrate(Format.NO_VALUE)
+                    .apply {
+                        if (sound != null && TrackNames.channelLayout(f.channelCount) != null) {
+                            setChannelCount(Format.NO_VALUE)
+                        }
+                        // With nothing else to say, Media3 would print "Unknown (und)".
+                        if (f.language == C.LANGUAGE_UNDETERMINED) setLanguage(null)
+                    }
+                    .build()
+                val name = nameProvider.getTrackName(plain)
                 names += TrackNames.Track(
-                    nameProvider.getTrackName(f), f.label,
+                    if (sound != null && name == unknown) "" else name, f.label,
                     forced = f.selectionFlags and C.SELECTION_FLAG_FORCED != 0,
+                    format = sound,
                 )
                 items += TrackMenuItem("", isAuto = false, isOff = false, group = g, trackIndexInGroup = j)
             }

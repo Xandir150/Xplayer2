@@ -41,6 +41,8 @@
 
 ## Films and links
 
+- The list of sound tracks shows the language, the name and the format, such as Dolby Digital 5.1,
+  and no bit rate.
 - Spatial audio for 5.1 and 7.1 films can be switched on from the film remote, on phones that can
   do it. Films stay as loud with it. It is off unless you switch it on.
 - Quiet films play as loud as the others. The app measures the sound and raises it by up to 15 dB,
