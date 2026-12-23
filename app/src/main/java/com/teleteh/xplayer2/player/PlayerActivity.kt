@@ -2379,7 +2379,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     private fun preferredAudioLanguages(): Array<String> {
         val locales = resources.configuration.locales
         val tags = (0 until locales.size()).map { locales[it].toLanguageTag() }
-        val picked = getSharedPreferences(SPATIAL_PREFS, MODE_PRIVATE).getString(AUDIO_LANGUAGE_KEY, null)
+        val picked = getSharedPreferences(SOUND_PREFS, MODE_PRIVATE).getString(AUDIO_LANGUAGE_KEY, null)
         return PreferredAudio.languages(tags, picked)
     }
 
@@ -2393,7 +2393,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             pickedAudio = choice
             // "Auto" gives the choice of the language back as well. A track that names none says nothing.
             if (item.isAuto || choice?.language != null) {
-                getSharedPreferences(SPATIAL_PREFS, MODE_PRIVATE).edit()
+                getSharedPreferences(SOUND_PREFS, MODE_PRIVATE).edit()
                     .putString(AUDIO_LANGUAGE_KEY, choice?.language).apply()
             }
         } else {
