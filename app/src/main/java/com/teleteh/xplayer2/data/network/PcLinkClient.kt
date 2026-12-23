@@ -288,6 +288,9 @@ object PcLinkProtocol {
     /** Reference implementation's control line cap; longer lines are dropped. */
     const val MAX_LINE_LEN = 256 * 1024
 
+    /** The extra screen of a PC that was told no `eye`. */
+    val DEFAULT_EYE = 1920 to 1080
+
     const val STEREO_SBS = "sbs"
     const val STEREO_MONO = "mono"
 
@@ -326,7 +329,9 @@ object PcLinkProtocol {
          */
         depth: Boolean = true,
         /** Same shape for `stats` (§2.21): asked for, or never sent. */
-        stats: Boolean = true
+        stats: Boolean = true,
+        /** Width and height of what the glasses show to one eye (§2.1); null when not known. */
+        eye: Pair<Int, Int>? = null
     ): String {
         val arr = JSONArray()
         for (c in codecs) {
@@ -358,6 +363,8 @@ object PcLinkProtocol {
         // nothing a `false` could say that leaving the field out does not.
         if (depth) obj.put("depth", true)
         if (stats) obj.put("stats", true)
+        // Last, where the servers' own vectors have it.
+        if (eye != null) obj.put("eye", JSONArray().put(eye.first).put(eye.second))
         return obj.toString() + "\n"
     }
 
@@ -1155,6 +1162,43 @@ class PcLinkClient(
         writerWake.trySend(Unit)
     }
 
+    /** What `hello` says of the glasses, and what it said for the session in flight. */
+    private val eyeLock = Any()
+    private var eye: Pair<Int, Int>? = null
+    private var eyeSent: Pair<Int, Int>? = null
+    private var helloSent = false
+    private var restartForEye = false
+
+    /**
+     * How many pixels the glasses show to one eye (§2.1), for the PC to size its extra screen by.
+     *
+     * Only `hello` can say it, so a size that differs from what the PC works with starts the
+     * session again. Null, a panel that is away for the moment, changes nothing: that is what a
+     * 2D/3D switch looks like, and the eye is the same after it. Safe from any thread.
+     */
+    fun reportEye(widthPx: Int, heightPx: Int) {
+        synchronized(eyeLock) {
+            val size = widthPx to heightPx
+            eye = size
+            if (!helloSent || restartForEye || size == (eyeSent ?: PcLinkProtocol.DEFAULT_EYE)) return
+            restartForEye = true
+        }
+        closeSockets()
+    }
+
+    /** The size for the `hello` that is about to go out. */
+    private fun eyeForHello(): Pair<Int, Int>? = synchronized(eyeLock) {
+        helloSent = true
+        eyeSent = eye
+        eye
+    }
+
+    /** Ends the session's claim on [eyeSent]; true when it ended because the glasses are others. */
+    private fun endedForEye(): Boolean = synchronized(eyeLock) {
+        helloSent = false
+        restartForEye.also { restartForEye = false }
+    }
+
     /**
      * Mutes or unmutes the PC's audio at the source (§2.16 `set_audio`).
      *
@@ -1245,9 +1289,10 @@ class PcLinkClient(
                 closeSockets()
             }
             if (!currentCoroutineContext().isActive) return
+            val forEye = endedForEye()
             val streamedMs = if (sessionStreamed) nowMs() - sessionStartMs else 0L
             if (streamedMs >= SEALED_GOOD_SESSION_MS) sealedFailures = 0
-            if (sealBroken && ++sealedFailures >= MAX_SEALED_FAILURES) {
+            if (sealBroken && !forEye && ++sealedFailures >= MAX_SEALED_FAILURES) {
                 emitState(PcLinkState.AuthFailed(PairingFailure.AUTH_FAILED))
                 return
             }
@@ -1259,6 +1304,11 @@ class PcLinkClient(
             // next attempt goes on growing, unless the session was a long one.
             if (streamedMs >= MIN_GOOD_SESSION_MS) failingSince = 0L
             if (streamedMs >= if (sealBroken) SEALED_GOOD_SESSION_MS else MIN_GOOD_SESSION_MS) attempt = 0
+            if (forEye) {
+                // Our own doing, not a failure: a beat for the PC to notice, and no backoff.
+                delay(RECONNECT_BASE_DELAY_MS)
+                continue
+            }
             if (failingSince == 0L) failingSince = nowMs()
             if (nowMs() - failingSince >= MAX_RETRY_WINDOW_MS) {
                 emitState(PcLinkState.Failed(reason))
@@ -1375,7 +1425,7 @@ class PcLinkClient(
             val output = control.getOutputStream()
             writeLine(
                 output,
-                PcLinkProtocol.helloLine(clientName, effectiveCodecs(), audio = audioCapability)
+                PcLinkProtocol.helloLine(clientName, effectiveCodecs(), audio = audioCapability, eye = eyeForHello())
             )
 
             // §2.18.4's sizing rule: an envelope doubles its message and adds up to 96 bytes, so the

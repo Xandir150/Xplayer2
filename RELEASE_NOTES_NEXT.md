@@ -58,6 +58,8 @@
 - The Network tab says when it is still searching, when it found nothing, and when Android does not let it use the local network.
 - The VK, Yandex Disk and Mail.ru lists say when they could not be loaded and have a Retry button.
 - A PC desktop without 3D is shown whole to each eye in glasses that stand in 3D.
+- The extra screen of PC Link gets the size of the picture your glasses show to one eye, so nothing is
+  stretched. It needs the new version of the server on the PC.
 - When the connection to the PC is lost, the glasses say so and not only the phone.
 - PC Link is encrypted. Update the server on the PC as well.
 - PC Link sound no longer breaks up when the PC's Wi-Fi keeps pausing for a moment.
