@@ -57,6 +57,9 @@ import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.MediaLoadData
+import androidx.media3.exoplayer.source.LoadEventInfo
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.MergingMediaSource
@@ -836,6 +839,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         val hasPcHost = InternalLaunch.isInternal(intent) &&
             !intent.getStringExtra(PcConnectActivity.EXTRA_PCLINK_HOST).isNullOrBlank()
         if (incomingUri == null && !hasPcHost) {
+            tellNothingShared(intent)
             showRemoteControlFront()
             return
         }
@@ -982,6 +986,13 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         emptyList()
     }
 
+    /** The bare launch from the notification has nothing to play either, but nobody shared it. */
+    private fun tellNothingShared(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_SEND || intent?.action == Intent.ACTION_SEND_MULTIPLE) {
+            Toast.makeText(this, R.string.shared_nothing, Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun loadFromIntent(intent: Intent?) {
         // PC Link hands us a host instead of a URI. Checked first: such an intent carries no data
         // URI at all, which everything below would read as "nothing to play" and finish().
@@ -994,6 +1005,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         }
         sourceUri = sourceFromIntent(intent)
         if (sourceUri == null) {
+            tellNothingShared(intent)
             finish()
             return
         }
@@ -1504,6 +1516,17 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 exo.setVideoFrameMetadataListener { _, releaseTimeNs, _, _ ->
                     activeGlView()?.frameComesAt(releaseTimeNs)
                 }
+                // What the server called the answer that failed: a link to a page is not a broken film.
+                var unreadableType: String? = null
+                exo.addAnalyticsListener(object : AnalyticsListener {
+                    override fun onLoadError(
+                        eventTime: AnalyticsListener.EventTime, loadEventInfo: LoadEventInfo,
+                        mediaLoadData: MediaLoadData, error: java.io.IOException, wasCanceled: Boolean
+                    ) {
+                        unreadableType = loadEventInfo.responseHeaders.entries
+                            .firstOrNull { it.key.equals("Content-Type", ignoreCase = true) }?.value?.firstOrNull()
+                    }
+                })
                 // Listen for metadata/title updates to reflect in UI and Recent
                 exo.addListener(object : Player.Listener {
                     override fun onPlayerError(error: PlaybackException) {
@@ -1519,6 +1542,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                         // The film played up to the place where its download had stopped.
                         val cut = sourceOpened && partialFile.withoutIndex && PartialFile.mayBeCut(error)
                         val cause = if (cut) PlaybackFailure.INCOMPLETE
+                            else if (!isLocalUri && !sourceOpened &&
+                                PlaybackFailure.isPage(error.errorCode, unreadableType)) PlaybackFailure.PAGE
                             else PlaybackFailure.classify(error.errorCode, isLocalUri, http?.responseCode)
                         saveProgress()
                         setPlaybackFailure(PendingPlaybackFailure(

@@ -60,6 +60,15 @@
                 app:iconTint="@null" />
         </LinearLayout>
 
+        <TextView
+            android:id="@+id/networkState"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="32dp"
+            android:visibility="gone" />
+
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/rvNetwork"
             android:layout_width="match_parent"

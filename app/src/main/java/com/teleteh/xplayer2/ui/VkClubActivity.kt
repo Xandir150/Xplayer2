@@ -41,7 +41,7 @@ class VkClubActivity : AppCompatActivity() {
 
     private lateinit var adapter: VideoAdapter
     private lateinit var progress: ProgressBar
-    private lateinit var empty: TextView
+    private lateinit var message: ListMessage
 
     // When opened from a remembered Sources link, the url + type to refresh once we know the real
     // community name (the eager save used a generic "VK" title). Null for the Hughey button etc.
@@ -75,7 +75,6 @@ class VkClubActivity : AppCompatActivity() {
 
         val rv = findViewById<RecyclerView>(R.id.rvVideos)
         progress = findViewById(R.id.progress)
-        empty = findViewById(R.id.tvEmpty)
         rv.layoutManager = LinearLayoutManager(this)
         adapter = VideoAdapter { openVideo(it) }
         rv.adapter = adapter
@@ -84,7 +83,9 @@ class VkClubActivity : AppCompatActivity() {
 
         val ownerId = intent.getStringExtra(EXTRA_OWNER_ID)
         if (ownerId.isNullOrBlank()) { finish(); return }
-        load(ownerId, intent.getStringExtra(EXTRA_PLAYLIST_ID), intent.getStringExtra(EXTRA_TITLE_FILTER))
+        fun load() = load(ownerId, intent.getStringExtra(EXTRA_PLAYLIST_ID), intent.getStringExtra(EXTRA_TITLE_FILTER))
+        message = ListMessage(this) { load() }
+        load()
     }
 
     private fun load(ownerId: String, playlistId: String?, titleFilter: String?) {
@@ -93,14 +94,17 @@ class VkClubActivity : AppCompatActivity() {
         val cacheFile = File(cacheDir, "vkclub_${ownerId}_${cacheTag}.json")
         readCache(cacheFile)?.let { applyResult(it); return }   // fresh cache (<10 min) — show instantly
         progress.visibility = View.VISIBLE
+        message.hide()
         lifecycleScope.launch {
-            val items = runCatching {
-                if (!playlistId.isNullOrBlank())
-                    VideoStreamExtractor.listPlaylistVideos(ownerId, playlistId, titleFilter)
-                else
-                    VideoStreamExtractor.listOwnerVideos(ownerId, titleFilter)
-            }.getOrDefault(emptyList())
+            val items = if (!playlistId.isNullOrBlank())
+                VideoStreamExtractor.listPlaylistVideos(ownerId, playlistId, titleFilter)
+            else
+                VideoStreamExtractor.listOwnerVideos(ownerId, titleFilter)
             progress.visibility = View.GONE
+            if (items == null) {
+                message.show(R.string.vk_club_error, canRetry = true)
+                return@launch
+            }
             if (items.isNotEmpty()) writeCache(cacheFile, items)
             applyResult(items)
         }
@@ -108,12 +112,7 @@ class VkClubActivity : AppCompatActivity() {
 
     private fun showItems(items: List<VideoStreamExtractor.VkVideoItem>) {
         adapter.submit(items)
-        if (items.isEmpty()) {
-            empty.text = getString(R.string.vk_club_empty)
-            empty.visibility = View.VISIBLE
-        } else {
-            empty.visibility = View.GONE
-        }
+        if (items.isEmpty()) message.show(R.string.vk_club_empty) else message.hide()
     }
 
     /**

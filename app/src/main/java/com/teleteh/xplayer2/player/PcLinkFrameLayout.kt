@@ -59,6 +59,16 @@ object PcLinkFrameLayout {
     }
 
     /**
+     * A mono desktop shown once to each eye of a side-by-side panel: the left eye's rectangle, then
+     * the right eye's. Exact like the rest, so a desktop of the eye's own width is never resampled.
+     */
+    fun monoForEachEye(frameWidth: Int, frameHeight: Int, panelWidth: Int, panelHeight: Int): List<Rect> {
+        val eyeWidth = panelWidth / 2
+        val left = fit(frameWidth, frameHeight, eyeWidth, panelHeight)
+        return listOf(left, left.copy(x = left.x + eyeWidth))
+    }
+
+    /**
      * The shape of the desktop one eye of a packed pair sees — the frame's layout, read off its
      * width, since the protocol does not say.
      *

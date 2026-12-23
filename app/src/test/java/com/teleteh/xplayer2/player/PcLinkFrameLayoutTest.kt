@@ -185,4 +185,20 @@ class PcLinkFrameLayoutTest {
             PcLinkFrameLayout.eyeRects(0, 0, sbs = true, panelWidth = 3840, panelHeight = 1080)
         )
     }
+
+    @Test
+    fun `a flat desktop of the eye's width stands in each eye pixel for pixel`() {
+        for (height in 400..1080 step 2) {
+            val (left, right) = PcLinkFrameLayout.monoForEachEye(1920, height, 3840, 1080)
+            assertEquals(PcLinkFrameLayout.Rect(0, (1080 - height) / 2, 1920, height), left)
+            assertEquals(left.copy(x = 1920), right)
+        }
+    }
+
+    @Test
+    fun `a flat 16 to 10 desktop keeps its shape in each eye`() {
+        val (left, right) = PcLinkFrameLayout.monoForEachEye(2560, 1600, 3840, 1080)
+        assertEquals(PcLinkFrameLayout.Rect(96, 0, 1728, 1080), left)
+        assertEquals(PcLinkFrameLayout.Rect(2016, 0, 1728, 1080), right)
+    }
 }

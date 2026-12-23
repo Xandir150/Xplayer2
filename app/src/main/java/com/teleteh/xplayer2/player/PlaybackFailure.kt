@@ -10,10 +10,22 @@ internal enum class PlaybackFailure(val message: Int) {
     NETWORK(R.string.playback_network_failure),
     LINK(R.string.playback_link_failure),
     FORMAT(R.string.playback_format_failure),
+    PAGE(R.string.playback_page_failure),
     EXTRACTION(R.string.stream_extraction_failed),
     OTHER(R.string.playback_generic_failure);
 
     companion object {
+        /**
+         * [contentType] is what the server called the answer that could not be read. Only an answer
+         * that is no film at all makes it a page: some servers call real films text/html.
+         */
+        fun isPage(errorCode: Int, contentType: String?): Boolean {
+            val type = contentType?.substringBefore(';')?.trim()?.lowercase(java.util.Locale.ROOT)
+            return (type == "text/html" || type == "application/xhtml+xml") &&
+                errorCode in PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED..
+                PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED
+        }
+
         fun classify(errorCode: Int, local: Boolean, httpStatus: Int?): PlaybackFailure = when {
             httpStatus == 401 || httpStatus == 403 || httpStatus == 404 || httpStatus == 410 -> LINK
             errorCode in PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED..

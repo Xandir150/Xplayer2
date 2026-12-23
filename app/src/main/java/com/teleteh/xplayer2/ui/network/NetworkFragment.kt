@@ -12,6 +12,7 @@ import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.core.net.toUri
@@ -24,6 +25,7 @@ import com.teleteh.xplayer2.R
 import com.teleteh.xplayer2.data.network.DlnaBrowser
 import com.teleteh.xplayer2.data.network.DlnaDiscovery
 import com.teleteh.xplayer2.data.network.Lan
+import com.teleteh.xplayer2.data.network.LocalNetworkAccess
 import com.teleteh.xplayer2.data.network.NetworkItem
 import com.teleteh.xplayer2.data.network.SmbClient
 import com.teleteh.xplayer2.data.network.SmbCredentials
@@ -518,6 +520,8 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
     }
 
     @Volatile private var discovering = false
+    /** Searches whose found devices are still being asked for their names. */
+    private val readingDevices = java.util.concurrent.atomic.AtomicInteger()
     private var lastDiscoveryAt = 0L
     private var smbSearch: kotlinx.coroutines.Job? = null
     private var searchedNetworks = emptySet<String>()
@@ -528,12 +532,17 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
         startSmbSearch(app)
         if (discovering) return
         discovering = true
+        readingDevices.incrementAndGet()
+        showSearchState()
         acquireMulticast()
         // The lock is only needed while replies can arrive; hold it for the search window and no
         // longer (it keeps the Wi-Fi radio out of its multicast-filtering power save).
         discovery.discover(viewLifecycleOwner.lifecycleScope, { Lan.all(app) }, onSearchEnded = {
             releaseMulticast()
             discovering = false
+        }, onAllRead = {
+            readingDevices.decrementAndGet()
+            view?.post { showSearchState() }
         }) { device ->
             if (mergeDevice(discoveredDevices, device)) showDiscovered()
         }
@@ -556,7 +565,8 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
                         if (server.network in searchedNetworks && mergeServer(discoveredServers, server)) showDiscovered()
                     }
                 }
-            }
+            }.also { it.invokeOnCompletion { view?.post { showSearchState() } } }
+            showSearchState()
         }
     }
 
@@ -579,6 +589,20 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
         if (currentDlnaControlUrl == null && navigation.smb == null) rebuildInitialList()
     }
 
+    /** An empty list says whether the search is still going on or has found nothing. */
+    private fun showSearchState() {
+        val state = view?.findViewById<TextView>(R.id.networkState) ?: return
+        val empty = currentDlnaControlUrl == null && navigation.smb == null && items.isEmpty()
+        state.visibility = if (empty) View.VISIBLE else View.GONE
+        if (!empty) return
+        val allowed = LocalNetworkAccess.isAllowed(state.context)
+        state.setText(when {
+            !allowed -> R.string.network_not_allowed
+            readingDevices.get() > 0 || smbSearch?.isActive == true -> R.string.network_searching
+            else -> R.string.network_nothing_found
+        })
+    }
+
     private fun rebuildInitialList() {
         // Discovery may refresh this list while a share is opening. Do not cancel its request.
         // Order: SMB shares, SMB servers and DLNA devices found on the network, remembered web sources appended at the end.
@@ -594,6 +618,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
         items.addAll(discoveredDevices)
         items.addAll(webSourceStore.getAll())
         adapter.submitList(items.toList())
+        showSearchState()
     }
 
     private fun browseDlnaDevice(device: NetworkItem.DlnaDevice) {

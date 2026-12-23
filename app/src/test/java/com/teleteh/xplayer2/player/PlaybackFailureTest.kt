@@ -28,4 +28,14 @@ class PlaybackFailureTest {
             )) assertEquals(PlaybackFailure.FORMAT, PlaybackFailure.classify(code, local, null))
         }
     }
+
+    @Test fun aWebPageIsNotABrokenFilm() {
+        val unread = PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
+        assertEquals(true, PlaybackFailure.isPage(unread, "text/html; charset=UTF-8"))
+        assertEquals(true, PlaybackFailure.isPage(unread, "Application/XHTML+XML"))
+        assertEquals(false, PlaybackFailure.isPage(unread, "video/x-matroska"))
+        assertEquals(false, PlaybackFailure.isPage(unread, null))
+        assertEquals(false, PlaybackFailure.isPage(PlaybackException.ERROR_CODE_DECODING_FAILED, "text/html"))
+        assertEquals(false, PlaybackFailure.isPage(PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS, "text/html"))
+    }
 }

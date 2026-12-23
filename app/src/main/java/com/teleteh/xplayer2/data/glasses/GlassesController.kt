@@ -1222,6 +1222,18 @@ class GlassesController(private val appContext: Context) {
             }.associate { it.brand to it.model }
         } catch (_: Throwable) { emptyMap() }
 
+        /** The makes this build can work with, for the user to read. */
+        fun supportedBrands(): String = SUPPORTED_DEVICES.map { it.brand }.distinct()
+            .filter { it != Brand.VITURE || VitureController.SWITCHING_AVAILABLE }
+            .joinToString {
+                when (it) {
+                    Brand.XREAL -> "XREAL"
+                    Brand.VITURE -> "VITURE"
+                    Brand.ROKID -> "Rokid"
+                    Brand.RAYNEO -> "RayNeo"
+                }
+            }
+
         // VID/PID list mirrored from wheaney/XRLinuxDriver (covers every model that ships at the time
         // of writing). Brand identification is exposed via [currentBrand]; remote 2D/3D switching is
         // implemented for XREAL (HID MCU) and VITURE (bundled VITURE One SDK — see VitureController).

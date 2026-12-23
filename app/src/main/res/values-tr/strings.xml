@@ -85,7 +85,7 @@
     <string name="glasses_xbx_dont_show">Bir daha gösterme</string>
     <string name="glasses_xbx_manual">XPlayer2 bu gözlüğü 3D\'ye geçiremez. Gözlükteki X düğmesini kullanın.\n\n1. 3D\'yi açmak için X\'i yaklaşık 1 saniye basılı tutun. Kısa basış gözlüğün menüsünü açar. Gözlük tam genişlikte 3D\'ye (3840 × 1080) geçer ve XPlayer2 3D filmleri ve Lazy 3D\'yi tam çözünürlükte gösterir.\n2. 3D modunda X\'e kısa basmak yarım genişliğe geçer; XPlayer2 bunu desteklemez (görüntü bozuk görünür). Tam genişliğe dönmek için X\'e bir kez daha kısa basın.\n3. 2D\'ye dönmek için X\'i yeniden basılı tutun. Gözlüğün bağlantısını kestiğinizde de 3D kapanır.\n4. 1. adımdan sonra görüntü kararırsa bu telefon 3840 × 1080 gönderemiyordur. 2D\'ye dönmek için X\'i basılı tutun veya gözlüğün bağlantısını kesin.\n\nSes: gözlük sesi kablo üzerinden verir. Ses telefondan geliyorsa telefonda \"Medya çıkışı\" (veya \"Ses çıkışı\") menüsünü açın ve \"Ekran cihazı\"nı seçin.</string>
     <string name="glasses_rayneo_manual">RayNeo Air, 2D/3D geçişini gözlüğün üzerinden yapar: Ses düğmesine (sol sap) ve Parlaklık düğmesine (sağ sap) aynı anda basın. Bağlantıyı kestiğinizde 3D kendiliğinden kapanır.</string>
-    <string name="glasses_not_connected">USB\'de desteklenen bir XR gözlük algılanmadı. Gözlüğü takın (XREAL Air / Air 2 / Air 2 Pro / Air 2 Ultra / One / One Pro / One S) ve istendiğinde USB izni verin.</string>
+    <string name="glasses_not_connected">USB\'de desteklenen bir XR gözlük algılanmadı. Gözlüğü (%1$s) takın ve istendiğinde USB izni verin.</string>
     <string name="glasses_not_connected_companion">XPlayer2 bu gözlüğü USB üzerinden kontrol edemiyor. Gözlüğün cihazın ekranı olduğu Pocket TV gibi yardımcı cihazlarda bu normaldir. 2D/3D geçişini gözlükteki düğmelerle yapın. Ekran 32:9 olduğunda arayüz iki göz için yan yana gösterilir.</string>
     <string name="glasses_fallback_name">Gözlük</string>
 
@@ -103,17 +103,22 @@
     <string name="depth_model_label_v_model">V-Model — DA-V2 damıtmamız (beta)</string>
 
     <!-- Network -->
-    <string name="network_enter_url">URL yapıştırın (http, https, msf, content)</string>
+    <string name="network_enter_url">Video bağlantısı</string>
     <string name="network_open">Aç</string>
     <string name="network_add_share">Paylaşım ekle</string>
     <string name="network_smb_name">Ad</string>
-    <string name="network_smb_uri">SMB URI (ör. smb://server/share)</string>
-    <string name="network_smb_user">Kullanıcı adı (boş = misafir)</string>
+    <string name="network_smb_uri">smb://sunucu/paylaşım</string>
+    <string name="network_smb_user">Kullanıcı (isteğe bağlı)</string>
     <string name="network_smb_password">Parola</string>
     <string name="network_smb_domain">Etki alanı (isteğe bağlı)</string>
     <string name="smb_login_title">Oturum açın: %s</string>
     <string name="smb_server_subtitle">Ağ sürücüsü · %s</string>
     <string name="shared_one_of">Paylaşılan dosyalardan biri açılıyor</string>
+    <string name="shared_nothing">Paylaştığınız içerikte video veya bağlantı yok</string>
+    <string name="playback_page_failure">Bu bağlantıda video yok. Videonun kendi bağlantısını kopyalayın.</string>
+    <string name="network_searching">Ağda medya sunucuları ve paylaşılan klasörler aranıyor…</string>
+    <string name="network_nothing_found">Ağda hiçbir şey bulunamadı. Sunucunun açık ve aynı ağda olduğunu kontrol edin veya paylaşım eklemek için + simgesine dokunun.</string>
+    <string name="network_not_allowed">XPlayer2 yerel ağı kullanamıyor. Telefon ayarlarından izin verin: Uygulamalar, XPlayer2, İzinler.</string>
     <string name="smb_login_forgotten">Kayıtlı giriş silindi</string>
     <string name="smb_open_failed">Paylaşım açılamıyor: %s</string>
     <string name="network_enter_url_error">Önce bir URL girin</string>
@@ -127,7 +132,7 @@
     <!-- PC Link (PC -> glasses desktop streaming) -->
     <string name="pclink_title">PC Link</string>
     <string name="pclink_row_subtitle">Bilgisayarınızın ekranını yayınlayın</string>
-    <string name="pclink_manual_ip_hint">PC IP adresi (ör. 192.168.1.10)</string>
+    <string name="pclink_manual_ip_hint">PC IP adresi</string>
     <string name="pclink_connect">Bağlan</string>
     <string name="pclink_discovered_label">Ağınızda bulunanlar</string>
     <string name="pclink_refresh">Yenile</string>
@@ -307,6 +312,7 @@
     <string name="network_hughey">Hughey</string>
     <string name="network_hughey_added">Hughey kaynağı eklendi</string>
     <string name="vk_club_empty">Video bulunamadı</string>
+    <string name="vk_club_error">Liste yüklenemedi. İnternet bağlantısını kontrol edin.</string>
     <string name="vk_club_boosty">Boosty\'de Hughey</string>
     <string name="vk_club_search_hint">Başlığa göre ara</string>
 
