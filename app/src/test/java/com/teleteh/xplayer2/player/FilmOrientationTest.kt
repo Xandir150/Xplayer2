@@ -9,7 +9,7 @@ import org.junit.Test
 
 class FilmOrientationTest {
 
-    private fun phone(width: Int, height: Int, stereo: StereoMode = StereoMode.Off) =
+    private fun phone(width: Int, height: Int, stereo: StereoMode? = StereoMode.Off) =
         FilmOrientation.of(onPhone = true, soundOnly = false, width, height, stereo)
 
     @Test
@@ -24,6 +24,19 @@ class FilmOrientationTest {
         assertEquals(UPRIGHT, phone(1080, 1920))
         assertEquals(UPRIGHT, phone(1080, 1350))
         assertEquals(UPRIGHT, phone(1080, 1080))
+    }
+
+    @Test
+    fun `what the phone makes of an untagged clip, from its shape to the screen`() {
+        fun clip(width: Int, height: Int) = phone(width, height,
+            StereoMode.resolve(null, null, SourceLayoutRule.guess(width, height, watched = false)))
+        assertEquals(UPRIGHT, clip(1080, 1080))
+        assertEquals(UPRIGHT, clip(1080, 1350))
+        assertEquals(UPRIGHT, clip(1080, 1440))
+        assertEquals(UPRIGHT, clip(1080, 1920))
+        assertEquals(LYING, clip(1920, 1080))
+        assertEquals("a stacked film keeps its shape", AS_HELD, clip(1920, 2160))
+        assertEquals(AS_HELD, clip(3840, 1080))
     }
 
     @Test
@@ -45,6 +58,7 @@ class FilmOrientationTest {
     @Test
     fun `while the size is unknown the screen stays as it is, for a film loaded anew must not turn it`() {
         assertNull(phone(0, 0))
+        assertNull("nor before it is known to be a pair or not", phone(1920, 1080, null))
         assertEquals("but not for the glasses", UPRIGHT, FilmOrientation.of(false, false, 0, 0, StereoMode.Off))
     }
 

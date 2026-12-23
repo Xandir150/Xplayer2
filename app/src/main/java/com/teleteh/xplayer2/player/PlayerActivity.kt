@@ -842,7 +842,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         playerView.setControllerVisibilityListener(controllerListener)
         foldPlayerLayout = com.teleteh.xplayer2.ui.fold.FoldPlayerLayout(
             this, findViewById(R.id.foldPlayerRoot), playerView, glView,
-        ) { presentation == null && !isOnExternalDisplay() }.also { it.start() }
+            enabled = { presentation == null && !isOnExternalDisplay() },
+            onFold = ::updateFilmOrientation,
+        ).also { it.start() }
         hideSystemBars()
         updateSbsUi()
 
@@ -1710,7 +1712,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                                 }
                             }
                         }
-                        if (stereo != detectedSourceStereoMode) {
+                        // No tracks at all is a film being loaded anew: it is still the pair it was.
+                        if (stereo != detectedSourceStereoMode && !tracks.isEmpty) {
                             detectedSourceStereoMode = stereo
                             applyRenderMode()
                         }
@@ -3158,12 +3161,13 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             C.STEREO_MODE_MONO -> StereoMode.Off
             else -> null
         }
+        val onGlasses = presentation != null || activeDisplayIsUltrawide()
         return StereoMode.resolve(
             manualStereoMode, metadata,
-            SourceLayoutRule.guess(lastVideoWidth, lastVideoHeight, lastVideoRotation),
+            SourceLayoutRule.guess(lastVideoWidth, lastVideoHeight, lastVideoRotation, watched = onGlasses),
             seen = seenStereoMode,
             // On the phone the whole frame is the better picture, and nothing there corrects a wrong name.
-            named = if (presentation != null || activeDisplayIsUltrawide()) stereoFromName() else null,
+            named = if (onGlasses) stereoFromName() else null,
         )
     }
 
@@ -3262,10 +3266,11 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     private fun updateFilmOrientation() {
         if (isInPictureInPictureMode || isFinishing) return
         val onPhone = !isPcLinkMode && presentation == null && panelLostAtMs == 0L && !isOnExternalDisplay() &&
-            isUprightDevice() && (panelRefused || DisplayUtils.findUltraWideExternalDisplay(this) == null)
+            isUprightDevice() && foldPlayerLayout?.halfFolded != true &&
+            (panelRefused || DisplayUtils.findUltraWideExternalDisplay(this) == null)
         val tracks = player?.currentTracks
         val soundOnly = tracks != null && !tracks.isEmpty && !tracks.containsType(C.TRACK_TYPE_VIDEO)
-        val wanted = when (FilmOrientation.of(onPhone, soundOnly, lastVideoWidth, lastVideoHeight, stereoMode)) {
+        val wanted = when (FilmOrientation.of(onPhone, soundOnly, lastVideoWidth, lastVideoHeight, resolvedStereoMode)) {
             FilmOrientation.UPRIGHT -> ActivityInfo.SCREEN_ORIENTATION_NOSENSOR
             FilmOrientation.LYING -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             FilmOrientation.AS_HELD -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR

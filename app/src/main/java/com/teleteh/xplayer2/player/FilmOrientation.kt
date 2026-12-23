@@ -23,13 +23,13 @@ internal enum class FilmOrientation {
 
         /**
          * [onPhone] is false while the picture is in the glasses or is about to go there (the phone is
-         * the remote then), and on a device that is no phone. [width] and [height] are the frame's, turned
-         * upright. Null means to leave the screen as it is: the size is unknown for a moment
-         * whenever the film is loaded anew, for another quality or after an error.
+         * the remote then), on a device that is no phone, and on a phone half folded on a table. [width] and [height] are the frame's, turned
+         * upright. Null means to leave the screen as it is: the size or [stereo]
+         * is unknown for a moment whenever the film is loaded anew, for another quality or after an error.
          */
-        fun of(onPhone: Boolean, soundOnly: Boolean, width: Int, height: Int, stereo: StereoMode): FilmOrientation? {
+        fun of(onPhone: Boolean, soundOnly: Boolean, width: Int, height: Int, stereo: StereoMode?): FilmOrientation? {
             if (!onPhone || soundOnly) return UPRIGHT
-            if (width <= 0 || height <= 0) return null
+            if (width <= 0 || height <= 0 || stereo == null) return null
             val frame = width.toFloat() / height
             val picture = if (stereo == StereoMode.Off) frame
             else SourceLayoutRule.eyeAspect(frame, stereo == StereoMode.Sbs)
