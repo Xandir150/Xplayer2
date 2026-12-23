@@ -159,7 +159,12 @@ class RecentAdapter(
     private fun subtitle(context: Context, item: RecentEntry): String {
         if (item.completed) return context.getString(R.string.recent_completed)
         RecentCards.minutesLeft(item.lastPositionMs, item.durationMs)?.let {
-            return context.getString(R.string.recent_left_min, it)
+            val hours = it / 60
+            return when {
+                hours == 0L -> context.getString(R.string.recent_left_min, it)
+                it % 60 == 0L -> context.getString(R.string.recent_left_hours, hours)
+                else -> context.getString(R.string.recent_left_hours_min, hours, it % 60)
+            }
         }
         return context.getString(R.string.recent_position_prefix) + formatMs(item.lastPositionMs)
     }
