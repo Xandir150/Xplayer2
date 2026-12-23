@@ -633,6 +633,13 @@ object VideoStreamExtractor {
         }
     }
 
+    /**
+     * VK starts its payload with 0 when it answers the question, also for a list that is empty or
+     * does not exist. Any other code is a refusal: a captcha, a login, a limit.
+     */
+    internal fun vkAnswered(json: JSONObject): Boolean =
+        json.optJSONArray("payload")?.opt(0)?.toString() == "0"
+
     /** One video in a VK owner's library, as returned by the al_video.php video list. */
     data class VkVideoItem(
         val url: String,        // canonical vkvideo.ru URL — feeds straight back into [extract]
@@ -681,7 +688,7 @@ object VideoStreamExtractor {
         // never pages past the first window, `count` is ignored, and there's no cursor — so we
         // fetch the single available window and de-duplicate (the same ids can repeat in it).
         val json = postAlVideo("act=load_videos_silent&al=1&offset=0&oid=$ownerId&section=all")
-            ?: return@withContext null
+            ?.takeIf(::vkAnswered) ?: return@withContext null
         val all = json.optJSONArray("payload")?.optJSONArray(1)
             ?.optJSONObject(0)?.optJSONObject("all")
             ?: return@withContext emptyList()
@@ -728,7 +735,7 @@ object VideoStreamExtractor {
         val needle = titleContains?.lowercase()
         val section = "playlist_$playlistId"
         val json = postAlVideo("act=load_videos_silent&al=1&offset=0&oid=$ownerId&section=$section")
-            ?: return@withContext null
+            ?.takeIf(::vkAnswered) ?: return@withContext null
         val all = json.optJSONArray("payload")?.optJSONArray(1)
             ?.optJSONObject(0)?.optJSONObject(section)
             ?: return@withContext emptyList()
