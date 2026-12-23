@@ -190,7 +190,7 @@
                 android:focusable="true"
                 android:focusableInTouchMode="false"
                 app:srcCompat="@drawable/ic_add_24"
-                app:tint="@android:color/white"
+                app:tint="?attr/colorOnPrimary"
                 app:backgroundTint="?attr/colorPrimary" />
         </FrameLayout>
 

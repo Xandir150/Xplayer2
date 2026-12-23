@@ -313,6 +313,10 @@
 
     <!-- Recent subtitle -->
     <string name="recent_position_prefix">"Posición: "</string>
+    <string name="recent_left_min">Quedan %1$d min</string>
+    <string name="recent_left_hours_min">Quedan %1$d h %2$d min</string>
+    <string name="recent_left_hours">Quedan %1$d h</string>
+    <string name="recent_more">Más recientes</string>
 
     <!-- Acceso directo al club de películas 3D de Hughey en VK (pestaña Red) -->
     <string name="network_hughey">Hughey</string>

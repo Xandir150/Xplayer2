@@ -1,19 +1,25 @@
 package com.teleteh.xplayer2.ui.recent
 
+import android.content.Context
+import android.hardware.display.DisplayManager
 import android.net.Uri
-import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
+import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
+import coil3.dispose
+import coil3.load
 import com.teleteh.xplayer2.R
+import com.teleteh.xplayer2.data.PosterStore
 import com.teleteh.xplayer2.data.RecentEntry
 import com.teleteh.xplayer2.data.SourceType
+import com.teleteh.xplayer2.ui.util.SceneryDrawable
 import java.util.concurrent.TimeUnit
 
 class RecentAdapter(
@@ -29,33 +35,53 @@ class RecentAdapter(
             oldItem == newItem
     }
 
+    /** Set by the list: whether the first film is shown as the large card. */
+    var hero = false
+        set(value) {
+            if (field == value) return
+            field = value
+            notifyDataSetChanged()
+        }
+
     class VH(view: View, val onClick: (Int) -> Unit, val onLongClick: (Int) -> Unit) :
         RecyclerView.ViewHolder(view) {
+        val picture: ImageView = view.findViewById(R.id.ivPicture)
+        val progress: ProgressBar = view.findViewById(R.id.progressWatched)
         val sourceIcon: ImageView = view.findViewById(R.id.ivSourceIcon)
         val title: TextView = view.findViewById(R.id.tvTitle)
-        val subtitle: TextView = view.findViewById(R.id.tvSubtitle)
         val badge: TextView = view.findViewById(R.id.tvBadge)
-        val sbsState: TextView? = view.findViewById(R.id.tvSbsState)
+        val sbsState: TextView = view.findViewById(R.id.tvSbsState)
+        /** Only on the large card. */
+        val subtitle: TextView? = view.findViewById(R.id.tvSubtitle)
+        val moreLabel: TextView? = view.findViewById(R.id.tvMoreLabel)
 
         init {
+            // Focusable for D-pad and remote.
             view.isFocusable = true
-            view.isFocusableInTouchMode = true
             view.isLongClickable = true
+            // With glasses on, the menu in them follows the card the finger is on; without them a
+            // tap acts at once and no card stays marked.
+            view.setOnTouchListener { v, event ->
+                if (event.action == MotionEvent.ACTION_DOWN) {
+                    val mirrored = hasSecondScreen(v.context)
+                    v.isFocusableInTouchMode = mirrored
+                    if (mirrored) v.requestFocus()
+                }
+                false
+            }
             view.setOnClickListener { onClick(bindingAdapterPosition) }
             // Long-press deletes — works for touch AND D-pad/remote (long-press of the centre key on
             // the focused row), so it's the delete path where there's no touch (XREAL Beam / TV).
             view.setOnLongClickListener { onLongClick(bindingAdapterPosition); true }
-            // Focus the row on touch-down (TV highlight) without consuming, so the row's own click +
-            // long-press fire natively.
-            view.setOnTouchListener { v, event ->
-                if (event.action == MotionEvent.ACTION_DOWN) v.requestFocus()
-                false
-            }
+            picture.clipToOutline = true
         }
     }
 
+    override fun getItemViewType(position: Int): Int =
+        if (hero && position == 0) R.layout.item_recent_hero else R.layout.item_recent_tile
+
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
-        val v = LayoutInflater.from(parent.context).inflate(R.layout.item_recent, parent, false)
+        val v = LayoutInflater.from(parent.context).inflate(viewType, parent, false)
         return VH(
             v,
             onClick = { pos -> if (pos != RecyclerView.NO_POSITION) onClick(getItem(pos)) },
@@ -65,20 +91,9 @@ class RecentAdapter(
 
     override fun onBindViewHolder(holder: VH, position: Int) {
         val item = getItem(position)
+        val context = holder.itemView.context
         holder.title.text = item.title
-        holder.subtitle.text = buildString {
-            if (item.completed) {
-                append(holder.subtitle.context.getString(R.string.recent_completed))
-            } else {
-                append(holder.subtitle.context.getString(R.string.recent_position_prefix))
-                append(formatMs(item.lastPositionMs))
-            }
-            if (item.durationMs > 0) {
-                append(" / ")
-                append(formatMs(item.durationMs))
-            }
-        }
-        
+
         // Source icon based on type
         val sourceType = item.sourceType ?: RecentEntry.detectSourceType(Uri.parse(item.uri))
         val iconRes = when (sourceType) {
@@ -91,33 +106,67 @@ class RecentAdapter(
             SourceType.UNKNOWN -> R.drawable.ic_source_unknown
         }
         holder.sourceIcon.setImageResource(iconRes)
-        
-        // Frame-packing format badge from the URI hint (3 = SBS, 4 = OU), hide otherwise.
-        when (item.framePacking) {
-            3 -> {
-                holder.badge.visibility = View.VISIBLE
-                holder.badge.text = holder.badge.context.getString(R.string.menu_stereo_short)
-            }
-            4 -> {
-                holder.badge.visibility = View.VISIBLE
-                holder.badge.text = holder.badge.context.getString(R.string.remote_ou_to_sbs)
-            }
-            else -> holder.badge.visibility = View.GONE
-        }
+        bindPicture(holder, item)
 
-        // Per-clip stereo-state badge straight from the saved effective mode (single source of
-        // truth): 2 = SBS, 1 = OU→SBS, anything else (2D / unknown) shows no badge.
-        val sbsLabelRes: Int? = when (item.stereoMode) {
-            2 -> R.string.menu_stereo_short   // SBS
-            1 -> R.string.remote_ou_to_sbs    // OU→SBS
+        val watched = RecentCards.watched(item.lastPositionMs, item.durationMs, item.completed)
+        holder.progress.visibility = if (watched != null) View.VISIBLE else View.INVISIBLE
+        holder.progress.progress = watched ?: 0
+
+        // One format label. What the film was last played as (2 = SBS, 1 = OU→SBS) is the single
+        // source of truth; the URI's frame-packing hint (3 = SBS, 4 = OU) only stands in for it.
+        val playedAs: Int? = when (item.stereoMode) {
+            2 -> R.string.menu_stereo_short
+            1 -> R.string.remote_ou_to_sbs
             else -> null
         }
-        if (sbsLabelRes != null) {
-            holder.sbsState?.visibility = View.VISIBLE
-            holder.sbsState?.text = holder.sbsState?.context?.getString(sbsLabelRes)
-        } else {
-            holder.sbsState?.visibility = View.GONE
+        val hinted: Int? = when (item.framePacking) {
+            3 -> R.string.menu_stereo_short
+            4 -> R.string.remote_ou_to_sbs
+            else -> null
         }
+        showBadge(holder.sbsState, playedAs)
+        showBadge(holder.badge, hinted.takeIf { playedAs == null })
+
+        holder.subtitle?.text = subtitle(context, item)
+        holder.moreLabel?.visibility = if (itemCount > 1) View.VISIBLE else View.GONE
+    }
+
+    private fun showBadge(view: TextView, label: Int?) {
+        view.visibility = if (label != null) View.VISIBLE else View.GONE
+        if (label != null) view.setText(label)
+    }
+
+    private fun bindPicture(holder: VH, item: RecentEntry) {
+        val file = PosterStore.find(holder.itemView.context, item.uri)
+        if (file == null) {
+            holder.picture.dispose()
+            holder.picture.scaleType = ImageView.ScaleType.CENTER_CROP
+            holder.picture.setImageDrawable(SceneryDrawable(item.uri))
+            return
+        }
+        holder.picture.load(file) {
+            listener(onSuccess = { _, result ->
+                // An upright poster is shown whole; a frame fills the card.
+                holder.picture.scaleType = if (result.image.height > result.image.width) {
+                    ImageView.ScaleType.FIT_CENTER
+                } else {
+                    ImageView.ScaleType.CENTER_CROP
+                }
+            })
+        }
+    }
+
+    private fun subtitle(context: Context, item: RecentEntry): String {
+        if (item.completed) return context.getString(R.string.recent_completed)
+        RecentCards.minutesLeft(item.lastPositionMs, item.durationMs)?.let {
+            val hours = it / 60
+            return when {
+                hours == 0L -> context.getString(R.string.recent_left_min, it)
+                it % 60 == 0L -> context.getString(R.string.recent_left_hours, hours)
+                else -> context.getString(R.string.recent_left_hours_min, hours, it % 60)
+            }
+        }
+        return context.getString(R.string.recent_position_prefix) + formatMs(item.lastPositionMs)
     }
 
     private fun formatMs(ms: Long): String {
@@ -132,3 +181,7 @@ class RecentAdapter(
         )
     }
 }
+
+private fun hasSecondScreen(context: Context): Boolean =
+    context.getSystemService(DisplayManager::class.java)
+        ?.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)?.isNotEmpty() == true

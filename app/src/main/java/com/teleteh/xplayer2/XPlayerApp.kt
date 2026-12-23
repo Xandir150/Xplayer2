@@ -1,18 +1,21 @@
 package com.teleteh.xplayer2
 
 import android.app.Application
-import com.google.android.material.color.DynamicColors
+import androidx.appcompat.app.AppCompatDelegate
+import com.teleteh.xplayer2.data.PosterStore
+import com.teleteh.xplayer2.data.RecentStore
 import com.teleteh.xplayer2.data.glasses.XrealOneController
 
 class XPlayerApp : Application() {
     override fun onCreate() {
         super.onCreate()
-        // Material You: on Android 12+ tint every activity with the system accent (the colour the
-        // user's wallpaper/theme drives). Below 12 this is a no-op, so the theme's brand purple
-        // (derived from the launcher icon) is used as the fallback accent instead.
-        DynamicColors.applyToActivitiesIfAvailable(this)
+        // Always dark, with the brand lavender and not the wallpaper's colours.
+        AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
         // Watches for XREAL One-series glasses and, when they answer on their control port,
         // makes the Glasses tab appear. Does nothing while no glasses are attached.
         XrealOneController.get(this).start()
+        // Pictures of films that have left the history go with them. Not at once on a delete, which
+        // can be undone.
+        PosterStore.prune(this) { RecentStore(this).getAll().map { it.uri } }
     }
 }

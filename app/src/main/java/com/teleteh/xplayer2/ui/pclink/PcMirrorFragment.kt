@@ -230,7 +230,7 @@ class PcMirrorFragment : Fragment() {
     private fun attachSwipeToForget() {
         val bg = ColorDrawable(ContextCompat.getColor(requireContext(), R.color.rc_danger))
         val trash = ContextCompat.getDrawable(requireContext(), android.R.drawable.ic_menu_delete)
-            ?.mutate()?.apply { setTint(Color.WHITE) }
+            ?.mutate()?.apply { setTint(Color.BLACK) }
         val pad = (16 * resources.displayMetrics.density).toInt()
         val cb = object : ItemTouchHelper.SimpleCallback(0, ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT) {
             override fun onMove(r: RecyclerView, v: RecyclerView.ViewHolder, t: RecyclerView.ViewHolder) = false

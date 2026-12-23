@@ -33,6 +33,7 @@ import com.teleteh.xplayer2.data.network.SmbDiscovery
 import com.teleteh.xplayer2.data.network.SmbStorage
 import com.teleteh.xplayer2.data.network.WebSourceStore
 import com.teleteh.xplayer2.data.network.WebSourceType
+import com.teleteh.xplayer2.player.InternalLaunch
 import com.teleteh.xplayer2.player.PlayerActivity
 import com.teleteh.xplayer2.ui.MailCloudActivity
 import com.teleteh.xplayer2.ui.VkClubActivity
@@ -337,7 +338,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
 
             is NetworkItem.DlnaMedia -> {
                 // Play media url with better title from DIDL metadata
-                playMediaUrl(item.url, item.title)
+                playMediaUrl(item.url, item.title, item.artUrl)
             }
 
             is NetworkItem.WebSource -> openWebSource(item)
@@ -740,7 +741,8 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
                         url = it.resUrl,
                         mime = it.mime,
                         deviceLocation = devLoc,
-                        controlUrl = controlUrl
+                        controlUrl = controlUrl,
+                        artUrl = it.artUrl
                     )
                 )
             }
@@ -751,7 +753,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
         return true
     }
 
-    private fun playMediaUrl(url: String, title: String? = null) {
+    private fun playMediaUrl(url: String, title: String? = null, posterUrl: String? = null) {
         navigation.cancel()
         try {
             val uri = Uri.parse(url)
@@ -759,6 +761,10 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
             i.data = uri
             if (!title.isNullOrBlank()) {
                 i.putExtra(PlayerActivity.EXTRA_TITLE, title)
+            }
+            if (posterUrl != null) {
+                InternalLaunch.mark(i)   // the player fetches a poster only when we ask
+                i.putExtra(PlayerActivity.EXTRA_POSTER_URL, posterUrl)
             }
             DisplayUtils.startOnBestDisplay(requireActivity(), i)
         } catch (e: Exception) {

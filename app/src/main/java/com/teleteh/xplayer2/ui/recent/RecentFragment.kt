@@ -10,11 +10,13 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.ItemTouchHelper
-import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.SimpleItemAnimator
 import androidx.viewpager2.widget.ViewPager2
 import com.google.android.material.snackbar.Snackbar
 import com.teleteh.xplayer2.R
+import com.teleteh.xplayer2.data.PosterStore
 import com.teleteh.xplayer2.data.RecentEntry
 import com.teleteh.xplayer2.data.RecentStore
 import com.teleteh.xplayer2.data.displayName
@@ -74,18 +76,43 @@ class RecentFragment : Fragment(R.layout.fragment_recent) {
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             DisplayUtils.startOnBestDisplay(requireActivity(), intent)
         }, onLongClick = { entry -> confirmDelete(entry) })
-        recycler.layoutManager = LinearLayoutManager(requireContext())
+        val grid = object : GridLayoutManager(requireContext(), 2) {
+            // A card takes the focus as a finger lands on it (see the adapter): the list must not
+            // jump to show the whole of it then. D-pad focus still scrolls.
+            override fun onRequestChildFocus(
+                parent: RecyclerView, state: RecyclerView.State, child: View, focused: View?
+            ): Boolean = parent.isInTouchMode || super.onRequestChildFocus(parent, state, child, focused)
+        }
+        grid.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+            override fun getSpanSize(position: Int): Int =
+                if (adapter.hero && position == 0) grid.spanCount else 1
+        }
+        recycler.layoutManager = grid
+        fit(grid, resources.configuration.screenWidthDp)
+        // A fold, a rotation or a split screen changes the width under a live fragment.
+        recycler.addOnLayoutChangeListener { v, left, _, right, _, oldLeft, _, oldRight, _ ->
+            if (right - left != oldRight - oldLeft && right > left) {
+                v.post { fit(grid, ((right - left) / v.resources.displayMetrics.density).toInt()) }
+            }
+        }
         recycler.adapter = adapter
+        // The large card is re-bound when the list below it appears or goes; no blink for that.
+        (recycler.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
         recycler.descendantFocusability = android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS
         attachSwipeToDelete()
         loadData()
+    }
+
+    private fun fit(grid: GridLayoutManager, widthDp: Int) {
+        grid.spanCount = RecentCards.columns(widthDp)
+        adapter.hero = RecentCards.hasHero(widthDp)
     }
 
     /** Swipe a Recent row either direction to delete it — replaces the old trash button. */
     private fun attachSwipeToDelete() {
         val bg = ColorDrawable(ContextCompat.getColor(requireContext(), R.color.rc_danger))
         val trash = ContextCompat.getDrawable(requireContext(), android.R.drawable.ic_menu_delete)
-            ?.mutate()?.apply { setTint(Color.WHITE) }
+            ?.mutate()?.apply { setTint(Color.BLACK) }
         val pad = (16 * resources.displayMetrics.density).toInt()
         val cb = object : ItemTouchHelper.SimpleCallback(0, ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT) {
             override fun onMove(r: RecyclerView, v: RecyclerView.ViewHolder, t: RecyclerView.ViewHolder) = false
@@ -102,16 +129,19 @@ class RecentFragment : Fragment(R.layout.fragment_recent) {
                 dX: Float, dY: Float, actionState: Int, isActive: Boolean
             ) {
                 val v = vh.itemView
+                // The large card carries the label of the list below it: that stays uncovered.
+                val bottom = v.findViewById<View>(R.id.tvMoreLabel)?.takeIf { it.isShown }
+                    ?.let { v.top + it.top } ?: v.bottom
                 when {
-                    dX > 0 -> bg.setBounds(v.left, v.top, v.left + dX.toInt(), v.bottom)
-                    dX < 0 -> bg.setBounds(v.right + dX.toInt(), v.top, v.right, v.bottom)
+                    dX > 0 -> bg.setBounds(v.left, v.top, v.left + dX.toInt(), bottom)
+                    dX < 0 -> bg.setBounds(v.right + dX.toInt(), v.top, v.right, bottom)
                     else -> bg.setBounds(0, 0, 0, 0)
                 }
                 bg.draw(c)
                 trash?.let { ic ->
                     val ih = ic.intrinsicHeight
                     val iw = ic.intrinsicWidth
-                    val top = v.top + (v.height - ih) / 2
+                    val top = v.top + (bottom - v.top - ih) / 2
                     if (dX > 0) ic.setBounds(v.left + pad, top, v.left + pad + iw, top + ih)
                     else ic.setBounds(v.right - pad - iw, top, v.right - pad, top + ih)
                     if (dX != 0f) ic.draw(c)
@@ -128,15 +158,28 @@ class RecentFragment : Fragment(R.layout.fragment_recent) {
     }
 
     private fun removeRecent(entry: RecentEntry, withUndo: Boolean) {
-        RecentStore(requireContext()).delete(entry.uri)
+        val app = requireContext().applicationContext
+        RecentStore(app).delete(entry.uri)
         loadData()
-        if (withUndo) {
+        // The pictures go with the film, once there is no way back and it has not come back.
+        val dropPictures = {
+            if (RecentStore(app).find(entry.uri) == null) PosterStore.delete(app, entry.uri)
+        }
+        if (!withUndo) {
+            dropPictures()
+        } else {
             Snackbar.make(recycler, R.string.recent_deleted, Snackbar.LENGTH_LONG)
                 .setAnchorView(requireActivity().findViewById<View>(com.teleteh.xplayer2.R.id.bottomNav)?.takeIf { it.isShown })
                 .setAction(R.string.undo) {
                     RecentStore(requireContext()).upsert(entry)
                     loadData()
-                }.show()
+                }
+                .addCallback(object : Snackbar.Callback() {
+                    override fun onDismissed(bar: Snackbar?, event: Int) {
+                        if (event != DISMISS_EVENT_ACTION) dropPictures()
+                    }
+                })
+                .show()
         }
     }
 
@@ -150,15 +193,28 @@ class RecentFragment : Fragment(R.layout.fragment_recent) {
             .show()
     }
 
+    private var shownPictures = PosterStore.revision
+
     override fun onResume() {
         super.onResume()
         loadData()
+        // A film's picture can arrive while the list is away.
+        if (shownPictures != PosterStore.revision) {
+            shownPictures = PosterStore.revision
+            adapter.notifyDataSetChanged()
+        }
     }
 
     private fun loadData() {
         titleJob?.cancel()
         val items = RecentStore(requireContext()).getAll()
-        adapter.submitList(items)
+        val firstBefore = adapter.currentList.firstOrNull()?.uri
+        adapter.submitList(items) {
+            // The large card says whether there is a list below it.
+            if (adapter.hero && adapter.itemCount > 0) adapter.notifyItemChanged(0)
+            // The film just watched comes first: show it, not the card that was first before.
+            if (firstBefore != null && items.firstOrNull()?.uri != firstBefore) recycler.scrollToPosition(0)
+        }
         empty.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
         recycler.visibility = if (items.isEmpty()) View.GONE else View.VISIBLE
         if (!isResumed) return

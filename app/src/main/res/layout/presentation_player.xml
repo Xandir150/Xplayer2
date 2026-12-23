@@ -28,7 +28,9 @@
                 android:background="@android:color/transparent"
                 app:surface_type="none"
                 app:use_controller="true"
-                app:show_buffering="when_playing" />
+                app:show_buffering="when_playing"
+                app:played_color="@color/brand_accent"
+                app:scrubber_color="@color/brand_accent" />
 
             <!-- What a viewer in the glasses has to know and only the phone would say. -->
             <TextView

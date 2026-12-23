@@ -60,6 +60,22 @@ class DlnaBrowserTest {
             "</u:BrowseResponse></s:Body></s:Envelope>"
     }
 
+    @Test fun takesTheServersPosterWhenItNamesOne() {
+        handler = { ex, _, _ ->
+            val didl = "<DIDL-Lite><item id=\"1\"><dc:title>A</dc:title>" +
+                "<upnp:albumArtURI dlna:profileID=\"JPEG_TN\">http://h/a.jpg?s=1&amp;t=2</upnp:albumArtURI>" +
+                "<res protocolInfo=\"http-get:*:video/mp4:*\">http://h/a.mp4</res></item>" +
+                "<item id=\"2\"><dc:title>B</dc:title><upnp:albumArtURI>file:///etc/x</upnp:albumArtURI>" +
+                "<res protocolInfo=\"http-get:*:video/mp4:*\">http://h/b.mp4</res></item></DIDL-Lite>"
+            val escaped = didl.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            reply(ex, 200, "<s:Envelope><s:Body><u:BrowseResponse><Result>$escaped</Result>" +
+                "<NumberReturned>2</NumberReturned><TotalMatches>2</TotalMatches>" +
+                "</u:BrowseResponse></s:Body></s:Envelope>")
+        }
+        val items = runBlocking { DlnaBrowser().browse(url, "0") }.items
+        assertEquals(listOf("http://h/a.jpg?s=1&t=2", null), items.map { it.artUrl })
+    }
+
     @Test fun followsPagingUntilTotalMatches() {
         handler = { ex, start, count ->
             val n = minOf(count, 450 - start)

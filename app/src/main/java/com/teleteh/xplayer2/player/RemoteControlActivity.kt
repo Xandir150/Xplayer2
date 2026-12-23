@@ -3,6 +3,7 @@ package com.teleteh.xplayer2.player
 import android.animation.ValueAnimator
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.graphics.drawable.Drawable
 import android.media.AudioManager
 import android.os.Bundle
 import android.os.Handler
@@ -15,6 +16,7 @@ import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.view.animation.AnimationUtils
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -23,12 +25,22 @@ import kotlin.math.abs
 import androidx.activity.addCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.toDrawable
 import androidx.core.graphics.toColorInt
+import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.util.UnstableApi
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
 import com.teleteh.xplayer2.MainActivity
 import com.teleteh.xplayer2.R
+import com.teleteh.xplayer2.data.PosterStore
 import com.teleteh.xplayer2.ui.util.DisplayUtils
+import com.teleteh.xplayer2.ui.util.SceneryDrawable
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
 /**
@@ -118,6 +130,7 @@ class RemoteControlActivity : AppCompatActivity() {
             // Refresh the title too: for online sources (VK/OK) it's resolved asynchronously
             // after extraction/metadata, so a one-shot title in onResume would stay "video-…".
             updateTitle()
+            updateBackdrop()
             handler.postDelayed(this, 500)
         }
     }
@@ -837,6 +850,7 @@ class RemoteControlActivity : AppCompatActivity() {
             return
         }
         updateTitle()
+        updateBackdrop()
         updateButtons()
         updateProgress()
         handler.post(updateRunnable)
@@ -897,6 +911,48 @@ class RemoteControlActivity : AppCompatActivity() {
     private fun updateTitle() {
         val title = PlayerActivity.currentInstance?.getCurrentTitle() ?: "No video"
         tvTitle.text = title
+    }
+
+    /** What the backdrop was last loaded for: the film and the state of the stored pictures. */
+    private var backdropFor: Pair<String?, Int>? = null
+    private var backdropLoad: Job? = null
+
+    /**
+     * Puts the film's picture behind the remote: its poster or a frame of it ([PosterStore]), and
+     * until there is one the drawn scene. Looked at twice a second, loaded only on a change.
+     */
+    private fun updateBackdrop() {
+        val wanted = PlayerActivity.currentInstance?.pictureKey() to PosterStore.revision
+        if (wanted == backdropFor) return
+        val sameFilm = backdropFor?.first == wanted.first
+        backdropFor = wanted
+        backdropLoad?.cancel()
+        val key = wanted.first ?: return showBackdrop(null)
+        // Another film: the old picture goes at once, not when the new one has been read.
+        if (!sameFilm) showBackdrop(SceneryDrawable(key))
+        val app = applicationContext
+        backdropLoad = lifecycleScope.launch {
+            val bitmap = withContext(Dispatchers.IO) { PosterStore.find(app, key)?.let { PosterStore.load(it) } }
+            if (bitmap != null) showBackdrop(bitmap.toDrawable(resources))
+        }
+    }
+
+    private fun showBackdrop(picture: Drawable?) {
+        val image = findViewById<ImageView>(R.id.ivBackdrop)
+        val changed = picture != null && image.drawable != null
+        image.setImageDrawable(picture)
+        image.visibility = if (picture != null) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.backdropScrim).visibility = image.visibility
+        if (changed) {
+            // The frame or the poster comes in over the drawn scene without a jump.
+            image.alpha = 0.3f
+            image.animate().alpha(1f).setDuration(300).start()
+        }
+        val card = ContextCompat.getColor(
+            this, if (picture != null) R.color.rc_card_over_picture else R.color.rc_card
+        )
+        findViewById<MaterialCardView>(R.id.cardTransport).setCardBackgroundColor(card)
+        findViewById<MaterialCardView>(R.id.cardControls).setCardBackgroundColor(card)
     }
 
     private fun updateProgress() {

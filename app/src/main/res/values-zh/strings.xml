@@ -312,6 +312,10 @@
 
     <!-- Recent subtitle -->
     <string name="recent_position_prefix">位置：</string>
+    <string name="recent_left_min">剩余 %1$d 分钟</string>
+    <string name="recent_left_hours_min">剩余 %1$d 小时 %2$d 分钟</string>
+    <string name="recent_left_hours">剩余 %1$d 小时</string>
+    <string name="recent_more">更多最近观看</string>
 
     <!-- VK 上 Hughey 3D 影片俱乐部的快捷方式（“网络”标签页） -->
     <string name="network_hughey">Hughey</string>

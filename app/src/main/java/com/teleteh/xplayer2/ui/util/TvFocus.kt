@@ -5,6 +5,7 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.ImageButton
 import androidx.core.content.ContextCompat
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.teleteh.xplayer2.R
@@ -39,7 +40,15 @@ object TvFocus {
         // Network has the URL field above its rows. Let Android reach it before the strip.
         val list = pcs ?: page.findViewById<RecyclerView>(R.id.rvRecent) ?: return null
         val row = list.findContainingItemView(focused) ?: return null
-        return activeTab.takeIf { list.getChildAdapterPosition(row) == 0 }
+        val position = list.getChildAdapterPosition(row)
+        // In a grid the whole first row leads up to the tabs, not only its first card.
+        val grid = list.layoutManager as? GridLayoutManager
+        val firstRow = if (grid != null && position >= 0) {
+            grid.spanSizeLookup.getSpanGroupIndex(position, grid.spanCount) == 0
+        } else {
+            position == 0
+        }
+        return activeTab.takeIf { firstRow }
     }
 
     /** Draw a bright focus ring (foreground) over a control so D-pad selection is obvious. */
