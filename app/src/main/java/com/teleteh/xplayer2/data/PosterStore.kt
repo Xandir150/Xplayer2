@@ -72,6 +72,8 @@ object PosterStore {
         val files = files(context.applicationContext)
         wanted = key
         net.execute {
+            // What was asked of the files before may yet give the film its poster, or take one away.
+            runCatching { io.submit {}.get() }
             if (key != wanted || files.poster(key).isFile) return@execute
             val picture = NetLimits.httpUrl(url)?.let { download(it) }?.let(::decode)
                     // YouTube puts a wide video's preview between black bars.
@@ -114,6 +116,17 @@ object PosterStore {
         io.execute {
             files.delete(key)
             without -= key
+            changes.value++
+        }
+    }
+
+    /** A film has turned up at another address, or its address went to another film. */
+    fun move(context: Context, from: String, to: String) {
+        val files = files(context.applicationContext)
+        io.execute {
+            files.move(from, to)
+            without -= from
+            without -= to
             changes.value++
         }
     }

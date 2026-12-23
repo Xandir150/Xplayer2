@@ -57,6 +57,22 @@ class PosterFilesTest {
         assertEquals(Kept.NOTHING, files.kept("a"))
     }
 
+    @Test fun picturesMoveWithTheirFilmAndLeaveNothingOfTheOneBefore() {
+        val files = PosterFiles(dir())
+        files.save(files.frame("a"), "frame of a")
+        files.markUnsure("a", true)
+        files.save(files.poster("b"), "poster of b")
+        files.move("b", "waiting")
+        files.move("a", "b")
+        assertEquals("frame of a", files.find("b")?.readText())
+        assertTrue(files.isUnsure("b"))
+        assertNull(files.find("a"))
+        assertEquals("poster of b", files.find("waiting")?.readText())
+        // Nothing to move takes the place of what was there.
+        files.move("nothing", "b")
+        assertNull(files.find("b"))
+    }
+
     @Test fun removingAFilmTakesItsPicturesAndNoOthers() {
         val files = PosterFiles(dir())
         files.save(files.frame("a"), "1")

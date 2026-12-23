@@ -62,4 +62,36 @@ class DisplayPickTest {
         assertEquals(false, DisplayUtils.isBuiltInName("UNIGRAF TE", null))
         assertEquals(false, DisplayUtils.isBuiltInName(null, null))
     }
+
+    private val television = Candidate(1, 3840, 2160, on = true)
+    private val wideMonitor = Candidate(1, 5120, 1440, on = true)
+    private val flatGlasses = Candidate(2, 1920, 1080, on = true)
+
+    @Test
+    fun `glasses plugged in beside a larger screen take the film`() {
+        assertEquals(1, DisplayUtils.pickExternal(listOf(television)))
+        assertEquals(2, DisplayUtils.pickExternal(listOf(television, flatGlasses.copy(glasses = true))))
+        assertEquals(2, DisplayUtils.pickExternal(listOf(wideMonitor, flatGlasses.copy(glasses = true))))
+        // Dark glasses take nothing.
+        assertEquals(1, DisplayUtils.pickExternal(listOf(television, flatGlasses.copy(glasses = true, on = false))))
+    }
+
+    @Test
+    fun `glasses are known by their name or their maker`() {
+        assertEquals(true, DisplayUtils.isGlassesName("Air 2 Pro", "MRG"))
+        assertEquals(true, DisplayUtils.isGlassesName("nreal air", null))
+        assertEquals(true, DisplayUtils.isGlassesName("VITURE Pro", "XYZ"))
+        assertEquals(false, DisplayUtils.isGlassesName("SAMSUNG", "SAM"))
+        assertEquals(false, DisplayUtils.isGlassesName(null, null))
+    }
+
+    @Test
+    fun `nameless glasses on USB are the one screen of their size`() {
+        val found = DisplayUtils.withGlassesFound(listOf(television, flatGlasses), glassesOnUsb = true)
+        assertEquals(2, DisplayUtils.pickExternal(found))
+        val without = DisplayUtils.withGlassesFound(listOf(television, flatGlasses), glassesOnUsb = false)
+        assertEquals(1, DisplayUtils.pickExternal(without))
+        val two = listOf(flatGlasses, Candidate(3, 1920, 1080, on = true))
+        assertEquals(two, DisplayUtils.withGlassesFound(two, glassesOnUsb = true))
+    }
 }
