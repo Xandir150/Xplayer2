@@ -87,7 +87,7 @@
     <string name="glasses_xbx_dont_show">Больше не показывать</string>
     <string name="glasses_xbx_manual">XPlayer2 не может включить 3D на этих очках. Используйте кнопку X на очках.\n\n1. Чтобы включить 3D, нажмите и удерживайте X около 1 секунды. Короткое нажатие открывает меню очков. Очки включают 3D полной ширины (3840 × 1080), и XPlayer2 показывает 3D-фильмы и Lazy 3D в полном разрешении.\n2. В режиме 3D короткое нажатие X включает половинную ширину, которую XPlayer2 не поддерживает (картинка искажается). Нажмите X коротко ещё раз, чтобы вернуть полную ширину.\n3. Чтобы вернуться в 2D, снова нажмите и удерживайте X. 3D также выключается, когда вы отключаете очки.\n4. Если после шага 1 экран стал чёрным, этот телефон не выводит 3840 × 1080. Удерживайте X, чтобы вернуться в 2D, или отключите очки.\n\nЗвук: очки выводят звук по кабелю. Если звук идёт из телефона, откройте на телефоне «Вывод медиа» (или «Аудиовыход») и выберите «Устройство отображения».</string>
     <string name="glasses_rayneo_manual">RayNeo Air переключает 2D/3D на самих очках: одновременно нажмите кнопку громкости (левая дужка) и кнопку яркости (правая дужка). При отключении 3D выключается автоматически.</string>
-    <string name="glasses_not_connected">Поддерживаемые XR-очки не обнаружены. Подключите очки (XREAL Air / Air 2 / Air 2 Pro / Air 2 Ultra / One / One Pro / One S) и разрешите доступ USB.</string>
+    <string name="glasses_not_connected">Поддерживаемые XR-очки не обнаружены. Подключите очки (%1$s) и разрешите доступ к USB.</string>
     <string name="glasses_not_connected_companion">XPlayer2 не может управлять этими очками по USB. Для устройств-компаньонов, например Pocket TV, где очки служат экраном самого устройства, это нормально. Переключайте 2D/3D кнопками на очках. Если экран 32:9, интерфейс показывается рядом для обоих глаз.</string>
     <!-- Заголовок диалога, когда подключённые очки не сообщают марку/модель (MainActivity) -->
     <string name="glasses_fallback_name">Очки</string>
@@ -108,14 +108,14 @@
     <string name="depth_model_label_v_model">V-Model — наша дистилляция DA-V2 (бета)</string>
 
     <!-- Network -->
-    <string name="network_enter_url">Вставьте ссылку (http, https, msf, content)</string>
+    <string name="network_enter_url">Ссылка на видео</string>
     <string name="network_open">Открыть</string>
     <string name="network_add_share">Добавить шару</string>
     <string name="network_smb_name">Имя</string>
-    <string name="network_smb_uri">SMB URI (например smb://server/share)</string>
-    <string name="network_smb_user">Логин (пусто = гость)</string>
+    <string name="network_smb_uri">smb://сервер/папка</string>
+    <string name="network_smb_user">Логин, если нужен</string>
     <string name="network_smb_password">Пароль</string>
-    <string name="network_smb_domain">Домен (необязательно)</string>
+    <string name="network_smb_domain">Домен, если нужен</string>
     <string name="smb_login_title">Вход на %s</string>
     <string name="smb_server_subtitle">Сетевой диск · %s</string>
     <string name="shared_one_of">Открываю один из отправленных файлов</string>
@@ -137,7 +137,7 @@
     <!-- PC Link (стриминг рабочего стола ПК в очки) -->
     <string name="pclink_title">PC Link</string>
     <string name="pclink_row_subtitle">Трансляция экрана компьютера</string>
-    <string name="pclink_manual_ip_hint">IP-адрес ПК (например, 192.168.1.10)</string>
+    <string name="pclink_manual_ip_hint">IP-адрес ПК</string>
     <string name="pclink_connect">Подключить</string>
     <string name="pclink_discovered_label">Найдено в сети</string>
     <string name="pclink_refresh">Обновить</string>
@@ -341,6 +341,7 @@
     <string name="network_hughey">Hughey</string>
     <string name="network_hughey_added">Источник Hughey добавлен</string>
     <string name="vk_club_empty">Видео не найдено</string>
+    <string name="vk_club_error">Не удалось загрузить список. Проверьте подключение к интернету.</string>
     <string name="vk_club_boosty">Hughey на Boosty</string>
     <string name="vk_club_search_hint">Поиск по названию</string>
 

@@ -90,7 +90,7 @@
     <string name="glasses_xbx_dont_show">No volver a mostrar</string>
     <string name="glasses_xbx_manual">XPlayer2 no puede activar el 3D en estas gafas. Usa el botón X de las gafas.\n\n1. Para activar el 3D, mantén pulsado X durante 1 segundo aproximadamente. Una pulsación corta abre el menú de las gafas. Las gafas pasan a 3D de ancho completo (3840 × 1080) y XPlayer2 muestra las películas 3D y Lazy 3D a resolución completa.\n2. En 3D, una pulsación corta de X cambia a medio ancho, que XPlayer2 no admite (la imagen se ve mal). Pulsa X brevemente otra vez para volver al ancho completo.\n3. Para volver a 2D, mantén pulsado X otra vez. El 3D también se desactiva al desconectar las gafas.\n4. Si la imagen se queda en negro después del paso 1, este teléfono no puede enviar 3840 × 1080. Mantén pulsado X para volver a 2D o desconecta las gafas.\n\nSonido: las gafas envían el sonido por el cable. Si sale del teléfono, abre «Salida multimedia» (o «Salida de audio») en el teléfono y elige «Dispositivo de pantalla».</string>
     <string name="glasses_rayneo_manual">RayNeo Air cambia 2D/3D en las propias gafas: pulsa a la vez el botón de Volumen (patilla izquierda) y el de Brillo (patilla derecha). El 3D se desactiva al desconectar.</string>
-    <string name="glasses_not_connected">No se detectaron gafas XR en USB. Conecte las gafas (XREAL Air / Air 2 / Air 2 Pro / Air 2 Ultra / One / One Pro / One S) y conceda permiso USB.</string>
+    <string name="glasses_not_connected">No se detectaron gafas XR compatibles en USB. Conecte las gafas (%1$s) y conceda el permiso USB.</string>
     <string name="glasses_not_connected_companion">XPlayer2 no puede controlar estas gafas por USB. Es normal en dispositivos complementarios como Pocket TV, donde las gafas son la pantalla del dispositivo. Cambie entre 2D y 3D con los botones de las gafas. Cuando la pantalla es 32:9, la interfaz se muestra en paralelo para ambos ojos.</string>
     <!-- Título del diálogo cuando las gafas conectadas no informan marca ni modelo (MainActivity) -->
     <string name="glasses_fallback_name">Gafas</string>
@@ -113,12 +113,12 @@
     <string name="depth_model_label_v_model">V-Model — nuestra destilación de DA-V2 (beta)</string>
 
     <!-- Network -->
-    <string name="network_enter_url">Pegue la URL (http, https, msf, content)</string>
+    <string name="network_enter_url">Enlace del video</string>
     <string name="network_open">Abrir</string>
     <string name="network_add_share">Agregar recurso compartido</string>
     <string name="network_smb_name">Nombre</string>
-    <string name="network_smb_uri">SMB URI (p. ej. smb://servidor/recurso)</string>
-    <string name="network_smb_user">Usuario (vacío = invitado)</string>
+    <string name="network_smb_uri">smb://servidor/recurso</string>
+    <string name="network_smb_user">Usuario (opcional)</string>
     <string name="network_smb_password">Contraseña</string>
     <string name="network_smb_domain">Dominio (opcional)</string>
     <string name="smb_login_title">Iniciar sesión en %s</string>
@@ -142,7 +142,7 @@
     <!-- PC Link (transmisión del escritorio del PC a las gafas) -->
     <string name="pclink_title">PC Link</string>
     <string name="pclink_row_subtitle">Transmita la pantalla de su PC</string>
-    <string name="pclink_manual_ip_hint">Dirección IP del PC (p. ej. 192.168.1.10)</string>
+    <string name="pclink_manual_ip_hint">Dirección IP del PC</string>
     <string name="pclink_connect">Conectar</string>
     <string name="pclink_discovered_label">Detectado en su red</string>
     <string name="pclink_refresh">Actualizar</string>
@@ -318,6 +318,7 @@
     <string name="network_hughey">Hughey</string>
     <string name="network_hughey_added">Fuente Hughey añadida</string>
     <string name="vk_club_empty">No se encontraron videos</string>
+    <string name="vk_club_error">No se pudo cargar la lista. Compruebe la conexión a internet.</string>
     <string name="vk_club_boosty">Hughey en Boosty</string>
     <string name="vk_club_search_hint">Buscar por título</string>
 

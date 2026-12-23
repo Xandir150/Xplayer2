@@ -33,6 +33,7 @@
 - The PC desktop is shown at its true size, so small text is sharper.
 - A link to a page without a video, and a shared text without a link, now say so.
 - The Network tab says when it is still searching, when it found nothing, and when Android does not let it use the local network.
+- The VK, Yandex Disk and Mail.ru lists say when they could not be loaded and have a Retry button.
 - A PC desktop without 3D is shown whole to each eye in glasses that stand in 3D.
 - When the connection to the PC is lost, the glasses say so and not only the phone.
 - PC Link is encrypted. Update the server on the PC as well.

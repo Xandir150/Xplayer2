@@ -662,6 +662,7 @@ object VideoStreamExtractor {
      * optionally keeping only titles containing [titleContains] (case-insensitive). Returns the
      * single ~50-item window VK exposes unauthenticated. [ownerId] is the numeric owner id
      * (negative for groups, e.g. -225720479).
+     * Null when VK could not be reached or did not answer, which is not an empty list.
      *
      * Each list row is a flat array: [0]=ownerId, [1]=videoId, [2]=thumbnail, [3]=title,
      * [5]=duration. The envelope is payload[1][0]["all"] = {list, count, total} (windows-1251).
@@ -674,13 +675,13 @@ object VideoStreamExtractor {
     suspend fun listOwnerVideos(
         ownerId: String,
         titleContains: String? = null,
-    ): List<VkVideoItem> = withContext(Dispatchers.IO) {
+    ): List<VkVideoItem>? = withContext(Dispatchers.IO) {
         val needle = titleContains?.lowercase()
         // Unauthenticated al_video.php only exposes the newest ~50 videos for an owner: `offset`
         // never pages past the first window, `count` is ignored, and there's no cursor — so we
         // fetch the single available window and de-duplicate (the same ids can repeat in it).
         val json = postAlVideo("act=load_videos_silent&al=1&offset=0&oid=$ownerId&section=all")
-            ?: return@withContext emptyList()
+            ?: return@withContext null
         val all = json.optJSONArray("payload")?.optJSONArray(1)
             ?.optJSONObject(0)?.optJSONObject("all")
             ?: return@withContext emptyList()
@@ -723,11 +724,11 @@ object VideoStreamExtractor {
         ownerId: String,
         playlistId: String,
         titleContains: String? = null,
-    ): List<VkVideoItem> = withContext(Dispatchers.IO) {
+    ): List<VkVideoItem>? = withContext(Dispatchers.IO) {
         val needle = titleContains?.lowercase()
         val section = "playlist_$playlistId"
         val json = postAlVideo("act=load_videos_silent&al=1&offset=0&oid=$ownerId&section=$section")
-            ?: return@withContext emptyList()
+            ?: return@withContext null
         val all = json.optJSONArray("payload")?.optJSONArray(1)
             ?.optJSONObject(0)?.optJSONObject(section)
             ?: return@withContext emptyList()

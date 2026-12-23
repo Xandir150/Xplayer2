@@ -934,7 +934,10 @@ class MainActivity : AppCompatActivity() {
                 val companion = TvFocus.isTelevision(this) || DisplayUtils.isPrimaryUltraWide(this)
                 com.teleteh.xplayer2.ui.Sbs3dDialog.builder(this)
                     .setTitle(R.string.glasses_mode_title)
-                    .setMessage(if (companion) R.string.glasses_not_connected_companion else R.string.glasses_not_connected)
+                    .setMessage(
+                        if (companion) getString(R.string.glasses_not_connected_companion)
+                        else getString(R.string.glasses_not_connected, GlassesController.supportedBrands())
+                    )
                     .setPositiveButton(android.R.string.ok, null)
                     .show()
                 return

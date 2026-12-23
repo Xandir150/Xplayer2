@@ -47,7 +47,7 @@ class YaDiskActivity : AppCompatActivity() {
 
     private lateinit var adapter: EntryAdapter
     private lateinit var progress: ProgressBar
-    private lateinit var empty: TextView
+    private lateinit var message: ListMessage
     private lateinit var publicKey: String
     private var path: String? = null
     private var rememberUrl: String? = null   // set only on the first open → remember a folder once
@@ -70,7 +70,7 @@ class YaDiskActivity : AppCompatActivity() {
 
         val rv = findViewById<RecyclerView>(R.id.rvVideos)
         progress = findViewById(R.id.progress)
-        empty = findViewById(R.id.tvEmpty)
+        message = ListMessage(this) { load() }
         rv.layoutManager = LinearLayoutManager(this)
         adapter = EntryAdapter { onEntry(it) }
         rv.adapter = adapter
@@ -86,14 +86,14 @@ class YaDiskActivity : AppCompatActivity() {
 
     private fun load() {
         progress.visibility = View.VISIBLE
-        empty.visibility = View.GONE
+        message.hide()
         lifecycleScope.launch {
             // No runCatching around the API calls here: they answer null on failure themselves, and it
             // would swallow the cancellation, so the player opened after the user had left the screen.
             val listing = YaDiskApi.browse(publicKey, path)
             if (listing == null) {
                 progress.visibility = View.GONE
-                showEmpty(getString(R.string.yadisk_error))
+                message.show(R.string.yadisk_error, canRetry = true)
                 return@launch
             }
             if (listing.isFile) {
@@ -123,13 +123,10 @@ class YaDiskActivity : AppCompatActivity() {
             if (listing.truncated) {
                 Toast.makeText(this@YaDiskActivity, R.string.list_incomplete, Toast.LENGTH_SHORT).show()
             }
-            showEmpty(
-                when {
-                    listing.entries.isNotEmpty() -> null
-                    listing.truncated -> getString(R.string.list_incomplete)
-                    else -> getString(R.string.yadisk_empty)
-                }
-            )
+            if (listing.entries.isEmpty()) {
+                message.show(if (listing.truncated) R.string.list_incomplete else R.string.yadisk_empty,
+                    canRetry = listing.truncated)
+            }
         }
     }
 
@@ -191,15 +188,6 @@ class YaDiskActivity : AppCompatActivity() {
             progress.visibility = View.GONE
             startActivity(intent)
             if (finishAfter) finish()
-        }
-    }
-
-    private fun showEmpty(msg: String?) {
-        if (msg == null) {
-            empty.visibility = View.GONE
-        } else {
-            empty.text = msg
-            empty.visibility = View.VISIBLE
         }
     }
 

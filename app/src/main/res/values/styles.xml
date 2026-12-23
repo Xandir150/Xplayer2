@@ -24,4 +24,9 @@
         <item name="android:textSize">16sp</item>
         <item name="android:textStyle">bold</item>
     </style>
+
+    <!-- In dp: beside the 2D/3D switch a title that grew with the font size lost its last letters. -->
+    <style name="TextAppearance.XPlayer2.ListTitle" parent="TextAppearance.MaterialComponents.Headline6">
+        <item name="android:textSize">20dp</item>
+    </style>
 </resources>
