@@ -383,4 +383,15 @@
     <string name="xreal_detail_hd">1080p · %1$d Гц</string>
     <string name="xreal_detail_sbs">3840×1080 · %1$d Гц</string>
     <string name="files_hint">Выберите видео, сохранённое на этом телефоне.</string>
+
+    <!-- The menu in the glasses, controlled with the head -->
+    <string name="head_menu_wait">Выберите фильм на телефоне</string>
+    <string name="head_scroll">Листать</string>
+    <string name="head_tabs">Вкладки</string>
+    <string name="head_start">Запустить</string>
+    <string name="head_back">Назад</string>
+    <string name="head_scroll_how">кивок вверх или вниз</string>
+    <string name="head_tabs_how">поворот влево или вправо</string>
+    <string name="head_start_how">наклон к правому плечу и держать</string>
+    <string name="head_back_how">наклон к левому плечу и держать</string>
 </resources>

@@ -374,4 +374,15 @@
     <string name="xreal_detail_hd">1080p · %1$d Hz</string>
     <string name="xreal_detail_sbs">3840×1080 · %1$d Hz</string>
     <string name="files_hint">Elige un vídeo guardado en este teléfono.</string>
+
+    <!-- The menu in the glasses, controlled with the head -->
+    <string name="head_menu_wait">Elige una película en el teléfono</string>
+    <string name="head_scroll">Desplazar</string>
+    <string name="head_tabs">Pestañas</string>
+    <string name="head_start">Iniciar</string>
+    <string name="head_back">Atrás</string>
+    <string name="head_scroll_how">asiente hacia arriba o abajo</string>
+    <string name="head_tabs_how">gira a izquierda o derecha</string>
+    <string name="head_start_how">inclina al hombro derecho y mantén</string>
+    <string name="head_back_how">inclina al hombro izquierdo y mantén</string>
 </resources>

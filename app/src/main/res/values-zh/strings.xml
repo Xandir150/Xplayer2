@@ -373,4 +373,15 @@
     <string name="xreal_detail_hd">1080p · %1$d Hz</string>
     <string name="xreal_detail_sbs">3840×1080 · %1$d Hz</string>
     <string name="files_hint">选择保存在此手机上的视频。</string>
+
+    <!-- The menu in the glasses, controlled with the head -->
+    <string name="head_menu_wait">请在手机上选择影片</string>
+    <string name="head_scroll">滚动</string>
+    <string name="head_tabs">标签页</string>
+    <string name="head_start">播放</string>
+    <string name="head_back">返回</string>
+    <string name="head_scroll_how">向上或向下点头</string>
+    <string name="head_tabs_how">向左或向右转头</string>
+    <string name="head_start_how">头向右肩倾斜并保持</string>
+    <string name="head_back_how">头向左肩倾斜并保持</string>
 </resources>

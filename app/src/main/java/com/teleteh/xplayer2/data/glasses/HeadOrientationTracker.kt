@@ -82,6 +82,20 @@ class HeadOrientationTracker(
     @Volatile var rollDeg: Float = 0f
         private set
 
+    /**
+     * Degrees leaned to the right since the start, minus those to the left, by the gyro alone. Only
+     * changes over seconds mean anything, here and in [leanByGravityDeg]; [reset] leaves both alone.
+     */
+    @Volatile var leanByGyroDeg: Float = 0f
+        private set
+
+    /**
+     * The same by [rollDeg]. For someone lying on their back gravity says nothing about a lean, and
+     * the gyro is counted here too.
+     */
+    @Volatile var leanByGravityDeg: Float = 0f
+        private set
+
     /** What the gyro reads while nothing turns. Outlives [reset]: it belongs to the glasses. */
     internal val gyroBias = GyroBias()
 
@@ -217,6 +231,7 @@ class HeadOrientationTracker(
         var gx = gxIn - gyroBias.x
         var gy = gyIn - gyroBias.y
         var gz = gzIn - gyroBias.z
+        val gyroLean = gy * dt
 
         var kp = accelGainKp
         // A non-finite reading (a garbled report) would poison the attitude for good: skip it.
@@ -246,7 +261,15 @@ class HeadOrientationTracker(
         }
 
         integrate(gx, gy, gz, dt)
+        val rollBefore = rollDeg
         publishEuler()
+        val rolled = rollDeg - rollBefore
+        // A jump is the angle wrapping round, not a movement.
+        val gravityLean = if (abs(pitchDeg) < LEAN_BY_GRAVITY_DEG && abs(rolled) < 20f) rolled else gyroLean
+        if (gyroLean.isFinite() && gravityLean.isFinite()) {
+            leanByGyroDeg += gyroLean
+            leanByGravityDeg += gravityLean
+        }
     }
 
     /**
@@ -548,6 +571,8 @@ class HeadOrientationTracker(
     }
 
     private companion object {
+        /** Pitched further than this, roll and yaw become one and [rollDeg] means little. */
+        const val LEAN_BY_GRAVITY_DEG = 65f
         const val DEG_TO_RAD = 0.017453292f
         const val RAD_TO_DEG = 57.295780f
 

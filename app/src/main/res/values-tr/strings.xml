@@ -359,4 +359,15 @@
     <string name="pclink_use_primary">Bu ekranı kullan</string>
     <string name="pclink_input_mouse_speed">Fare hızı</string>
     <string name="file_picker_unavailable">Sistem dosya seçici kullanılamıyor. Videoyu bir dosya yöneticisinden açın ya da Ağ sekmesine gidin.</string>
+
+    <!-- The menu in the glasses, controlled with the head -->
+    <string name="head_menu_wait">Telefonda bir film seçin</string>
+    <string name="head_scroll">Kaydır</string>
+    <string name="head_tabs">Sekmeler</string>
+    <string name="head_start">Başlat</string>
+    <string name="head_back">Geri</string>
+    <string name="head_scroll_how">başınızı yukarı veya aşağı sallayın</string>
+    <string name="head_tabs_how">sola veya sağa çevirin</string>
+    <string name="head_start_how">sağ omuza eğip bekleyin</string>
+    <string name="head_back_how">sol omuza eğip bekleyin</string>
 </resources>
