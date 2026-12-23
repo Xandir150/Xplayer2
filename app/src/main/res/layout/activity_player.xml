@@ -9,6 +9,7 @@
         android:id="@+id/glView"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:defaultFocusHighlightEnabled="false"
         android:keepScreenOn="true" />
 
     <com.teleteh.xplayer2.ui.SbsMirrorLayout
@@ -26,6 +27,7 @@
                 android:layout_height="match_parent"
                 android:keepScreenOn="true"
                 android:background="@android:color/transparent"
+                android:defaultFocusHighlightEnabled="false"
                 app:surface_type="surface_view"
                 app:use_controller="true"
                 app:show_buffering="when_playing"

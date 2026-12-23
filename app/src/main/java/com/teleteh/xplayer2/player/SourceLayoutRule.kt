@@ -27,6 +27,7 @@ object SourceLayoutRule {
 
     /** Below this it is an upright phone frame, not a stack. */
     private const val OU_MIN_ASPECT = 0.62f
+    private const val OU_FULL_MAX_ASPECT = 1.25f
 
     /**
      * [width] × [height] as displayed (rotation already applied); [rotationDegrees] is the
@@ -59,6 +60,9 @@ object SourceLayoutRule {
      */
     fun eyeAspect(frameAspect: Float, sbs: Boolean): Float {
         val half = if (sbs) frameAspect / 2f else frameAspect * 2f
-        return if (half in 1.25f..2.8f) half else frameAspect
+        // Two pictures stacked in full make a frame no wider than about 1.2. A wider one holds two
+        // squeezed ones, and doubling a 4:3 frame would show it twice as flat as it was made.
+        val squeezed = !sbs && frameAspect > OU_FULL_MAX_ASPECT
+        return if (!squeezed && half in 1.25f..2.8f) half else frameAspect
     }
 }

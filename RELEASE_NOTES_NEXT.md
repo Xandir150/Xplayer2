@@ -35,6 +35,14 @@
 - Always shows how to use it: nod to scroll, turn the head to change the tab, lean to the right shoulder and hold to start, to the left to go back. The row fills up while you hold, so a jerk of the head starts nothing, and the hint of a gesture lights up when it is understood.
 - It is there only while the glasses really send head readings. Otherwise the glasses say to choose a film on the phone.
 
+## Glasses as the only screen (XREAL Beam, TV boxes)
+
+- In 3D the film menus and short messages are shown to both eyes, in the same place.
+- "Auto" picture format keeps the shape of the film; it no longer stretches it over the screen.
+- After a list closes, the focus is back on the button that opened it. The "More" panel has a
+  button for the 2D→3D depth.
+- Text in 3D forms can be typed with a remote: press OK on a field.
+
 ## Remote
 
 - Screen lock and aspect ratio share one row.

@@ -1,5 +1,6 @@
 package com.teleteh.xplayer2.ui.glasses
 
+import com.teleteh.xplayer2.ui.util.AppNotice
 import android.content.Context
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
@@ -453,7 +454,7 @@ class HeadMenu private constructor(
 
         /** A toast, which only the phone shows, and the same in the glasses while a menu is there. */
         fun tell(context: Context, text: CharSequence, length: Int = Toast.LENGTH_SHORT) {
-            Toast.makeText(context, text, length).show()
+            AppNotice.show(context, text, length)
             told = text.toString()
             toldNs = System.nanoTime()
             inFront?.push()

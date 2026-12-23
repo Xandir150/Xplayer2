@@ -9,7 +9,8 @@
     <com.teleteh.xplayer2.player.OuToSbsGlView
         android:id="@+id/presentationGlView"
         android:layout_width="match_parent"
-        android:layout_height="match_parent" />
+        android:layout_height="match_parent"
+        android:defaultFocusHighlightEnabled="false" />
 
     <!-- SBS mirrored controls overlay for ultrawide external display -->
     <com.teleteh.xplayer2.ui.SbsMirrorLayout
@@ -26,6 +27,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:background="@android:color/transparent"
+                android:defaultFocusHighlightEnabled="false"
                 app:surface_type="none"
                 app:use_controller="true"
                 app:show_buffering="when_playing"

@@ -77,6 +77,8 @@ class SourceLayoutRuleTest {
         assertEquals("full SBS, 4:3", 1.33f, SourceLayoutRule.eyeAspect(2.67f, sbs = true), 0.01f)
         assertEquals("full OU", 1.78f, SourceLayoutRule.eyeAspect(0.89f, sbs = false), 0.01f)
         assertEquals("half OU", 1.78f, SourceLayoutRule.eyeAspect(1.78f, sbs = false), 0.01f)
+        assertEquals("full OU, scope", 2.39f, SourceLayoutRule.eyeAspect(1.195f, sbs = false), 0.01f)
+        assertEquals("half OU, 4:3: not twice as flat", 1.33f, SourceLayoutRule.eyeAspect(1.33f, sbs = false), 0.01f)
     }
 
     @Test

@@ -337,8 +337,8 @@ class OuToSbsGlView @JvmOverloads constructor(
     }
 
     /** Tells the renderer the source video pixel dimensions so Auto mode preserves aspect. */
-    fun updateVideoAspectRatio(width: Int, height: Int) {
-        renderer.updateVideoAspectRatio(width, height)
+    fun updateVideoAspectRatio(width: Int, height: Int, pixelRatio: Float = 1f) {
+        renderer.updateVideoAspectRatio(width, height, pixelRatio)
         requestRender()
     }
 
@@ -1047,15 +1047,12 @@ class OuToSbsGlView @JvmOverloads constructor(
             GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, viewport, 0)
             val eyeW = viewport[2] / 2
 
-            // Per-eye letterbox so the aspect-ratio control works under Lazy 3D too. The lazy3d
+            // Per-eye letterbox at the picked ratio, or the film's own in Auto. The lazy3d
             // quad spans 0..1 UV, so drawing into a smaller rect just scales the whole source +
-            // depth into it; the uncovered margin stays black from the per-frame clear. Auto
-            // (resizeMode 0) keeps filling the full half, as before.
-            val targetAspect = if (resizeMode == 0) 0f else getTargetAspectRatio(resizeMode, videoAspectRatio)
-            val leftRect = if (resizeMode == 0) FitRect(viewport[0], viewport[1], eyeW, viewport[3])
-                else calculateFitRect(viewport[0], viewport[1], eyeW, viewport[3], targetAspect)
-            val rightRect = if (resizeMode == 0) FitRect(viewport[0] + eyeW, viewport[1], eyeW, viewport[3])
-                else calculateFitRect(viewport[0] + eyeW, viewport[1], eyeW, viewport[3], targetAspect)
+            // depth into it; the uncovered margin stays black from the per-frame clear.
+            val targetAspect = getTargetAspectRatio(resizeMode, videoAspectRatio)
+            val leftRect = calculateFitRect(viewport[0], viewport[1], eyeW, viewport[3], targetAspect)
+            val rightRect = calculateFitRect(viewport[0] + eyeW, viewport[1], eyeW, viewport[3], targetAspect)
 
             GLES20.glUseProgram(lazy3dProgram)
             activeMvpLoc = l3dMvpLoc
@@ -1336,17 +1333,7 @@ class OuToSbsGlView @JvmOverloads constructor(
         private fun drawFullScreen() {
             val viewport = IntArray(4)
             GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, viewport, 0)
-            // Auto (resizeMode == 0): stretch to the whole viewport, no aspect-preserving fit
-            // — this matches the original pre-aspect-button behaviour which "was almost OK".
-            // Not for a converted film on an upright phone: it was pulled up to the full height.
-            val converted = lazy3dStereoEnabled.get() && oneEyeOnly.get()
-            if (resizeMode == 0 && !converted) {
-                placeEye(FitRect(viewport[0], viewport[1], viewport[2], viewport[3]),
-                    viewport[0], viewport[1], viewport[2], viewport[3])
-                drawTexture(1f, 1f, 0f, 0f)
-                GLES20.glViewport(viewport[0], viewport[1], viewport[2], viewport[3])
-                return
-            }
+            // Auto is the film's own shape, with black bars where the screen's differs.
             val fit = if (resizeMode == RESIZE_MODE_SOURCE_ASPECT) {
                 // A cast: the frame is the desktop, fitted at its own shape.
                 castRect(viewport, sbs = false, eye = 0)
@@ -1379,18 +1366,6 @@ class OuToSbsGlView @JvmOverloads constructor(
             GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, viewport, 0)
             val eyeWidth = viewport[2] / 2
 
-            if (resizeMode == 0) {
-                // Auto: stretch full mono frame into each half viewport (legacy behaviour).
-                placeEye(FitRect(viewport[0], viewport[1], eyeWidth, viewport[3]),
-                    viewport[0], viewport[1], eyeWidth, viewport[3])
-                drawTexture(1f, 1f, 0f, 0f)
-                placeEye(FitRect(viewport[0] + eyeWidth, viewport[1], eyeWidth, viewport[3]),
-                    viewport[0] + eyeWidth, viewport[1], eyeWidth, viewport[3])
-                drawTexture(1f, 1f, 0f, 0f)
-                GLES20.glViewport(viewport[0], viewport[1], viewport[2], viewport[3])
-                return
-            }
-
             val l: FitRect
             val r: FitRect
             if (resizeMode == RESIZE_MODE_SOURCE_ASPECT) {
@@ -1420,19 +1395,9 @@ class OuToSbsGlView @JvmOverloads constructor(
             val eyeWidth = viewport[2] / 2
             val eyeX = if (left) viewport[0] else viewport[0] + eyeWidth
 
-            // Compute the per-eye target rect.
-            //   - Auto (mode == 0): just fill the half-viewport, like the pre-button behaviour. Most
-            //     stereo OU content is meant to be vertically stretched 2× on display, so a "do
-            //     nothing" Auto looks correct for the common case.
-            //   - Explicit aspect (16:9, 4:3, ...): letterbox the half-viewport down to that aspect.
-            //     The per-eye native aspect for OU is sourceAspect × 2; we pass it as the fallback
-            //     so getTargetAspectRatio can use it when needed, but we don't apply ×2 in Auto.
-            val rect = if (resizeMode == 0) {
-                FitRect(eyeX, viewport[1], eyeWidth, viewport[3])
-            } else {
-                val targetAspect = getTargetAspectRatio(resizeMode, SourceLayoutRule.eyeAspect(videoAspectRatio, sbs = false))
-                calculateFitRect(eyeX, viewport[1], eyeWidth, viewport[3], targetAspect)
-            }
+            // The picked ratio, or in Auto the shape one eye's picture has: see [SourceLayoutRule.eyeAspect].
+            val targetAspect = getTargetAspectRatio(resizeMode, SourceLayoutRule.eyeAspect(videoAspectRatio, sbs = false))
+            val rect = calculateFitRect(eyeX, viewport[1], eyeWidth, viewport[3], targetAspect)
 
             val pad = (perEyePadFrac * rect.height).toInt().coerceAtMost(rect.height - 1)
             val yAdj = if (fromTopHalf) rect.y + pad else rect.y
@@ -1457,7 +1422,6 @@ class OuToSbsGlView @JvmOverloads constructor(
             val eyeX = if (left) viewport[0] else viewport[0] + eyeWidth
 
             val rect = when (resizeMode) {
-                0 -> FitRect(eyeX, viewport[1], eyeWidth, viewport[3])
                 // A cast: each half of the pair is one eye, fitted into its half of the panel at
                 // the desktop's shape — which is not sourceAspect / 2 when the server has
                 // squeezed both eyes into the desktop's own width, as it does as readily as
@@ -1465,7 +1429,7 @@ class OuToSbsGlView @JvmOverloads constructor(
                 // put a square-ish desktop in each eye (issue #13); see [PcLinkFrameLayout].
                 RESIZE_MODE_SOURCE_ASPECT -> castRect(viewport, sbs = true, eye = if (left) 0 else 1)
                 else -> {
-                    // SBS source per-eye native aspect is sourceAspect / 2.
+                    // Auto keeps the shape one eye's picture has.
                     val targetAspect = getTargetAspectRatio(resizeMode, SourceLayoutRule.eyeAspect(videoAspectRatio, sbs = true))
                     calculateFitRect(eyeX, viewport[1], eyeWidth, viewport[3], targetAspect)
                 }
@@ -1535,9 +1499,9 @@ class OuToSbsGlView @JvmOverloads constructor(
             resizeMode = mode
         }
 
-        fun updateVideoAspectRatio(width: Int, height: Int) {
+        fun updateVideoAspectRatio(width: Int, height: Int, pixelRatio: Float) {
             if (width > 0 && height > 0) {
-                videoAspectRatio = width.toFloat() / height.toFloat()
+                videoAspectRatio = frameShape(width, height, pixelRatio)
                 videoWidth = width
                 videoHeight = height
             }

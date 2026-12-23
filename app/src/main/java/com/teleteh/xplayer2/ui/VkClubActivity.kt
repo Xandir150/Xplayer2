@@ -84,7 +84,9 @@ class VkClubActivity : AppCompatActivity() {
         adapter = VideoAdapter { openVideo(it) }
         rv.adapter = adapter
 
-        findViewById<EditText>(R.id.etSearch).doAfterTextChanged { adapter.filter(it?.toString().orEmpty()) }
+        val search = findViewById<EditText>(R.id.etSearch)
+        search.doAfterTextChanged { adapter.filter(it?.toString().orEmpty()) }
+        SbsFieldEntry.attach(search)
 
         val ownerId = intent.getStringExtra(EXTRA_OWNER_ID)
         if (ownerId.isNullOrBlank()) { finish(); return }
