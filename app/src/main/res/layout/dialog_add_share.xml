@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A new network folder: the address first, then who signs in. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <EditText
+        android:id="@+id/etShareAddress"
+        style="@style/Widget.XPlayer.FormField"
+        android:layout_marginTop="0dp"
+        android:hint="smb://server/share"
+        android:importantForAutofill="no"
+        android:inputType="textUri" />
+
+    <EditText
+        android:id="@+id/etShareName"
+        style="@style/Widget.XPlayer.FormField"
+        android:hint="@string/smb_name_optional"
+        android:importantForAutofill="no"
+        android:inputType="textCapSentences" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:background="@drawable/bg_segment"
+        android:orientation="horizontal"
+        android:padding="4dp">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnGuest"
+            style="@style/Widget.XPlayer.Segment"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:minHeight="44dp"
+            android:layout_weight="1"
+            android:text="@string/smb_guest" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnWithPassword"
+            style="@style/Widget.XPlayer.Segment"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:minHeight="44dp"
+            android:layout_weight="1"
+            android:text="@string/smb_with_password" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/shareLogin"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <EditText
+            android:id="@+id/etShareUser"
+            style="@style/Widget.XPlayer.FormField"
+            android:autofillHints="username"
+            android:hint="@string/smb_username"
+            android:inputType="textNoSuggestions" />
+
+        <EditText
+            android:id="@+id/etSharePassword"
+            style="@style/Widget.XPlayer.FormField"
+            android:autofillHints="password"
+            android:hint="@string/network_smb_password"
+            android:inputType="textPassword" />
+
+        <EditText
+            android:id="@+id/etShareDomain"
+            style="@style/Widget.XPlayer.FormField"
+            android:hint="@string/network_smb_domain"
+            android:imeOptions="flagNoExtractUi|flagNoFullscreen|actionDone"
+            android:importantForAutofill="no"
+            android:inputType="textNoSuggestions" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/tvShareError"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:accessibilityLiveRegion="polite"
+        android:paddingStart="4dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="4dp"
+        android:textColor="@color/rc_danger"
+        android:textSize="13sp"
+        android:visibility="gone" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnAddShare"
+        style="@style/Widget.XPlayer.PillButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minHeight="56dp"
+        android:layout_marginTop="16dp"
+        android:focusable="true"
+        android:tag="pill"
+        android:text="@string/common_add" />
+</LinearLayout>

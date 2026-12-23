@@ -330,6 +330,7 @@ class MainActivity : AppCompatActivity() {
                     TvFocus.applyToButtons(v)
                     // The first arrow key after a touch lands on the films too, not on the toolbar.
                     v.findViewById<View>(R.id.rvRecent)?.isFocusedByDefault = true
+                    v.findViewById<View>(R.id.rvFiles)?.isFocusedByDefault = true
                 }
             },
             false,
@@ -411,6 +412,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun focusFirstVisibleControl(fragmentView: View): Boolean {
+        // Files starts on its first film; its button stands under the list.
+        val films = fragmentView.findViewById<RecyclerView>(R.id.rvFiles)
+        if (films != null && films.isShown) {
+            for (i in 0 until films.childCount) {
+                val child = films.getChildAt(i)
+                if (isActuallyFocusable(child) && child.requestFocus()) return true
+            }
+        }
         listOf(R.id.etUrl, R.id.btnOpenUrl, R.id.btnOpenFile, R.id.btnHughey, R.id.btnOpenRemote).forEach { id ->
             val control = fragmentView.findViewById<View>(id)
             if (control != null && isActuallyFocusable(control) && control.requestFocus()) return true
@@ -420,8 +429,10 @@ class MainActivity : AppCompatActivity() {
             ?: fragmentView.findViewById<RecyclerView>(R.id.rvPairedPcs)
         if (recycler != null && recycler.isShown) {
             for (i in 0 until recycler.childCount) {
+                // The first card of PC-Mirror is not a stop itself; its button is.
                 val child = recycler.getChildAt(i)
-                if (isActuallyFocusable(child) && child.requestFocus()) return true
+                val start = child.findViewById<View>(R.id.btnHeroConnect) ?: child
+                if (isActuallyFocusable(start) && start.requestFocus()) return true
             }
             val add = fragmentView.findViewById<View>(R.id.btnFindPc)
             if (add != null && isActuallyFocusable(add)) return add.requestFocus()
@@ -652,10 +663,24 @@ class MainActivity : AppCompatActivity() {
          */
         override fun offers(control: View): Boolean = when {
             control is EditText || control.id == R.id.btnOpenFile || control.id == R.id.btnRecentOpen -> false
+            // Forgetting a computer and a web page are done on the phone.
+            control.id == R.id.btnHeroMore || control.id == R.id.btnGetLink -> false
             control.id == R.id.btnOpenUrl ->
                 !currentFragmentView()?.findViewById<EditText>(R.id.etUrl)?.text.isNullOrBlank()
             else -> true
         }
+
+        /**
+         * The head starts on what opens something: the button of the computer last used, else the
+         * first row that is not one for adding.
+         */
+        override fun start(controls: List<View>): View? =
+            controls.firstOrNull { it.id == R.id.btnHeroConnect }
+                ?: controls.firstOrNull {
+                    it.parent is RecyclerView &&
+                        !(it.id == R.id.cardRow && it.findViewById<View>(R.id.tvSubtitle)?.visibility == View.GONE)
+                }
+                ?: controls.firstOrNull()
 
         /** The history with all its films and what is known of them, not only what fits on the phone. */
         override fun rows(): Pair<List<MenuMirrorPresentation.Row>, Int>? {
@@ -676,6 +701,22 @@ class MainActivity : AppCompatActivity() {
 
         /** The modes of the glasses differ in their second line, and one of them is on. */
         override fun row(control: View): MenuMirrorPresentation.Row {
+            // A film of Files: its name, not the mark on its picture.
+            control.findViewById<TextView>(R.id.tvFileTitle)?.let { name ->
+                return MenuMirrorPresentation.Row(
+                    name.text.toString(), control.findViewById<TextView>(R.id.tvFileSubtitle)?.text?.toString(),
+                )
+            }
+            // A source or a computer: what its second line says (connecting, not reachable).
+            if (control.id == R.id.cardRow) {
+                val second = control.findViewById<TextView>(R.id.tvSubtitle)?.takeIf { it.isShown }
+                return MenuMirrorPresentation.Row(HeadMenu.labelOf(control), second?.text?.toString())
+            }
+            // The button of the first card of PC-Mirror: which computer it connects to.
+            if (control.id == R.id.btnHeroConnect) {
+                val name = (control.parent as? View)?.findViewById<TextView>(R.id.tvHeroName)?.text
+                return MenuMirrorPresentation.Row(HeadMenu.labelOf(control), name?.toString())
+            }
             val detail = control.findViewById<TextView>(R.id.tileDetail) ?: return super.row(control)
             val on = (control as? android.widget.Checkable)?.isChecked == true
             return MenuMirrorPresentation.Row(
@@ -689,10 +730,11 @@ class MainActivity : AppCompatActivity() {
             return when (binding.viewPager.currentItem) {
                 MainPages.RECENT ->
                     if (page.findViewById<View>(R.id.emptyRecent)?.isShown == true) getString(R.string.recent_empty) else null
-                MainPages.FILES -> getString(R.string.head_menu_phone)
-                // What the search has found, or the session and the paired computers of PC Link.
-                else -> text(R.id.networkState) ?: text(R.id.tvEmpty)
-                    ?: listOfNotNull(text(R.id.tvServerName), text(R.id.tvLinkState)).joinToString("\n").ifEmpty { null }
+                // Another file than those listed is chosen on the phone.
+                MainPages.FILES -> if (page.findViewById<View>(R.id.rvFiles)?.isShown == true) null
+                    else getString(R.string.head_menu_phone)
+                // What the search is doing or has found, or the session of PC Link.
+                else -> text(R.id.networkState) ?: text(R.id.tvSearching) ?: listOfNotNull(text(R.id.tvServerName), text(R.id.tvLinkState)).joinToString("\n").ifEmpty { null }
             }
         }
 
@@ -701,7 +743,8 @@ class MainActivity : AppCompatActivity() {
          * would mark it instead of opening it. The head needs the focus to show its choice on the phone.
          */
         override fun beforeFocus(control: View) {
-            if ((control.parent as? RecyclerView)?.id == R.id.rvRecent) control.isFocusableInTouchMode = true
+            val list = (control.parent as? RecyclerView)?.id
+            if (list == R.id.rvRecent || list == R.id.rvFiles) control.isFocusableInTouchMode = true
         }
 
         override fun turn(delta: Int) {

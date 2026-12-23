@@ -107,10 +107,6 @@
 
     <!-- Network -->
     <string name="network_enter_url">Ссылка</string>
-    <string name="network_open">Открыть</string>
-    <string name="network_add_share">Добавить шару</string>
-    <string name="network_smb_name">Имя</string>
-    <string name="network_smb_uri">smb://сервер/папка</string>
     <string name="network_smb_user">Логин, если нужен</string>
     <string name="network_smb_password">Пароль</string>
     <string name="network_smb_domain">Домен, если нужен</string>
@@ -119,22 +115,17 @@
     <string name="shared_one_of">Открываю один из отправленных файлов</string>
     <string name="shared_nothing">В отправленном нет ни видео, ни ссылки</string>
     <string name="playback_page_failure">По этой ссылке нет видео. Скопируйте ссылку на само видео.</string>
-    <string name="network_searching">Ищу медиасерверы и общие папки в сети…</string>
-    <string name="network_nothing_found">В сети ничего не найдено. Проверьте, что сервер включён и находится в той же сети, или нажмите +, чтобы добавить шару.</string>
+    <string name="network_nothing_found">Ничего не найдено. Проверьте, что сервер включён и находится в той же сети.</string>
     <string name="network_not_allowed">XPlayer2 не разрешён доступ к локальной сети. Разрешите его в настройках телефона: Приложения, XPlayer2, Разрешения.</string>
     <string name="smb_login_forgotten">Сохранённый логин удалён</string>
-    <string name="smb_open_failed">Не удалось открыть шару: %s</string>
     <string name="network_enter_url_error">Введите ссылку</string>
     <string name="network_url_invalid">Некорректная ссылка</string>
     <string name="network_open_failed">Не удалось открыть: %1$s</string>
-    <string name="dlna_not_found">DLNA: ContentDirectory не найден</string>
-    <string name="dlna_browse_failed">Ошибка DLNA browse: %1$s</string>
     <string name="dlna_list_truncated">Папка слишком большая, показаны только первые записи</string>
     <string name="list_incomplete">Часть папки не загрузилась, список неполный</string>
 
     <!-- PC Link (стриминг рабочего стола ПК в очки) -->
     <string name="pclink_title">PC Link</string>
-    <string name="pclink_row_subtitle">Трансляция экрана компьютера</string>
     <string name="pclink_manual_ip_hint">IP ПК</string>
     <string name="pclink_connect">Подключить</string>
     <string name="pclink_discovered_label">Найдено в сети</string>
@@ -196,11 +187,9 @@
     <string name="pclink_audio_none">Этот компьютер не передаёт звук</string>
 
     <!-- Вкладка PC-Mirror: компьютеры, с которыми телефон уже сопряжён. -->
-    <string name="pclink_paired_label">Ваши компьютеры</string>
     <string name="pclink_paired_no_address">Адрес ещё не записан</string>
     <!-- Здесь список сопряжений, а не поиск в сети: запуск XPlayer Link на новом компьютере строку
          сюда не добавит — этой фразе место на экране поиска. -->
-    <string name="pclink_paired_empty">Пока нет компьютеров — нажмите +, чтобы добавить</string>
     <string name="pclink_paired_unreachable">Не удалось связаться с этим компьютером. Проверьте, запущен ли на нём XPlayer Link.</string>
     <string name="pclink_open_remote">Открыть пульт</string>
 
@@ -302,7 +291,6 @@
     <string name="stop">Стоп</string>
 
     <!-- Errors / status -->
-    <string name="error_invalid_input">Проверьте данные</string>
     <string name="loading_stream">Загрузка видео…</string>
     <string name="stream_extraction_failed">Не удалось извлечь видео-поток</string>
     <string name="file_unavailable">Файл недоступен. Выберите его заново.</string>
@@ -338,8 +326,6 @@
     <string name="recent_deleted">Удалено</string>
     <string name="recent_delete_confirm">Убрать из недавних?</string>
     <string name="recent_hold_hint">Чтобы убрать фильм из списка, удерживайте на нём OK</string>
-    <string name="source_delete_confirm">Удалить «%1$s»?</string>
-    <string name="smb_login_delete_confirm">Удалить сохранённый логин для %1$s?</string>
     <string name="undo">Отменить</string>
 
     <!-- Ярлык клуба 3D-фильмов Hughey во ВКонтакте (вкладка «Сеть») -->
@@ -407,4 +393,35 @@
     <string name="remote_screen_3dof">Экран в 3DoF</string>
     <string name="remote_boost">Усиление громкости, дБ</string>
     <string name="remote_more">Ещё</string>
+    <string name="files_on_this_phone">На телефоне</string>
+    <string name="files_on_this_device">На этом устройстве</string>
+    <string name="network_open_link">Открыть ссылку</string>
+    <string name="network_my_folders">Мои папки</string>
+    <string name="network_add_folder">Добавить сетевую папку</string>
+    <string name="network_found_nearby">Найдено рядом</string>
+    <string name="network_links">Ссылки</string>
+    <string name="network_searching_short">Поиск</string>
+    <string name="network_media_server">Медиасервер</string>
+    <string name="network_connecting">Подключение…</string>
+    <string name="network_unreachable">Нет связи. Устройство включено?</string>
+    <string name="network_folder_failed">Не удаётся открыть эту папку</string>
+    <string name="network_retry">Повторить</string>
+    <string name="network_options">Действия: %1$s</string>
+    <string name="source_remove">Удалить</string>
+    <string name="smb_login_remove">Удалить сохранённый вход</string>
+    <string name="smb_name_optional">Название (необязательно)</string>
+    <string name="smb_guest">Гость</string>
+    <string name="smb_with_password">С паролем</string>
+    <string name="smb_username">Имя пользователя</string>
+    <string name="smb_address_error">Введите адрес вида smb://server/share</string>
+    <string name="smb_username_error">Введите имя пользователя</string>
+    <string name="pclink_online">В сети</string>
+    <string name="pclink_looking">Ищу…</string>
+    <string name="pclink_other_computers">Другие компьютеры</string>
+    <string name="pclink_get_link">XPlayer Link для компьютера</string>
+    <string name="source_yadisk">Яндекс Диск</string>
+    <string name="source_mailru">Облако Mail.ru</string>
+    <string name="source_removed">Убрано</string>
+    <string name="pclink_last_connected">Последнее подключение: %s</string>
+    <string name="pclink_just_now">Только что</string>
 </resources>

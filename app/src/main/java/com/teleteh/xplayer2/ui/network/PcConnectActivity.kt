@@ -943,7 +943,7 @@ class PcConnectActivity : AppCompatActivity() {
         private const val TAG = "PcConnectActivity"
 
         /** The landing page section that links both desktop builds. */
-        private const val DESKTOP_APP_URL = "https://xplayer2.app/#pclink"
+        internal const val DESKTOP_APP_URL = "https://xplayer2.app/#pclink"
         /**
          * Extras on the intent toward [PlayerActivity].
          *

@@ -36,6 +36,7 @@ class SbsKeyboard(context: Context) : LinearLayout(context) {
     private var target: EditText? = null
     /** The field that wears the frame: the one typed into last. */
     private var marked: EditText? = null
+    private val fields = ArrayList<EditText>()
     private val dm = context.resources.displayMetrics
 
     init {
@@ -50,6 +51,7 @@ class SbsKeyboard(context: Context) : LinearLayout(context) {
                 v.showSoftInputOnFocus = false
                 v.setOnFocusChangeListener { _, has -> if (has) aim(v) }
                 v.setOnClickListener { aim(v); focusLetters() }
+                fields.add(v)
                 if (target == null) target = v
             } else if (v is ViewGroup) {
                 for (i in 0 until v.childCount) walk(v.getChildAt(i))
@@ -69,13 +71,20 @@ class SbsKeyboard(context: Context) : LinearLayout(context) {
         }
     }
 
+    /** Where the keys write: the field typed into last, or the first one if a form has hidden that. */
+    private fun current(): EditText? {
+        val field = target
+        if (field == null || field.isShown) return field
+        return fields.firstOrNull { it.isShown }?.also(::aim)
+    }
+
     private fun focusLetters() {
         (getChildAt(1) as? ViewGroup)?.getChildAt(0)?.requestFocus()
     }
 
     override fun focusSearch(focused: View?, direction: Int): View? {
         // Up from the digits leads back to the field being typed into, not to whichever is closest.
-        if (direction == View.FOCUS_UP && focused?.parent === getChildAt(0)) marked?.let { return it }
+        if (direction == View.FOCUS_UP && focused?.parent === getChildAt(0)) current()?.let { return it }
         return super.focusSearch(focused, direction)
     }
 
@@ -143,7 +152,7 @@ class SbsKeyboard(context: Context) : LinearLayout(context) {
     }
 
     private fun type(s: String) {
-        val e = target ?: return
+        val e = current() ?: return
         val start = e.selectionStart.coerceAtLeast(0)
         val end = e.selectionEnd.coerceAtLeast(0)
         e.text.replace(minOf(start, end), maxOf(start, end), s)
@@ -152,7 +161,7 @@ class SbsKeyboard(context: Context) : LinearLayout(context) {
     }
 
     private fun backspace() {
-        val e = target ?: return
+        val e = current() ?: return
         val start = e.selectionStart.coerceAtLeast(0)
         val end = e.selectionEnd.coerceAtLeast(0)
         if (start != end) e.text.delete(minOf(start, end), maxOf(start, end))

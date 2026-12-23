@@ -84,6 +84,12 @@ object UndoBar {
         }
         val row = list.findViewHolderForAdapterPosition(index)?.itemView
         if (row != null && row.requestFocus()) return
+        // A heading or a note has taken the row's place: the nearest row that can be chosen.
+        if (row != null && !row.hasFocusable()) {
+            val near = (index - 1 downTo 0) + (index + 1 until (list.adapter?.itemCount ?: 0))
+            if (near.any { list.findViewHolderForAdapterPosition(it)?.itemView?.requestFocus() == true }) return
+            if (tries == 0) whenEmpty()?.requestFocus()
+        }
         if (tries == 0 || !list.isAttachedToWindow) return
         if (row == null) list.scrollToPosition(index)
         list.postOnAnimation { focusRow(list, position, whenEmpty, tries - 1) }

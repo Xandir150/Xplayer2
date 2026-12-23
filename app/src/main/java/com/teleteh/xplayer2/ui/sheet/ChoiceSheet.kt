@@ -69,6 +69,8 @@ class ChoiceSheet(
     private var initialFocus: View? = null
     private var checkedRow: View? = null
     private var leaving = false
+    /** Whether the sheet has text fields, and so must stay above the keyboard. */
+    private var typing = false
     private var picking = false
 
     private var build: (ChoiceSheet.() -> Unit)? = null
@@ -365,6 +367,14 @@ class ChoiceSheet(
         row.setOnClickListener { row.text = onClick() }
     }
 
+    /** A view of the caller's own with text fields; the D-pad starts on [start]. */
+    fun addForm(form: View, start: View?) = apply {
+        signature.append("form\n")
+        typing = true
+        if (initialFocus == null) initialFocus = start
+        put(form, Above.CONTROL)
+    }
+
     private fun row(label: CharSequence, icon: Int = 0) = TextView(context).apply {
         text = label
         tag = "row:$label"
@@ -471,6 +481,9 @@ class ChoiceSheet(
         window?.let { window ->
             WindowCompat.setDecorFitsSystemWindows(window, false)
             window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            // Android 10 tells the keyboard's height only to a window that resizes for it.
+            @Suppress("DEPRECATION")
+            if (typing) window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         }
         ViewCompat.setOnApplyWindowInsetsListener(frame) { _, insets ->
             val bars = insets.getInsets(
@@ -481,7 +494,8 @@ class ChoiceSheet(
             params.rightMargin = bars.right
             params.topMargin = bars.top + dp(24)
             panel.layoutParams = params
-            panel.setPadding(dp(GUTTER), 0, dp(GUTTER), bars.bottom + dp(BOTTOM_ROOM) + frame.overshoot)
+            val keyboard = if (typing) insets.getInsets(WindowInsetsCompat.Type.ime()).bottom else 0
+            panel.setPadding(dp(GUTTER), 0, dp(GUTTER), maxOf(bars.bottom, keyboard) + dp(BOTTOM_ROOM) + frame.overshoot)
             insets
         }
         frame.doOnPreDraw { frame.enter() }

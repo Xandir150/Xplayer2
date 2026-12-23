@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Why a section has no rows. The menu in the glasses reads it out by this id. -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/networkState"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:paddingStart="6dp"
+    android:paddingTop="4dp"
+    android:paddingEnd="6dp"
+    android:paddingBottom="4dp"
+    android:textColor="@color/rc_secondary"
+    android:textSize="13sp" />
