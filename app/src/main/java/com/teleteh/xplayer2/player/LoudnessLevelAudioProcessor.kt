@@ -16,7 +16,11 @@ import kotlin.math.pow
 @UnstableApi
 internal fun filmSound(
     fold: StereoFolddownAudioProcessor, level: LoudnessLevelAudioProcessor,
-): Array<AudioProcessor> = arrayOf(fold, level)
+): Array<AudioProcessor> {
+    // Configured in this order, so the fold has decided before the level is asked.
+    level.takesSurround = { fold.handsToSpatializer }
+    return arrayOf(fold, level)
+}
 
 /**
  * Brings quiet films up to the loudness of the others.
@@ -27,8 +31,9 @@ internal fun filmSound(
  * Peaks that would go over full scale are turned down smoothly a few milliseconds ahead, so a loud
  * scene is not distorted. A film that is loud enough passes through with every sample unchanged.
  *
- * Runs after [StereoFolddownAudioProcessor]. Surround that goes on to a receiver is left alone:
- * there the volume is the receiver's.
+ * Runs after [StereoFolddownAudioProcessor]. Surround that goes on to the platform's spatialiser
+ * is measured and raised too, every speaker by the same amount. Surround that goes on to a
+ * receiver is left alone: there the volume is the receiver's.
  */
 @UnstableApi
 class LoudnessLevelAudioProcessor(private val log: (String) -> Unit = {}) : BaseAudioProcessor() {
@@ -48,17 +53,33 @@ class LoudnessLevelAudioProcessor(private val log: (String) -> Unit = {}) : Base
 
     @Volatile private var startOver = false
 
+    /** Whether 5.1 and 7.1 that reach this processor are to be raised, see [filmSound]. */
+    internal var takesSurround: () -> Boolean = { false }
+
+    /** What the film was raised by when the sound changed between stereo and surround. */
+    private var carriedDb = 0.0
+
+    /**
+     * The raise a film that was fully measured keeps after a switch between the mix and surround,
+     * until the new measurement has heard as much. Not limited to the range of the gain, so that
+     * switching back and forth returns exactly where it was.
+     */
+    private var keptDb: Double? = null
+
     /** Another sound track: it is measured from the beginning. */
     fun startOver() {
         startOver = true
     }
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat =
-        if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT && inputAudioFormat.channelCount in 1..2) {
+        if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT && takes(inputAudioFormat.channelCount)) {
             inputAudioFormat
         } else {
             AudioProcessor.AudioFormat.NOT_SET
         }
+
+    private fun takes(channels: Int) =
+        channels in 1..2 || (channels == 6 || channels == 8) && takesSurround()
 
     override fun onFlush() {
         if (!isActive) return
@@ -66,8 +87,29 @@ class LoudnessLevelAudioProcessor(private val log: (String) -> Unit = {}) : Base
         val channels = inputAudioFormat.channelCount
         // A jump in the film, or sound of another shape, keeps what is known about the film.
         // So does a reset: the sink is reset when the sound goes over to another output.
-        meter?.flush(rate, channels) ?: run { meter = LoudnessMeter(rate, channels) }
-        limiter = PeakLimiter(rate, channels)
+        val known = meter
+        if (known != null && (known.channels > 2) == (channels > 2)) {
+            known.flush(rate, channels)
+        } else {
+            // Our stereo mix and the surround itself are not measured on one scale: the film is
+            // measured anew. Until then it keeps the level it has, less or more by what the mix
+            // turns every speaker down.
+            val step = if (channels > 2) -MIX_DOWN_DB else MIX_DOWN_DB
+            // The raise the film really had: a wish beyond the limits of the gain was never heard.
+            val measured = filmDb.takeIf { known != null && known.heardSeconds >= PROOF_TO }
+            keptDb = (keptDb ?: measured)?.plus(step)
+            val kept = keptDb
+            if (kept != null || known != null && (known.heardSeconds >= FIRST_SECONDS || carriedDb > 0)) {
+                filmDb = (kept ?: (filmDb + step)).coerceIn(0.0, MAX_GAIN_DB)
+                sceneDb = (sceneDb + step).coerceIn(0.0, MAX_GAIN_DB)
+                level(minOf(filmDb, sceneDb))
+            }
+            carriedDb = filmDb
+            settled = kept != null
+            meter = LoudnessMeter(rate, channels)
+        }
+        // A hit in the subwoofer channel turns down that channel only, not the talk.
+        limiter = PeakLimiter(rate, channels, apart = if (channels > 2) LFE_CHANNEL else -1)
         glide = (1.0 / (rate * GLIDE_SECONDS)).toFloat()
         gainNow = gain
     }
@@ -88,6 +130,8 @@ class LoudnessLevelAudioProcessor(private val log: (String) -> Unit = {}) : Base
             startOver = false
             meter = LoudnessMeter(inputAudioFormat.sampleRate, channels)
             filmDb = 0.0
+            carriedDb = 0.0
+            keptDb = null
             level(0.0)
             settled = false
         }
@@ -120,10 +164,14 @@ class LoudnessLevelAudioProcessor(private val log: (String) -> Unit = {}) : Base
         val loudness = meter.loudness() ?: return
         // The first seconds are often quieter than the film: the full raise takes some proof.
         val proof = ((meter.heardSeconds - PROOF_FROM) / (PROOF_TO - PROOF_FROM)).coerceIn(0.0, 1.0)
-        val most = EARLY_GAIN_DB + (MAX_GAIN_DB - EARLY_GAIN_DB) * proof
+        val most = maxOf(EARLY_GAIN_DB + (MAX_GAIN_DB - EARLY_GAIN_DB) * proof, carriedDb)
         val wantedDb = minOf(TARGET_LUFS - loudness, most).coerceAtLeast(0.0)
-        val up = if (settled) SLOW_UP_DB else FIRST_UP_DB
-        filmDb = wantedDb.coerceIn(filmDb - DOWN_DB, filmDb + up)
+        if (meter.heardSeconds >= PROOF_TO) keptDb = null
+        // A kept level stands still: a few seconds after a switch say little about the film.
+        if (keptDb == null) {
+            val up = if (settled) SLOW_UP_DB else FIRST_UP_DB
+            filmDb = wantedDb.coerceIn(filmDb - DOWN_DB, filmDb + up)
+        }
         // A scene that is loud by itself is not raised beyond what loud scenes have.
         sceneDb = (TARGET_LUFS + LOUD_SCENE_LU - meter.sceneLoudness()).coerceIn(0.0, MAX_GAIN_DB)
             .coerceIn(sceneDb - SCENE_DOWN_DB, sceneDb + SCENE_UP_DB)
@@ -148,6 +196,9 @@ class LoudnessLevelAudioProcessor(private val log: (String) -> Unit = {}) : Base
         private const val GLIDE_SECONDS = 0.05
         private const val FULL_SCALE = 32768f
         private const val FIRST_SECONDS = 2.0
+        /** How much lower than the surround it was made of our stereo mix stands. */
+        private const val MIX_DOWN_DB = 4.6
+        private const val LFE_CHANNEL = 3
         private const val EARLY_GAIN_DB = 9.0
         private const val PROOF_FROM = 10.0
         private const val PROOF_TO = 30.0
@@ -165,22 +216,16 @@ class LoudnessLevelAudioProcessor(private val log: (String) -> Unit = {}) : Base
 /**
  * Keeps the peaks within 16 bits. It sees [AHEAD_SECONDS] ahead, so the gain is already down when
  * the peak comes. The sound comes out later by the same time, which nobody can see on the lips.
+ * All channels are turned down together, except [apart], which is turned down on its own.
  */
-internal class PeakLimiter(sampleRate: Int, private val channels: Int) {
+internal class PeakLimiter(sampleRate: Int, private val channels: Int, private val apart: Int = -1) {
 
     private val ahead = (sampleRate * AHEAD_SECONDS).toInt().coerceAtLeast(1)
     private val release = (1.0 / (sampleRate * RELEASE_SECONDS)).toFloat()
     private val delay = FloatArray(ahead * channels)
 
-    // The least gain within the window: a queue of falling candidates.
-    private val candidates = FloatArray(ahead)
-    private val candidateAt = LongArray(ahead)
-    private var head = 0
-    private var size = 0
-
-    private val smooth = FloatArray(ahead) { 1f }
-    private var smoothSum = ahead.toDouble()
-    private var held = 1f
+    private val together = Envelope()
+    private val alone = if (apart in 0 until channels) Envelope() else null
     private var frame = 0L
     private var at = 0
     private val current = FloatArray(channels)
@@ -203,38 +248,60 @@ internal class PeakLimiter(sampleRate: Int, private val channels: Int) {
     /** Takes the frame that was put, and writes the one from [ahead] - 1 frames before, if there is one. */
     fun next(out: ByteBuffer) {
         var peak = 0f
-        for (c in 0 until channels) peak = maxOf(peak, abs(current[c]))
-        val need = if (peak > CEILING) CEILING / peak else 1f
-        while (size > 0 && candidates[(head + size - 1) % ahead] >= need) size--
-        if (size > 0 && candidateAt[head] <= frame - ahead) {
-            head = (head + 1) % ahead
-            size--
-        }
-        val tail = (head + size) % ahead
-        candidates[tail] = need
-        candidateAt[tail] = frame
-        size++
-
-        held = minOf(candidates[head], held + (1f - held) * release)
-        // The last thousandth is one step: added in ever smaller parts it would never be reached.
-        if (held > 0.999f && candidates[head] == 1f) held = 1f
-        smoothSum += held - smooth[at]
-        smooth[at] = held
+        for (c in 0 until channels) if (c != apart) peak = maxOf(peak, abs(current[c]))
+        together.take(peak)
+        alone?.take(abs(current[apart]))
         for (c in 0 until channels) delay[at * channels + c] = current[c]
         at = (at + 1) % ahead
-        // Once in a round the sum is taken anew, so rounding never adds up.
-        if (at == 0) smoothSum = smooth.sumOf { it.toDouble() }
         frame++
 
         if (pending < ahead - 1) {
             pending++
             return
         }
-        val g = minOf(1f, (smoothSum / ahead).toFloat())
+        val g = together.gain()
+        val own = alone?.gain() ?: g
         for (c in 0 until channels) {
-            val v = delay[at * channels + c] * g
+            val v = delay[at * channels + c] * if (c == apart) own else g
             out.putShort(Math.round(v).coerceIn(-32768, 32767).toShort())
         }
+    }
+
+    /** How far the peaks of one group of channels turn it down. */
+    private inner class Envelope {
+        // The least gain within the window: a queue of falling candidates.
+        private val candidates = FloatArray(ahead)
+        private val candidateAt = LongArray(ahead)
+        private var head = 0
+        private var size = 0
+
+        private val smooth = FloatArray(ahead) { 1f }
+        private var smoothSum = ahead.toDouble()
+        private var held = 1f
+
+        /** The peak of the frame that goes into the window at [at]. */
+        fun take(peak: Float) {
+            val need = if (peak > CEILING) CEILING / peak else 1f
+            while (size > 0 && candidates[(head + size - 1) % ahead] >= need) size--
+            if (size > 0 && candidateAt[head] <= frame - ahead) {
+                head = (head + 1) % ahead
+                size--
+            }
+            val tail = (head + size) % ahead
+            candidates[tail] = need
+            candidateAt[tail] = frame
+            size++
+
+            held = minOf(candidates[head], held + (1f - held) * release)
+            // The last thousandth is one step: added in ever smaller parts it would never be reached.
+            if (held > 0.999f && candidates[head] == 1f) held = 1f
+            smoothSum += held - smooth[at]
+            smooth[at] = held
+            // Once in a round the sum is taken anew, so rounding never adds up.
+            if (at == ahead - 1) smoothSum = smooth.sumOf { it.toDouble() }
+        }
+
+        fun gain() = minOf(1f, (smoothSum / ahead).toFloat())
     }
 
     companion object {

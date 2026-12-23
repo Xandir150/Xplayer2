@@ -59,6 +59,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.MediaLoadData
 import androidx.media3.exoplayer.source.LoadEventInfo
@@ -174,6 +175,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         const val HEAD_LOCK_FOLLOW = 2
         const val IMU_OWNER = "player"
         const val IMU_KEEPALIVE_MS = 2000L
+        const val AUDIO_ROUTE_SETTLE_MS = 700L
 
         /** The subwoofer channel of a surround film, mixed into both ears. */
         const val SUBWOOFER_KEY = "subwoofer"
@@ -465,15 +467,45 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     // The exact GlassesController instance onCreate registered on (null if none existed then).
     private var acquiredGlasses: GlassesController? = null
 
-    // --- Audio-route watcher for the 5.1→stereo fold-down (see StereoFolddownAudioProcessor) ---
-    // The processor decides downmix-vs-passthrough once per sink configure(); if the set of
-    // multichannel-capable outputs changes MID-clip (dock/HDMI/USB-DAC plugged or pulled), that
-    // decision is stale — briefly toggle the audio renderer so the sink reconfigures and the
-    // processor re-decides for the new route. ~100 ms of silence on a plug event is fine.
-    private var lastMultichannelSink = false
+    // --- Audio route ---
+    // Whether surround is mixed to stereo here or goes on as it is (to a receiver, or to the
+    // platform's spatialiser on headphones) is decided when the sink is set up. Devices and the
+    // system's spatial sound setting change during a film, so it is asked again then.
+    private val audioRouteCheck = Runnable { onAudioRouteMaybeChanged() }
     private val audioDeviceCallback = object : android.media.AudioDeviceCallback() {
-        override fun onAudioDevicesAdded(added: Array<out android.media.AudioDeviceInfo>) = onAudioRouteMaybeChanged()
-        override fun onAudioDevicesRemoved(removed: Array<out android.media.AudioDeviceInfo>) = onAudioRouteMaybeChanged()
+        override fun onAudioDevicesAdded(added: Array<out android.media.AudioDeviceInfo>) = audioRouteChanged()
+        override fun onAudioDevicesRemoved(removed: Array<out android.media.AudioDeviceInfo>) = audioRouteChanged()
+    }
+    private var stopSpatialWatch: () -> Unit = {}
+    private var lastMultichannelSink = false
+
+    // The platform said it would take the surround of this film and the output then failed.
+    @Volatile private var spatialRefused = false
+    @Volatile private var surroundWentToSpatializer = false
+
+    /** The device list changes before the route and the spatialiser's view of it settle. */
+    private fun audioRouteChanged() {
+        uiHandler.removeCallbacks(audioRouteCheck)
+        uiHandler.postDelayed(audioRouteCheck, AUDIO_ROUTE_SETTLE_MS)
+    }
+
+    /**
+     * Surround goes on to the platform's spatialiser when spatial sound is on in the system and the
+     * platform can do it on these headphones. Our stereo mix otherwise.
+     */
+    private fun spatialAudioWanted(channelCount: Int, sampleRate: Int): Boolean {
+        val wanted = !spatialRefused &&
+            StereoFolddownAudioProcessor.platformWillSpatialize(applicationContext, channelCount, sampleRate)
+        if (wanted) surroundWentToSpatializer = true
+        return wanted
+    }
+
+    /** The surround of this film is for the platform's spatialiser, not for our mix. */
+    private fun spatialiserTakesFilm(): Boolean {
+        val fold = foldDown ?: return false
+        val channels = fold.filmSurroundChannels
+        return channels != 0 && !spatialRefused &&
+            StereoFolddownAudioProcessor.platformWillSpatialize(applicationContext, channels, fold.surroundRate)
     }
 
     /**
@@ -482,7 +514,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
      */
     fun canAddSubwoofer(): Boolean =
         (foldDown?.filmSurroundChannels ?: 0) != 0 &&
-            !StereoFolddownAudioProcessor.multichannelSinkAvailable(applicationContext)
+            !StereoFolddownAudioProcessor.multichannelSinkAvailable(applicationContext) &&
+            !spatialiserTakesFilm()
 
     fun isSubwooferEnabled(): Boolean = subwooferOn
 
@@ -493,6 +526,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         subwooferOn = on
         getSharedPreferences(SOUND_PREFS, MODE_PRIVATE).edit().putBoolean(SUBWOOFER_KEY, on).apply()
     }
+
+    private fun isAudioOutputFailure(error: PlaybackException) =
+        error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED ||
+            error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED
 
     /** ~100 ms of silence, in exchange for the sink re-deciding on the current facts. */
     private fun reconfigureAudioSink() {
@@ -509,11 +546,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     }
 
     private fun onAudioRouteMaybeChanged() {
-        val mc = StereoFolddownAudioProcessor.multichannelSinkAvailable(applicationContext)
-        if (mc != lastMultichannelSink) {
-            lastMultichannelSink = mc
-            reconfigureAudioSink()
-        }
+        applyAudioRoute()
         // What a sound sheet offers follows the outputs, also where the sound stays as it is.
         refreshSoundSheets()
     }
@@ -521,6 +554,21 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     private fun refreshSoundSheets() {
         RemoteControlActivity.currentInstance?.syncControls()
         menuSheet?.refresh()
+    }
+
+    private fun applyAudioRoute() {
+        val receiver = StereoFolddownAudioProcessor.multichannelSinkAvailable(applicationContext)
+        // A receiver came or went: whatever plays, the sink is set up again.
+        val receiverChanged = receiver != lastMultichannelSink
+        lastMultichannelSink = receiver
+        if (receiverChanged) return reconfigureAudioSink()
+        val fold = foldDown ?: return
+        val channels = fold.surroundChannels
+        // Spatial sound makes no difference to stereo, so it is not interrupted.
+        if (channels == 0) return
+        val spatial = !receiver && spatialAudioWanted(channels, fold.surroundRate)
+        val mixHere = !receiver && !spatial
+        if (mixHere != fold.foldsSurround || spatial != fold.handsToSpatializer) reconfigureAudioSink()
     }
 
     private val serviceConnection = object : ServiceConnection {
@@ -823,9 +871,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // React to the goggles' external panel powering on/off (proximity sensor).
         registerDisplayListener()
 
-        // Watch audio outputs so the 5.1→stereo fold-down re-decides when a multichannel
-        // sink (dock/HDMI/USB-DAC) comes or goes mid-playback.
+        // Watch the audio outputs and the system's spatial sound: what becomes of surround
+        // may change during a film.
         lastMultichannelSink = StereoFolddownAudioProcessor.multichannelSinkAvailable(applicationContext)
+        stopSpatialWatch = watchSpatialSound(applicationContext, uiHandler, ::audioRouteChanged)
         getSystemService(android.media.AudioManager::class.java)
             ?.registerAudioDeviceCallback(audioDeviceCallback, Handler(mainLooper))
 
@@ -1342,6 +1391,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // plain stereo AAC, which on some devices fights with the AudioTrack downmix path
         // and can produce no audio at all when the output is a USB-stereo sink (XREAL Air).
         val level = LoudnessLevelAudioProcessor { android.util.Log.i("XPlayer2", it) }
+        // A refused surround output is remembered for the film it happened in only.
+        spatialRefused = false
+        surroundWentToSpatializer = false
         subwooferOn = getSharedPreferences(SOUND_PREFS, MODE_PRIVATE).getBoolean(SUBWOOFER_KEY, false)
         loudnessLevel = level
         val renderersFactory = object : DefaultRenderersFactory(this) {
@@ -1365,7 +1417,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                                 {
                                     StereoFolddownAudioProcessor.multichannelSinkAvailable(applicationContext)
                                 },
-                                subwoofer = { subwooferOn },
+                                { channels, rate -> spatialAudioWanted(channels, rate) },
+                                { subwooferOn },
                             ).also { foldDown = it },
                             level,
                         )
@@ -1594,6 +1647,17 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                             exo.prepare()
                             return
                         }
+                        // The output did not take the surround after all: our stereo mix instead.
+                        val failedChannels = (error as? ExoPlaybackException)?.rendererFormat?.channelCount
+                        if (surroundWentToSpatializer && !spatialRefused && isAudioOutputFailure(error) &&
+                            (failedChannels == null || failedChannels !in 1..2)
+                        ) {
+                            android.util.Log.w("XPlayer2", "No surround output, mixing to stereo", error)
+                            spatialRefused = true
+                            refreshSoundSheets()
+                            exo.prepare()
+                            return
+                        }
                         val http = generateSequence<Throwable>(error) { it.cause }
                             .filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()
                         // The film played up to the place where its download had stopped.
@@ -1699,7 +1763,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                         if (player === exo && !tracks.isEmpty) restorePickedTracks()
                         // Sound without a picture reports no size.
                         updateFilmOrientation()
-                        // The sound sheets list the tracks too.
+                        // The remote lists the tracks too.
                         refreshSoundSheets()
 
                         // Diagnostic logging — includes audio channel count / sample rate /
@@ -1994,6 +2058,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         unregisterDisplayListener()
         getSystemService(android.media.AudioManager::class.java)
             ?.unregisterAudioDeviceCallback(audioDeviceCallback)
+        stopSpatialWatch()
+        uiHandler.removeCallbacks(audioRouteCheck)
         // Release our hold on the glasses USB link (ref-counted; MainActivity keeps it alive if
         // it's in the foreground). Done after stopLazy3d() so the IMU stream is halted first.
         // Strictly the same instance onCreate registered on — see the comment there.
