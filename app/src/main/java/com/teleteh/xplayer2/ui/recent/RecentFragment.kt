@@ -8,7 +8,9 @@ import android.os.Bundle
 import android.view.View
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -101,6 +103,16 @@ class RecentFragment : Fragment(R.layout.fragment_recent) {
         recycler.descendantFocusability = android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS
         attachSwipeToDelete()
         loadData()
+        // A film's picture can arrive while the list is away, or a moment after it is back.
+        var shown = PosterStore.revision.value
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                PosterStore.revision.collect {
+                    if (it != shown) adapter.notifyItemRangeChanged(0, adapter.itemCount)
+                    shown = it
+                }
+            }
+        }
     }
 
     private fun fit(grid: GridLayoutManager, widthDp: Int) {
@@ -133,8 +145,8 @@ class RecentFragment : Fragment(R.layout.fragment_recent) {
                 val bottom = v.findViewById<View>(R.id.tvMoreLabel)?.takeIf { it.isShown }
                     ?.let { v.top + it.top } ?: v.bottom
                 when {
-                    dX > 0 -> bg.setBounds(v.left, v.top, v.left + dX.toInt(), bottom)
-                    dX < 0 -> bg.setBounds(v.right + dX.toInt(), v.top, v.right, bottom)
+                    dX > 0 -> bg.setBounds(v.left, v.top, minOf(v.left + dX.toInt(), v.right), bottom)
+                    dX < 0 -> bg.setBounds(maxOf(v.right + dX.toInt(), v.left), v.top, v.right, bottom)
                     else -> bg.setBounds(0, 0, 0, 0)
                 }
                 bg.draw(c)
@@ -193,16 +205,9 @@ class RecentFragment : Fragment(R.layout.fragment_recent) {
             .show()
     }
 
-    private var shownPictures = PosterStore.revision
-
     override fun onResume() {
         super.onResume()
         loadData()
-        // A film's picture can arrive while the list is away.
-        if (shownPictures != PosterStore.revision) {
-            shownPictures = PosterStore.revision
-            adapter.notifyDataSetChanged()
-        }
     }
 
     private fun loadData() {

@@ -8,7 +8,7 @@
     android:padding="6dp"
     android:focusable="true"
     android:clickable="true"
-    android:background="?attr/selectableItemBackground">
+    android:background="@drawable/card_touch">
 
     <androidx.constraintlayout.widget.ConstraintLayout
         android:layout_width="match_parent"

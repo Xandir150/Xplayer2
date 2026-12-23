@@ -6,6 +6,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class RecentStore(context: Context) {
+    private val app = context.applicationContext
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun getAll(): List<RecentEntry> = synchronized(LOCK) {
@@ -47,7 +48,8 @@ class RecentStore(context: Context) {
         val existingIdx = current.indexOfFirst { it.uri == newEntry.uri }
         if (existingIdx >= 0) current.removeAt(existingIdx)
         current.add(0, newEntry)
-        while (current.size > maxItems) current.removeAt(current.lastIndex)
+        // The oldest make room, and their pictures go with them.
+        while (current.size > maxItems) PosterStore.delete(app, current.removeAt(current.lastIndex).uri)
         val arr = JSONArray()
         current.forEach { arr.put(it.toJson()) }
         prefs.edit().putString(KEY_ITEMS, arr.toString()).apply()
