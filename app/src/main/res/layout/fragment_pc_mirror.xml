@@ -17,62 +17,74 @@
     android:padding="12dp">
 
     <!-- ============================ a session is running ============================ -->
-    <com.google.android.material.card.MaterialCardView
-        android:id="@+id/cardSession"
+    <!-- It scrolls: in a low window the floating bar would cover the lower button. -->
+    <ScrollView
+        android:id="@+id/scrollSession"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:visibility="gone"
-        app:cardCornerRadius="14dp"
-        app:cardElevation="0dp"
-        app:strokeWidth="1dp"
-        app:strokeColor="?attr/colorControlHighlight">
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:focusable="false"
+        android:tag="barPadding"
+        android:visibility="gone">
 
-        <LinearLayout
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/cardSession"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:padding="16dp">
+            android:visibility="gone"
+            app:cardCornerRadius="14dp"
+            app:cardElevation="0dp"
+            app:strokeWidth="1dp"
+            app:strokeColor="?attr/colorControlHighlight">
 
-            <TextView
-                android:id="@+id/tvServerName"
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:textSize="16sp"
-                android:textColor="?android:attr/textColorPrimary"
-                android:maxLines="1"
-                android:ellipsize="end" />
+                android:orientation="vertical"
+                android:padding="16dp">
 
-            <TextView
-                android:id="@+id/tvLinkState"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:textSize="12sp"
-                android:textColor="?android:attr/textColorSecondary"
-                android:maxLines="4"
-                android:ellipsize="end" />
+                <TextView
+                    android:id="@+id/tvServerName"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textSize="16sp"
+                    android:textColor="?android:attr/textColorPrimary"
+                    android:maxLines="1"
+                    android:ellipsize="end" />
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnOpenRemote"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:text="@string/pclink_open_remote"
-                android:textAllCaps="false"
-                android:focusable="true"
-                app:icon="@drawable/ic_remote_gen_24"
-                app:iconGravity="textStart" />
+                <TextView
+                    android:id="@+id/tvLinkState"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textSize="12sp"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:maxLines="4"
+                    android:ellipsize="end" />
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnDisconnect"
-                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="@string/pclink_disconnect"
-                android:textAllCaps="false"
-                android:focusable="true" />
-        </LinearLayout>
-    </com.google.android.material.card.MaterialCardView>
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnOpenRemote"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:text="@string/pclink_open_remote"
+                    android:textAllCaps="false"
+                    android:focusable="true"
+                    app:icon="@drawable/ic_remote_gen_24"
+                    app:iconGravity="textStart" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnDisconnect"
+                    style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/pclink_disconnect"
+                    android:textAllCaps="false"
+                    android:focusable="true" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+    </ScrollView>
 
     <!-- ============================ nothing running: the way in ============================ -->
     <LinearLayout
@@ -157,6 +169,7 @@
 
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/rvPairedPcs"
+                android:tag="barPadding"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:clipToPadding="false"
@@ -170,6 +183,7 @@
                  really empty. -->
             <TextView
                 android:id="@+id/tvEmpty"
+                android:tag="barPadding"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_gravity="center_vertical"
@@ -181,6 +195,7 @@
                 android:textColor="?android:attr/textColorSecondary" />
             <com.google.android.material.floatingactionbutton.FloatingActionButton
                 android:id="@+id/btnFindPc"
+                android:tag="barMargin"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="bottom|end"
