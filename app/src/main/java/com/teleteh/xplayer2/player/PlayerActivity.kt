@@ -114,6 +114,7 @@ import com.teleteh.xplayer2.data.network.PcLinkState
 import com.teleteh.xplayer2.data.network.PcLinkStreamConfig
 import com.teleteh.xplayer2.data.network.PcVideoFrame
 import com.teleteh.xplayer2.ui.Sbs3dDialog
+import com.teleteh.xplayer2.ui.sheet.ChoiceSheet
 import com.teleteh.xplayer2.ui.MainPages
 import com.teleteh.xplayer2.ui.network.PcConnectActivity
 import com.teleteh.xplayer2.ui.pclink.PcLinkRemoteActivity
@@ -140,6 +141,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     companion object {
         /** One arrow press on the seek bar. Holding the key repeats it, about 20 times a second. */
         private const val SEEK_BAR_KEY_STEP_MS = 10_000L
+        private const val RESIZE_MODES = 7
+        private val VOLUME_BOOST_STEPS_MB = intArrayOf(0, 600, 1200, 1800, 2400)
 
         /**
          * Whether the desktop is hung in the world instead of filling the panel.
@@ -363,6 +366,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     // Audio gain via LoudnessEnhancer. The boost level is per-clip (restored from / saved to
     // the clip's RecentEntry), held here for the currently playing item.
     private var loudnessEnhancer: LoudnessEnhancer? = null
+    private var loudnessLevel: LoudnessLevelAudioProcessor? = null
     private var lastAudioSessionId: Int = C.AUDIO_SESSION_ID_UNSET
     private var volumeBoostMb: Int = 0
 
@@ -404,6 +408,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
 
     private var audioMenuRoot: android.widget.FrameLayout? = null
     private var trackMenuOpener: View? = null
+    private var menuSheet: ChoiceSheet? = null
     private var audioMenuCenter: LinearLayout? = null
     private var audioMenuLeft: LinearLayout? = null
     private var audioMenuRight: LinearLayout? = null
@@ -782,7 +787,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         }
         // Resize mode button cycles through aspect ratios
         btnResizeMode.setOnClickListener {
-            resizeMode = (resizeMode + 1) % 7
+            resizeMode = (resizeMode + 1) % RESIZE_MODES
             applyResizeMode()
             saveProgress()
         }
@@ -883,6 +888,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // previous playback down completely before re-using this instance — leaving the prior
         // ExoPlayer + LoudnessEnhancer alive while a new one starts has been observed to lock
         // the USB audio device on XREAL Air goggles (no audio in any app until uninstall).
+        menuSheet?.dismiss()
+        RemoteControlActivity.currentInstance?.closeSheet()
         saveProgress()
         sourceOpened = false
         // A frame asked for and not yet read belongs to the film that is going.
@@ -1340,6 +1347,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // when the platform doesn't support a codec. MODE_PREFER forced FFmpeg even for
         // plain stereo AAC, which on some devices fights with the AudioTrack downmix path
         // and can produce no audio at all when the output is a USB-stereo sink (XREAL Air).
+        val level = LoudnessLevelAudioProcessor { android.util.Log.i("XPlayer2", it) }
+        loudnessLevel = level
         val renderersFactory = object : DefaultRenderersFactory(this) {
             // Wire the in-app 5.1/7.1→stereo fold-down into the sink's processor chain. It
             // self-activates per configure(): only for 6/8-ch PCM with no multichannel-capable
@@ -1356,11 +1365,14 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
                 .setAudioProcessorChain(
                     DefaultAudioSink.DefaultAudioProcessorChain(
-                        StereoFolddownAudioProcessor(
-                            {
-                                StereoFolddownAudioProcessor.multichannelSinkAvailable(applicationContext)
-                            },
-                            { channels, rate -> spatialAudioWanted(channels, rate) },
+                        *filmSound(
+                            StereoFolddownAudioProcessor(
+                                {
+                                    StereoFolddownAudioProcessor.multichannelSinkAvailable(applicationContext)
+                                },
+                                { channels, rate -> spatialAudioWanted(channels, rate) },
+                            ),
+                            level,
                         )
                     )
                 )
@@ -1689,6 +1701,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                             applyRenderMode()
                         }
                         updateHdrColorMode(isHdr)
+                        // The remote lists the tracks too.
+                        RemoteControlActivity.currentInstance?.syncControls()
 
                         // Diagnostic logging — includes audio channel count / sample rate /
                         // support state so silent-audio bugs (e.g. surround source that no
@@ -1961,6 +1975,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
 
     override fun onDestroy() {
         super.onDestroy()
+        menuSheet?.dismiss()
         stopStereoWatch()
         forgetModeSwitch()
         watchWorker.shutdown()
@@ -2125,11 +2140,16 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
      *  says what the button is, this just needs to carry the current dB value. */
     fun getVolumeBoostShortLabel(): String = "+${getVolumeBoostMb() / 100}"
 
+    fun volumeBoostLabels(): List<String> = VOLUME_BOOST_STEPS_MB.map { "+${it / 100}" }
+
+    fun selectedVolumeBoost(): Int = VOLUME_BOOST_STEPS_MB.indexOf(getVolumeBoostMb())
+
+    fun selectVolumeBoost(index: Int) = setVolumeBoostMb(VOLUME_BOOST_STEPS_MB[index])
+
     /** Cycle volume boost 0 -> +6 -> +12 -> +18 -> +24 dB -> 0; returns the new label. */
     fun cycleVolumeBoost(): String {
-        val steps = intArrayOf(0, 600, 1200, 1800, 2400)
         val cur = getVolumeBoostMb()
-        val next = steps.firstOrNull { it > cur } ?: 0
+        val next = VOLUME_BOOST_STEPS_MB.firstOrNull { it > cur } ?: 0
         setVolumeBoostMb(next)
         return boostLabel(next)
     }
@@ -2230,7 +2250,53 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     // Backward-compat alias used by remote control / public API
     private fun buildAudioMenuItems(): List<TrackMenuItem> = buildTrackMenuItems(C.TRACK_TYPE_AUDIO)
 
+    /** The overlay's menu is drawn per eye; with one picture on the screen it is a bottom sheet. */
+    private fun menusAsSheet(): Boolean = !getStereoSbs() && !Sbs3dDialog.isUltraWide(this)
+
+    private fun showTrackSheet(trackType: Int) {
+        val audio = trackType != C.TRACK_TYPE_TEXT
+        val sheet = ChoiceSheet(
+            this,
+            getString(if (audio) R.string.select_audio_track else R.string.select_subtitle)
+        )
+        val isTextDisabled = trackSelector?.parameters?.getRendererDisabled(C.TRACK_TYPE_TEXT) == true ||
+            (trackSelector?.parameters?.disabledTrackTypes?.contains(C.TRACK_TYPE_TEXT) == true)
+        buildTrackMenuItems(trackType).forEach { item ->
+            val isSelected = when {
+                item.isOff -> !audio && isTextDisabled
+                item.isAuto -> false
+                item.group != null && item.trackIndexInGroup != null ->
+                    try { item.group.isTrackSelected(item.trackIndexInGroup) } catch (_: Exception) { false }
+                else -> false
+            }
+            sheet.addChoice(item.label, isSelected) { applyTrackSelection(item, trackType) }
+        }
+        // Under the tracks: they are what the sheet is opened for.
+        if (audio) {
+            sheet.addAction(boostLabel(getVolumeBoostMb())) { cycleVolumeBoost() }
+            if (StereoFolddownAudioProcessor.platformWillSpatialize(applicationContext, 6, 48_000)) {
+                sheet.addAction(spatialLabel(isSpatialAudioEnabled())) {
+                    val on = !isSpatialAudioEnabled()
+                    setSpatialAudioEnabled(on)
+                    spatialLabel(on)
+                }
+            }
+        }
+        showMenuSheet(sheet)
+    }
+
+    /** Kept so that it does not outlive the film it lists, or this activity. */
+    private fun showMenuSheet(sheet: ChoiceSheet) {
+        menuSheet = sheet
+        sheet.setOnDismissListener { if (menuSheet === sheet) menuSheet = null }
+        sheet.show()
+    }
+
     private fun showTrackMenu(trackType: Int) {
+        if (menusAsSheet()) {
+            showTrackSheet(trackType)
+            return
+        }
         val root = audioMenuRoot ?: return
         val center = audioMenuCenter ?: return
         val left = audioMenuLeft ?: return
@@ -2398,6 +2464,14 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
      */
     private fun showQualityMenu() {
         if (streamVariants.size <= 1) return
+        if (menusAsSheet()) {
+            val sheet = ChoiceSheet(this, getString(R.string.quality))
+            streamVariants.forEachIndexed { index, variant ->
+                sheet.addChoice(variant.label, index == selectedVariantIndex) { selectQuality(index) }
+            }
+            showMenuSheet(sheet)
+            return
+        }
         val root = audioMenuRoot ?: return
         val center = audioMenuCenter ?: return
         val left = audioMenuLeft ?: return
@@ -2525,6 +2599,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 builder.addOverride(TrackSelectionOverride(group.mediaTrackGroup, listOf(index)))
             }
         }
+        // Another dub can be louder or quieter than the one before.
+        val playing = item.trackIndexInGroup?.let { item.group?.isTrackSelected(it) } == true
+        if (trackType == C.TRACK_TYPE_AUDIO && !playing) loudnessLevel?.startOver()
         selector.parameters = builder.build()
         exo.playWhenReady = exo.playWhenReady
         val toastText = when {
@@ -3369,15 +3446,41 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         Sbs3dDialog.builder(host)
             .setTitle(R.string.glasses_mode_title)
             .setItems(modes.map { glasses.modeLabel(host, it) }.toTypedArray()) { _, which ->
-                if (generation != sourceGeneration || isFinishing || isDestroyed) return@setItems
-                val mode = modes[which]
-                val wide = GlassesProtocol.is3DMode(mode)
-                autoSwitchedFor3d = true
-                if (panelLostAtMs == 0L) modeToRestore = glasses.lastMode()
-                switchGlasses(listOf(mode), wide)
+                chooseGlassesMode(modes[which], generation)
             }
             .setNegativeButton(R.string.common_cancel, null)
             .show()
+    }
+
+    /** One mode of the glasses as a sheet lists it. */
+    internal class GlassesModeChoice(val label: String, val checked: Boolean, val pick: () -> Unit)
+
+    /**
+     * The modes to list in place, or null when [showGlassesMenu] has to take over: glasses that
+     * switch themselves, a missing USB permission, or nothing to offer.
+     */
+    internal fun glassesModeChoices(host: Activity): List<GlassesModeChoice>? {
+        val glasses = acquiredGlasses ?: return null
+        if (GlassesController.attachedSelfManagedLabel(this) != null) return null
+        val modes = glasses.offeredModes()
+        if (modes.isEmpty()) return null
+        if (glasses.currentState() == GlassesController.ConnectionState.NeedsPermission) return null
+        val wide = activeDisplayIsUltrawide()
+        val current = glasses.lastMode().takeIf { GlassesProtocol.is3DMode(it) == wide }
+        val generation = sourceGeneration
+        return modes.map { mode ->
+            GlassesModeChoice(glasses.modeLabel(host, mode), mode == current) {
+                chooseGlassesMode(mode, generation)
+            }
+        }
+    }
+
+    private fun chooseGlassesMode(mode: Int, generation: Long) {
+        if (generation != sourceGeneration || isFinishing || isDestroyed) return
+        val glasses = acquiredGlasses ?: return
+        autoSwitchedFor3d = true
+        if (panelLostAtMs == 0L) modeToRestore = glasses.lastMode()
+        switchGlasses(listOf(mode), GlassesProtocol.is3DMode(mode))
     }
 
     /** The name of the mode the glasses are in, or null when the remote has nothing to offer. */
@@ -3669,30 +3772,38 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     internal fun showStereoMenu(host: Activity) {
         if (isPcLinkMode || host.isFinishing || host.isDestroyed) return
         val generation = sourceGeneration
-        val selected = StereoChoice.current(manualStereoMode, lazy3dEnabled)
-        val choices = StereoChoice.entries
-        val labels = choices.map { choice ->
-            val label = when (choice) {
+        Sbs3dDialog.builder(host)
+            .setTitle(R.string.menu_stereo)
+            .setSingleChoiceItems(stereoChoiceLabels(host).toTypedArray(), selectedStereoChoice()) { _, index ->
+                chooseStereo(host, index, generation)
+            }
+            .show()
+    }
+
+    internal fun stereoChoiceLabels(host: Context): List<String> = StereoChoice.entries.map { choice ->
+        host.getString(
+            when (choice) {
                 StereoChoice.Auto -> R.string.player_auto
                 StereoChoice.Flat -> R.string.glasses_mode_2d_plain
                 StereoChoice.Sbs -> R.string.menu_stereo_short
                 StereoChoice.Ou -> R.string.remote_ou_to_sbs
                 StereoChoice.Convert -> R.string.remote_lazy3d
             }
-            (if (choice == selected) "✓ " else "") + host.getString(label)
+        )
+    }
+
+    internal fun selectedStereoChoice(): Int =
+        StereoChoice.entries.indexOf(StereoChoice.current(manualStereoMode, lazy3dEnabled))
+
+    /** An entry of [stereoChoiceLabels] was picked on [host]. */
+    internal fun chooseStereo(host: Activity, index: Int, generation: Long = sourceGeneration) {
+        if (isPcLinkMode || generation != sourceGeneration || isFinishing || isDestroyed) return
+        val choice = StereoChoice.entries[index]
+        if (choice.depth) {
+            if (!lazy3dEnabled) offerDepthModelPicker(host, generation)
+        } else {
+            applyStereoChoice(choice)
         }
-        Sbs3dDialog.builder(host)
-            .setTitle(R.string.menu_stereo)
-            .setItems(labels.toTypedArray()) { _, index ->
-                if (generation != sourceGeneration || isFinishing || isDestroyed) return@setItems
-                val choice = choices[index]
-                if (choice.depth) {
-                    if (!lazy3dEnabled) offerDepthModelPicker(host, generation)
-                } else {
-                    applyStereoChoice(choice)
-                }
-            }
-            .show()
     }
 
     private fun offerDepthModelPicker(host: Activity, generation: Long) {
@@ -3720,10 +3831,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             return
         }
         val active = DepthModelManager.activeModel(this)
-        val labels = models.map { (if (it == active) "✓ " else "") + host.getString(it.uiLabelRes) }
+        val labels = models.map { host.getString(it.uiLabelRes) }
         Sbs3dDialog.builder(host)
             .setTitle(R.string.depth_model_picker_title)
-            .setItems(labels.toTypedArray()) { _, index -> select(models[index]) }
+            .setSingleChoiceItems(labels.toTypedArray(), models.indexOf(active)) { _, index -> select(models[index]) }
             .show()
     }
 
@@ -4284,13 +4395,14 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     /** Current resize-mode label for the RemoteControlActivity to display. */
     fun getResizeModeLabel(): String = resizeModeLabel(resizeMode)
 
-    /** Advance through the resize-mode cycle (same one the player overlay button uses)
-     *  and return the new label so a remote UI can refresh its button text. */
-    fun cycleResizeMode(): String {
-        resizeMode = (resizeMode + 1) % 7
+    fun getResizeMode(): Int = resizeMode
+
+    fun resizeModeLabels(): List<String> = List(RESIZE_MODES) { resizeModeLabel(it) }
+
+    fun setResizeMode(mode: Int) {
+        resizeMode = mode.coerceIn(0, RESIZE_MODES - 1)
         applyResizeMode()
         saveProgress()
-        return resizeModeLabel(resizeMode)
     }
 
     private fun resizeModeLabel(mode: Int): String = when (mode) {

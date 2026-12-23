@@ -19,7 +19,6 @@ import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.SeekBar
 import android.widget.TextView
-import android.widget.Toast
 import android.widget.ViewFlipper
 import kotlin.math.abs
 import androidx.activity.addCallback
@@ -33,6 +32,7 @@ import com.google.android.material.button.MaterialButton
 import com.teleteh.xplayer2.MainActivity
 import com.teleteh.xplayer2.R
 import com.teleteh.xplayer2.data.PosterStore
+import com.teleteh.xplayer2.ui.sheet.ChoiceSheet
 import com.teleteh.xplayer2.ui.util.DisplayUtils
 import com.teleteh.xplayer2.ui.util.SceneryDrawable
 import kotlinx.coroutines.Dispatchers
@@ -64,21 +64,17 @@ class RemoteControlActivity : AppCompatActivity() {
     private lateinit var tvDuration: TextView
     private lateinit var seekBar: SeekBar
     private lateinit var btnPlayPause: ImageButton
-    private lateinit var btnSbs: MaterialButton
+    private lateinit var btnFormat: MaterialButton
     private var pocketHint: androidx.appcompat.app.AlertDialog? = null
-    private lateinit var btnGlasses: MaterialButton
-    private lateinit var btnShift: MaterialButton
+    private lateinit var btnAudio: MaterialButton
+    private lateinit var btnSubtitle: MaterialButton
     private lateinit var btnHeadLock: MaterialButton
     private lateinit var btnRecenter: MaterialButton
-    private lateinit var rowScreenSize: View
-    private lateinit var rowDepth: View
-    private lateinit var tvDepth: TextView
-    private lateinit var btnDepthLess: MaterialButton
-    private lateinit var btnDepthMore: MaterialButton
-    private lateinit var rowScreenShape: View
-    private lateinit var btnTiltLock: MaterialButton
-    private lateinit var btnCurved: MaterialButton
     private lateinit var btnPocket: MaterialButton
+    /** The sheet that is up, if any: the player changes things under it. */
+    private var sheet: ChoiceSheet? = null
+    /** A screen too low for the three switches: they live on a sheet of their own. */
+    private var switchesOnSheet = false
     private lateinit var lockOverlay: RemoteLockOverlay
     private var pocketLock: android.os.PowerManager.WakeLock? = null
     private var isResumedNow = false
@@ -112,10 +108,6 @@ class RemoteControlActivity : AppCompatActivity() {
             pocketLock?.let { if (it.isHeld) it.release() }
         }
     }
-    private lateinit var tvScreenSize: TextView
-    private lateinit var btnResizeMode: MaterialButton
-    private lateinit var btnVolumeBoost: MaterialButton
-    private lateinit var btnQuality: MaterialButton
     private lateinit var tvTouchFeedback: TextView
     private lateinit var remoteFlipper: ViewFlipper
     private lateinit var iconButtonsPage: android.widget.ImageView
@@ -183,12 +175,12 @@ class RemoteControlActivity : AppCompatActivity() {
         tvDuration = findViewById(R.id.tvDuration)
         seekBar = findViewById(R.id.seekBar)
         btnPlayPause = findViewById(R.id.btnPlayPause)
-        btnSbs = findViewById(R.id.btnSbs)
-        btnGlasses = findViewById(R.id.btnGlasses)
-        btnShift = findViewById(R.id.btnShift)
-        btnResizeMode = findViewById(R.id.btnResizeMode)
-        btnVolumeBoost = findViewById(R.id.btnVolumeBoost)
-        btnQuality = findViewById(R.id.btnQuality)
+        btnFormat = findViewById(R.id.btnFormat)
+        btnAudio = findViewById(R.id.btnAudio)
+        btnSubtitle = findViewById(R.id.btnSubtitle)
+        btnHeadLock = findViewById(R.id.btnHeadLock)
+        btnRecenter = findViewById(R.id.btnRecenter)
+        btnPocket = findViewById(R.id.btnPocket)
         tvTouchFeedback = findViewById(R.id.tvTouchFeedback)
         tvScrubInfo = findViewById(R.id.tvScrubInfo)
         remoteFlipper = findViewById(R.id.remoteFlipper)
@@ -235,32 +227,29 @@ class RemoteControlActivity : AppCompatActivity() {
         })
         setupSeekbarScrubbing()
 
-        // Present the mode menu in the foreground window.
-        btnSbs.setOnClickListener {
+        btnFormat.setOnClickListener {
             hapticClick()
-            PlayerActivity.currentInstance?.showStereoMenu(this)
-            updateButtons()
+            showFormatSheet()
         }
-
-        btnGlasses.setOnClickListener {
-            hapticClick()
-            PlayerActivity.currentInstance?.showGlassesMenu(this)
+        btnAudio.setOnClickListener {
+            hapticTick()
+            showAudioSheet()
         }
-
-        // Shift toggle
-        btnShift.setOnClickListener {
-            hapticClick()
-            PlayerActivity.currentInstance?.toggleShift()
-            updateButtons()
+        // Subtitles are off by default, so this is the way to switch one on (and back off) while
+        // the picture is on the goggles and the phone is the remote.
+        btnSubtitle.setOnClickListener {
+            hapticTick()
+            showSubtitleSheet()
+        }
+        findViewById<MaterialButton>(R.id.btnPicture).setOnClickListener {
+            hapticTick()
+            showPictureSheet()
         }
 
         // World-fixed screen (3-DoF): pin the picture in the room, and put it back in front.
-        btnHeadLock = findViewById(R.id.btnHeadLock)
-        btnRecenter = findViewById(R.id.btnRecenter)
         btnHeadLock.setOnClickListener {
             hapticClick()
-            PlayerActivity.currentInstance?.cycleHeadLockMode()
-            updateButtons()
+            cycleHeadLock()
         }
         btnRecenter.setOnClickListener {
             hapticClick()
@@ -275,117 +264,31 @@ class RemoteControlActivity : AppCompatActivity() {
         }
         // Unlocking is a touch-and-hold, and every key is swallowed while locked: without a
         // touchscreen (a TV or box with a D-pad remote) the lock could never be undone.
-        if (!packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN)) {
+        if (!hasTouchscreen()) {
             findViewById<MaterialButton>(R.id.btnLockScreen).visibility = View.GONE
         }
         findViewById<MaterialButton>(R.id.btnLockScreen).setOnClickListener {
             hapticHeavy()
-            dim.cancel()
-            lockOverlay.lock()
+            lockScreen()
         }
 
         // Pocket mode — see [updatePocketLock].
-        btnPocket = findViewById(R.id.btnPocket)
         btnPocket.setOnClickListener {
             hapticClick()
-            val on = !isPocketModeEnabled()
-            getSharedPreferences(POCKET_PREFS, MODE_PRIVATE).edit().putBoolean(POCKET_KEY, on).apply()
-            updatePocketLock()
-            updateButtons()
-            // A toast shows two lines, and this is four. Once is enough.
-            val prefs = getSharedPreferences(POCKET_PREFS, MODE_PRIVATE)
-            if (on && !prefs.getBoolean(POCKET_EXPLAINED_KEY, false)) {
-                pocketHint = androidx.appcompat.app.AlertDialog.Builder(this)
-                    .setTitle(R.string.remote_pocket_mode)
-                    .setMessage(R.string.remote_pocket_hint)
-                    .setPositiveButton(android.R.string.ok) { _, _ ->
-                        prefs.edit().putBoolean(POCKET_EXPLAINED_KEY, true).apply()
-                    }
-                    .setOnDismissListener { pocketHint = null; dim.schedule() }
-                    .show()
-                dim.cancel() // not while it is being read
+            togglePocketMode()
+        }
+
+        // On a low screen the touchpad and the controls keep their size, and the switches move to
+        // a sheet. A large font needs more height for the same rows.
+        val config = resources.configuration
+        switchesOnSheet = config.screenHeightDp < 480 + 120 * maxOf(1f, config.fontScale)
+        findViewById<View>(R.id.rowSwitches).visibility = if (switchesOnSheet) View.GONE else View.VISIBLE
+        findViewById<MaterialButton>(R.id.btnMore).apply {
+            visibility = if (switchesOnSheet) View.VISIBLE else View.GONE
+            setOnClickListener {
+                hapticTick()
+                showMoreSheet()
             }
-        }
-
-        // Tilt lock and curved screen — both only mean something while the screen is pinned.
-        rowScreenShape = findViewById(R.id.rowScreenShape)
-        btnTiltLock = findViewById(R.id.btnTiltLock)
-        btnCurved = findViewById(R.id.btnCurved)
-        btnTiltLock.setOnClickListener {
-            hapticClick()
-            PlayerActivity.currentInstance?.toggleTiltLock()
-            updateButtons()
-        }
-        btnCurved.setOnClickListener {
-            hapticClick()
-            PlayerActivity.currentInstance?.toggleCurvedScreen()
-            updateButtons()
-        }
-
-        // Size of the pinned screen.
-        rowScreenSize = findViewById(R.id.rowScreenSize)
-        tvScreenSize = findViewById(R.id.tvScreenSize)
-        findViewById<MaterialButton>(R.id.btnScreenSmaller).setOnClickListener {
-            hapticTick()
-            PlayerActivity.currentInstance?.stepHeadLockScale(-1)
-            updateButtons()
-        }
-        findViewById<MaterialButton>(R.id.btnScreenLarger).setOnClickListener {
-            hapticTick()
-            PlayerActivity.currentInstance?.stepHeadLockScale(1)
-            updateButtons()
-        }
-
-        // Depth of a converted 2D film.
-        rowDepth = findViewById(R.id.rowDepth)
-        tvDepth = findViewById(R.id.tvDepth)
-        btnDepthLess = findViewById(R.id.btnDepthLess)
-        btnDepthMore = findViewById(R.id.btnDepthMore)
-        btnDepthLess.setOnClickListener {
-            hapticTick()
-            PlayerActivity.currentInstance?.stepLazy3dStrength(-1)
-            updateButtons()
-        }
-        btnDepthMore.setOnClickListener {
-            hapticTick()
-            PlayerActivity.currentInstance?.stepLazy3dStrength(1)
-            updateButtons()
-        }
-
-        // Resize mode cycle (mirrors the overlay button on the goggles side)
-        btnResizeMode.setOnClickListener {
-            hapticClick()
-            val newLabel = PlayerActivity.currentInstance?.cycleResizeMode()
-            if (newLabel != null) btnResizeMode.text = newLabel
-        }
-
-        // Stream quality — only relevant for multi-quality sources (VK/OK.ru). The button is
-        // hidden in updateButtons() when the source exposes a single quality.
-        btnQuality.setOnClickListener {
-            hapticTick()
-            showQualityDialog()
-        }
-
-        // Audio track
-        findViewById<MaterialButton>(R.id.btnAudio).setOnClickListener {
-            hapticTick()
-            showAudioTrackDialog()
-        }
-
-        // Subtitles — off by default, so this is the way to switch one on (and back off) while
-        // the picture is on the goggles and the phone is the remote.
-        findViewById<MaterialButton>(R.id.btnSubtitle).setOnClickListener {
-            hapticTick()
-            showSubtitleTrackDialog()
-        }
-
-        // Volume boost — cycles Off/+6/+12/+18/+24 dB to lift quiet sources. Reachable
-        // here so it works while the picture is on the goggles and the phone is the remote.
-        btnVolumeBoost.setOnClickListener {
-            hapticClick()
-            val player = PlayerActivity.currentInstance ?: return@setOnClickListener
-            player.cycleVolumeBoost()
-            btnVolumeBoost.text = player.getVolumeBoostShortLabel()
         }
 
         // Stop button - finish both activities
@@ -401,7 +304,8 @@ class RemoteControlActivity : AppCompatActivity() {
         // the user is very likely looking at it to decide what to do next.
         dim = RemoteScreenDim(this, handler) {
             // Nor behind the explanation of the pocket mode: touches there do not reach this window.
-            pocketHint?.isShowing != true && PlayerActivity.currentInstance?.isPlaying() == true
+            pocketHint?.isShowing != true && sheet == null &&
+                PlayerActivity.currentInstance?.isPlaying() == true
         }
         dim.attach()
 
@@ -647,8 +551,7 @@ class RemoteControlActivity : AppCompatActivity() {
                 MotionEvent.ACTION_DOWN -> {
                     if (max <= 0) return@setOnTouchListener true
                     isScrubbing = true
-                    // The seekbar lives in a ScrollView: without this, the vertical part of the
-                    // slow-down gesture would get stolen as a scroll.
+                    // No parent may take the vertical part of the slow-down gesture for itself.
                     sb.parent.requestDisallowInterceptTouchEvent(true)
                     val track = (sb.width - sb.paddingLeft - sb.paddingRight).coerceAtLeast(1)
                     val frac = ((ev.x - sb.paddingLeft) / track).coerceIn(0f, 1f)
@@ -876,6 +779,7 @@ class RemoteControlActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         pocketHint?.run { setOnDismissListener(null); dismiss() }
+        sheet?.run { setOnDismissListener(null); dismiss() }
         if (currentInstance === this) currentInstance = null
     }
 
@@ -885,6 +789,12 @@ class RemoteControlActivity : AppCompatActivity() {
     fun syncControls() {
         if (PlayerActivity.currentInstance == null) return
         updateButtons()
+        sheet?.refresh()
+    }
+
+    /** Another film: what a sheet lists belongs to the old one. */
+    fun closeSheet() {
+        sheet?.dismiss()
     }
 
     /** Push-path from the player's onIsPlayingChanged: refresh the transport UI immediately
@@ -895,6 +805,7 @@ class RemoteControlActivity : AppCompatActivity() {
     }
 
     companion object {
+        private const val SHEET_IDLE_MS = 10_000L
         private const val POCKET_PREFS = "remote"
         private const val POCKET_KEY = "pocket_mode"
         private const val POCKET_EXPLAINED_KEY = "explained"
@@ -1002,77 +913,86 @@ class RemoteControlActivity : AppCompatActivity() {
     private fun updateButtons() {
         val player = PlayerActivity.currentInstance ?: return
 
-        val active = player.isLazy3dEnabled() || player.isStereoSbsEnabled()
-        btnSbs.text = player.getStereoModeLabel()
-        btnSbs.isChecked = active
-        applyButtonStyle(btnSbs, active)
-        val glassesMode = player.glassesModeLabel()
-        btnGlasses.visibility = if (glassesMode != null) View.VISIBLE else View.GONE
-        if (glassesMode != null) btnGlasses.text = getString(R.string.remote_glasses, glassesMode)
+        var format = player.getStereoModeLabel()
+        if (player.isLazy3dEnabled()) {
+            format += ", " + getString(R.string.remote_depth, player.lazy3dStrength())
+        }
+        val glasses = player.glassesModeLabel()
+        btnFormat.text = if (glasses != null) "$format\n${getString(R.string.remote_glasses, glasses)}" else format
 
-        // Shift button — only shown in OU→SBS mode (vertical shift is meaningless otherwise).
-        btnShift.visibility = if (player.isOuSbsMode()) View.VISIBLE else View.GONE
-        val shiftEnabled = player.isShiftEnabled()
-        btnShift.isChecked = shiftEnabled
-        applyButtonStyle(btnShift, shiftEnabled)
+        val boost = player.selectedVolumeBoost()
+        btnAudio.text = if (boost > 0) {
+            "${getString(R.string.remote_sound)} ${player.getVolumeBoostShortLabel()}"
+        } else {
+            getString(R.string.remote_sound)
+        }
+        // Stays in place and stays clickable without subtitles: the sheet says that there are none.
+        val subtitles = player.getSubtitleTracks().size > 1
+        btnSubtitle.alpha = if (subtitles) 1f else 0.45f
 
         // World-fixed screen. Re-centre only means something while it is on.
         val headLock = player.isHeadLockEnabled()
-        btnHeadLock.setText(
-            when (player.headLockMode()) {
-                PlayerActivity.HEAD_LOCK_PINNED -> R.string.remote_head_lock_pinned
-                PlayerActivity.HEAD_LOCK_FOLLOW -> R.string.remote_head_lock_follow
-                else -> R.string.remote_head_lock_off
-            }
-        )
+        btnHeadLock.text = headLockLabel(player)
+        btnHeadLock.contentDescription = headLockDescription(player)
         btnHeadLock.isChecked = headLock
-        applyButtonStyle(btnHeadLock, headLock)
+        RemoteStyling.applyQuietToggle(btnHeadLock, headLock)
         btnRecenter.visibility = if (headLock) View.VISIBLE else View.GONE
         val pocket = isPocketModeEnabled()
         btnPocket.isChecked = pocket
-        applyButtonStyle(btnPocket, pocket)
-        rowScreenSize.visibility = if (headLock) View.VISIBLE else View.GONE
-        rowScreenShape.visibility = if (headLock) View.VISIBLE else View.GONE
-        val tilt = player.isTiltLockEnabled()
-        btnTiltLock.isChecked = tilt
-        applyButtonStyle(btnTiltLock, tilt)
-        val curved = player.isCurvedScreenEnabled()
-        btnCurved.isChecked = curved
-        applyButtonStyle(btnCurved, curved)
-        tvScreenSize.text = getString(
-            R.string.remote_screen_size, Math.round(player.headLockScale() * 100f)
-        )
+        RemoteStyling.applyQuietToggle(btnPocket, pocket)
+        RemoteStyling.applyQuietToggle(findViewById(R.id.btnLockScreen), false)
+    }
 
-        rowDepth.visibility = if (player.isLazy3dEnabled()) View.VISIBLE else View.GONE
-        val depth = player.lazy3dStrength()
-        tvDepth.text = getString(R.string.remote_depth, depth)
-        for ((button, on) in listOf(btnDepthLess to (depth > Lazy3dStrength.MIN), btnDepthMore to (depth < Lazy3dStrength.MAX))) {
-            button.isEnabled = on
-            button.alpha = if (on) 1f else 0.4f
+    private fun headLockLabel(player: PlayerActivity): String = getString(
+        when (player.headLockMode()) {
+            PlayerActivity.HEAD_LOCK_PINNED -> R.string.remote_head_lock_pinned
+            PlayerActivity.HEAD_LOCK_FOLLOW -> R.string.remote_head_lock_follow
+            else -> R.string.remote_3dof
         }
+    )
 
-        // Resize mode (Auto/16:9/...). Label only — no checked state.
-        btnResizeMode.text = player.getResizeModeLabel()
+    /** "3DoF", and how the screen is held while it is on. */
+    private fun headLockDescription(player: PlayerActivity): String {
+        val name = getString(R.string.remote_3dof)
+        return if (player.isHeadLockEnabled()) "$name: ${headLockLabel(player)}" else name
+    }
 
-        // Volume boost label reflects the persisted value when the remote opens.
-        btnVolumeBoost.text = player.getVolumeBoostShortLabel()
+    private fun cycleHeadLock() {
+        PlayerActivity.currentInstance?.cycleHeadLockMode()
+        updateButtons()
+    }
 
-        // Quality picker — only for sources with ≥2 qualities. Label shows the current quality.
-        if (player.hasMultipleQualities()) {
-            btnQuality.visibility = View.VISIBLE
-            val current = player.getQualityVariants().getOrNull(player.getSelectedQualityIndex())
-            // Short label (just the resolution) since the button now shares a row with Aspect.
-            btnQuality.text = current ?: getString(R.string.quality)
-        } else {
-            btnQuality.visibility = View.GONE
+    private fun hasTouchscreen(): Boolean =
+        packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN)
+
+    private fun lockScreen() {
+        dim.cancel()
+        lockOverlay.lock()
+    }
+
+    private fun togglePocketMode() {
+        val on = !isPocketModeEnabled()
+        getSharedPreferences(POCKET_PREFS, MODE_PRIVATE).edit().putBoolean(POCKET_KEY, on).apply()
+        updatePocketLock()
+        updateButtons()
+        // A toast shows two lines, and this is four. Once is enough.
+        val prefs = getSharedPreferences(POCKET_PREFS, MODE_PRIVATE)
+        if (on && !prefs.getBoolean(POCKET_EXPLAINED_KEY, false)) {
+            pocketHint = androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle(R.string.remote_pocket_mode)
+                .setIcon(R.drawable.ic_pocket_24)
+                .setMessage(R.string.remote_pocket_hint)
+                .setPositiveButton(android.R.string.ok) { _, _ ->
+                    prefs.edit().putBoolean(POCKET_EXPLAINED_KEY, true).apply()
+                }
+                .setOnDismissListener { pocketHint = null; dim.schedule() }
+                .show()
+            dim.cancel() // not while it is being read
         }
     }
 
     // The look is shared with the PC Link remote — see [RemoteStyling].
     private fun themeColor(attr: Int): Int = RemoteStyling.themeColor(this, attr)
-
-    private fun applyButtonStyle(btn: MaterialButton, checked: Boolean) =
-        RemoteStyling.applyToggleStyle(btn, checked)
 
     private fun formatTime(ms: Long): String {
         val totalSec = TimeUnit.MILLISECONDS.toSeconds(ms)
@@ -1083,77 +1003,160 @@ class RemoteControlActivity : AppCompatActivity() {
         else String.format("%d:%02d", m, s)
     }
     
-    private fun showQualityDialog() {
-        val player = PlayerActivity.currentInstance ?: return
-        val labels = player.getQualityVariants()
-        if (labels.size <= 1) return
-        val checkedItem = player.getSelectedQualityIndex().coerceIn(0, labels.size - 1)
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle(R.string.quality)
-            .setSingleChoiceItems(labels.toTypedArray(), checkedItem) { dialog, which ->
+    /** One sheet at a time; its content follows the player until it leaves. */
+    private fun showSheet(title: Int, content: ChoiceSheet.(PlayerActivity) -> Unit) {
+        if (PlayerActivity.currentInstance == null || sheet != null) return
+        val opened = ChoiceSheet(this, getString(title))
+        opened.content {
+            // Asked again on every rebuild: the film can be another one by now.
+            PlayerActivity.currentInstance?.let { content(it) }
+        }
+        opened.setOnDismissListener {
+            sheet = null
+            updateButtons()
+            // The dim stood still while the sheet was up: touches there do not reach this window.
+            // Not while the remote is in the background: it would come back black. Resuming arms it.
+            if (isResumedNow && !lockOverlay.isLocked) dim.schedule()
+        }
+        // Touches on a sheet do not reach this window: it leaves by itself, then the screen dims.
+        opened.leaveWhenIdle(SHEET_IDLE_MS) { PlayerActivity.currentInstance?.isPlaying() == true }
+        sheet = opened
+        dim.cancel()
+        opened.show()
+    }
+
+    /** What the film is, and what the glasses are asked to show. */
+    private fun showFormatSheet() = showSheet(R.string.remote_format_title) { player ->
+        addOptions(player.stereoChoiceLabels(this@RemoteControlActivity), player.selectedStereoChoice()) {
+            hapticClick()
+            player.chooseStereo(this@RemoteControlActivity, it)
+            updateButtons()
+        }
+        if (player.isOuSbsMode()) {
+            addToggle(getString(R.string.remote_shift), player.isShiftEnabled()) {
                 hapticClick()
-                player.selectQuality(which)
+                player.toggleShift()
+            }
+        }
+        if (player.isLazy3dEnabled()) {
+            val depth = player.lazy3dStrength()
+            addStepper(
+                getString(R.string.remote_depth, depth),
+                getString(R.string.remote_depth_less), getString(R.string.remote_depth_more),
+                depth > Lazy3dStrength.MIN, depth < Lazy3dStrength.MAX
+            ) {
+                hapticTick()
+                player.stepLazy3dStrength(it)
                 updateButtons()
-                dialog.dismiss()
             }
-            .setNegativeButton(R.string.common_cancel, null)
-            .show()
+        }
+        val glasses = player.glassesModeLabel() ?: return@showSheet
+        addSection(getString(R.string.glasses_mode_title))
+        val modes = player.glassesModeChoices(this@RemoteControlActivity)
+        if (modes != null) {
+            for (mode in modes) addChoice(mode.label, mode.checked) {
+                hapticClick()
+                mode.pick()
+            }
+        } else {
+            // Glasses that switch themselves, or a permission to ask for.
+            addAction(glasses) {
+                player.showGlassesMenu(this@RemoteControlActivity)
+                glasses
+            }
+        }
     }
 
-    private fun showAudioTrackDialog() {
-        val player = PlayerActivity.currentInstance ?: return
+    private fun showAudioSheet() = showSheet(R.string.dialog_audio_track_title) { player ->
         val tracks = player.getAudioTracks()
-        if (tracks.isEmpty()) return
-        
-        val labels = tracks.map { it.first }.toTypedArray()
-        val selectedIndex = player.getSelectedAudioTrackIndex()
-        
-        // Find which item in our list corresponds to selected index
-        var checkedItem = 0 // Default to Auto
-        tracks.forEachIndexed { i, (_, idx) ->
-            if (idx == selectedIndex) checkedItem = i
-        }
-        
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle(R.string.dialog_audio_track_title)
-            .setSingleChoiceItems(labels, checkedItem) { dialog, which ->
+        val selected = player.getSelectedAudioTrackIndex()
+        val checked = tracks.indexOfFirst { it.second == selected }.coerceAtLeast(0)
+        tracks.forEachIndexed { i, (label, trackIndex) ->
+            addChoice(label, i == checked) {
                 hapticClick()
-                val (_, trackIndex) = tracks[which]
                 player.selectAudioTrack(trackIndex)
-                dialog.dismiss()
             }
-            .setNegativeButton(R.string.common_cancel, null)
-            .show()
+        }
+        // Lifts a quiet source.
+        addSection(getString(R.string.remote_boost))
+        addOptions(player.volumeBoostLabels(), player.selectedVolumeBoost()) {
+            hapticClick()
+            player.selectVolumeBoost(it)
+            updateButtons()
+        }
     }
 
-    private fun showSubtitleTrackDialog() {
-        val player = PlayerActivity.currentInstance ?: return
+    private fun showSubtitleSheet() = showSheet(R.string.select_subtitle) { player ->
         val tracks = player.getSubtitleTracks()
-        // getSubtitleTracks() always returns at least "Off"; size <= 1 means the clip has no
-        // selectable subtitle tracks, so a chooser would only offer "Off" — say so instead.
+        // The list always has "Off"; alone it offers nothing to choose.
         if (tracks.size <= 1) {
-            Toast.makeText(this, R.string.subtitle_none, Toast.LENGTH_SHORT).show()
-            return
+            addNote(getString(R.string.subtitle_none))
+            return@showSheet
         }
-
-        val labels = tracks.map { it.first }.toTypedArray()
-        val selectedIndex = player.getSelectedSubtitleTrackIndex()
-
-        // Find which item in our list corresponds to the selected index (default to "Off").
-        var checkedItem = 0
-        tracks.forEachIndexed { i, (_, idx) ->
-            if (idx == selectedIndex) checkedItem = i
-        }
-
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle(R.string.select_subtitle)
-            .setSingleChoiceItems(labels, checkedItem) { dialog, which ->
+        val selected = player.getSelectedSubtitleTrackIndex()
+        val checked = tracks.indexOfFirst { it.second == selected }.coerceAtLeast(0)
+        tracks.forEachIndexed { i, (label, trackIndex) ->
+            addChoice(label, i == checked) {
                 hapticClick()
-                val (_, trackIndex) = tracks[which]
                 player.selectSubtitleTrack(trackIndex)
-                dialog.dismiss()
             }
-            .setNegativeButton(R.string.common_cancel, null)
-            .show()
+        }
+    }
+
+    /** How the picture is shown: proportions, stream quality, and the screen pinned in the room. */
+    private fun showPictureSheet() = showSheet(R.string.remote_picture) { player ->
+        addSection(getString(R.string.remote_aspect))
+        addOptions(player.resizeModeLabels(), player.getResizeMode()) {
+            hapticClick()
+            player.setResizeMode(it)
+        }
+        if (player.isHeadLockEnabled()) {
+            addSection(getString(R.string.remote_screen_3dof))
+            addStepper(
+                getString(R.string.remote_screen_size, Math.round(player.headLockScale() * 100f)),
+                getString(R.string.remote_screen_smaller), getString(R.string.remote_screen_larger),
+                canLess = true, canMore = true
+            ) {
+                hapticTick()
+                player.stepHeadLockScale(it)
+            }
+            addToggle(getString(R.string.remote_curved), player.isCurvedScreenEnabled()) {
+                hapticClick()
+                player.toggleCurvedScreen()
+            }
+            addToggle(getString(R.string.remote_tilt_lock), player.isTiltLockEnabled()) {
+                hapticClick()
+                player.toggleTiltLock()
+            }
+        }
+        // Only sources with several qualities (VK, OK.ru).
+        if (player.hasMultipleQualities()) {
+            addSection(getString(R.string.quality))
+            val current = player.getSelectedQualityIndex()
+            player.getQualityVariants().forEachIndexed { i, label ->
+                addChoice(label, i == current) {
+                    hapticClick()
+                    player.selectQuality(i)
+                }
+            }
+        }
+    }
+
+    /** The three switches, when the screen has no room for them. */
+    private fun showMoreSheet() = showSheet(R.string.remote_more) { player ->
+        addToggle(headLockDescription(player), player.isHeadLockEnabled(), key = "3dof", icon = R.drawable.ic_head) {
+            hapticClick()
+            cycleHeadLock()
+        }
+        addToggle(getString(R.string.remote_pocket_mode), isPocketModeEnabled(), icon = R.drawable.ic_pocket_24) {
+            hapticClick()
+            togglePocketMode()
+        }
+        if (hasTouchscreen()) addAction(getString(R.string.remote_lock_screen), R.drawable.ic_lock_24) {
+            hapticHeavy()
+            sheet?.dismiss()
+            lockScreen()
+            getString(R.string.remote_lock_screen)
+        }
     }
 }

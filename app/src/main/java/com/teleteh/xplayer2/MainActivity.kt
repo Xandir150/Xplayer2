@@ -16,6 +16,8 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.marginBottom
+import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePadding
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
@@ -45,6 +47,7 @@ import com.teleteh.xplayer2.data.SourceType
 import com.teleteh.xplayer2.player.HeadLean
 import com.teleteh.xplayer2.player.MenuMirrorPresentation
 import com.teleteh.xplayer2.ui.MainPagerAdapter
+import com.teleteh.xplayer2.ui.nav.BarClearance
 import com.teleteh.xplayer2.ui.util.DisplayUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -273,15 +276,8 @@ class MainActivity : AppCompatActivity() {
         useBottomNav = !TvFocus.isTelevision(this)
         if (useBottomNav) {
             binding.tabLayout.visibility = View.GONE
-            binding.bottomNav.visibility = View.VISIBLE
-            binding.bottomNav.setOnItemSelectedListener { item ->
-                val page = navPages[item.itemId] ?: return@setOnItemSelectedListener false
-                if (viewPager.currentItem != page) viewPager.setCurrentItem(page, false)
-                true
-            }
-            viewPager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
-                override fun onPageSelected(position: Int) = syncBottomNav(position)
-            })
+            binding.bottomBar.visibility = View.VISIBLE
+            setupBottomBar(viewPager)
         } else {
             binding.tabLayout.isFocusable = true
             binding.tabLayout.isFocusableInTouchMode = true
@@ -325,7 +321,71 @@ class MainActivity : AppCompatActivity() {
         selectTabFromIntent(intent)
     }
 
+    override fun onRestoreInstanceState(savedInstanceState: Bundle) {
+        super.onRestoreInstanceState(savedInstanceState)
+        // The navigation view restores its choice without telling the listener.
+        if (useBottomNav) binding.bottomBar.moveTo(binding.bottomNav.selectedItemId, animate = false)
+    }
+
     private var useBottomNav = false
+    /** The room the pages leave under their last row for the floating bar. */
+    private var barClearance = 0
+
+    private fun setupBottomBar(pager: ViewPager2) {
+        val bar = binding.bottomBar
+        bar.backdrop = binding.backdrop
+        bar.moveTo(binding.bottomNav.selectedItemId, animate = false)
+        binding.bottomNav.setOnItemSelectedListener { item ->
+            val page = navPages[item.itemId] ?: return@setOnItemSelectedListener false
+            bar.moveTo(item.itemId)
+            if (pager.currentItem != page) pager.setCurrentItem(page, false)
+            true
+        }
+        pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
+            private var swiping = false
+
+            override fun onPageSelected(position: Int) = syncBottomNav(position)
+
+            override fun onPageScrollStateChanged(state: Int) {
+                if (state == ViewPager2.SCROLL_STATE_DRAGGING) swiping = true
+                if (state == ViewPager2.SCROLL_STATE_IDLE) {
+                    swiping = false
+                    bar.release()
+                }
+            }
+
+            override fun onPageScrolled(position: Int, positionOffset: Float, positionOffsetPixels: Int) {
+                if (swiping) bar.follow(navItem(position), navItem(position + 1), positionOffset)
+            }
+        })
+        bar.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> bar.post(::updateBarClearance) }
+        // Pages come and go with the pager; each gets the room as soon as it has a view.
+        supportFragmentManager.registerFragmentLifecycleCallbacks(
+            object : FragmentManager.FragmentLifecycleCallbacks() {
+                override fun onFragmentViewCreated(
+                    fm: FragmentManager, f: Fragment, v: View, savedInstanceState: Bundle?,
+                ) = BarClearance.apply(v, barClearance)
+            },
+            false,
+        )
+    }
+
+    private fun updateBarClearance() {
+        val bar = binding.bottomBar
+        val room = if (bar.visibility == View.VISIBLE && bar.height > 0) {
+            bar.height + bar.marginBottom
+        } else {
+            0
+        }
+        if (room == barClearance) return
+        barClearance = room
+        for (fragment in supportFragmentManager.fragments) {
+            fragment.view?.let { BarClearance.apply(it, room) }
+        }
+    }
+
+    private fun navItem(page: Int): Int =
+        navPages.entries.firstOrNull { it.value == page }?.key ?: View.NO_ID
 
     private val navPages = mapOf(
         R.id.nav_recent to MainPages.RECENT,
@@ -340,6 +400,7 @@ class MainActivity : AppCompatActivity() {
         if (!useBottomNav) return
         val id = navPages.entries.firstOrNull { it.value == position }?.key ?: return
         if (binding.bottomNav.selectedItemId != id) binding.bottomNav.selectedItemId = id
+        binding.bottomBar.moveTo(id)
     }
 
     /**
@@ -521,22 +582,29 @@ class MainActivity : AppCompatActivity() {
             val typing = view.hasWindowFocus() && currentFocus?.onCheckIsTextEditor() == true
             val keyboard = if (typing) (ime - bars.bottom).coerceAtLeast(0) else 0
             view.updatePadding(left = bars.left, right = bars.right, bottom = keyboard)
-            if (useBottomNav) binding.bottomNav.visibility = if (keyboard > 0) View.GONE else View.VISIBLE
+            if (useBottomNav) {
+                binding.bottomBar.visibility = if (keyboard > 0) View.GONE else View.VISIBLE
+                binding.bottomBar.post(::updateBarClearance)
+            }
             insets
         }
-        // Material's own listener also counts the keyboard, which the parent has already left room
-        // for. Twice the keyboard pushed the bar to the top and the page, with the field the user
-        // was typing in, out of the screen.
-        ViewCompat.setOnApplyWindowInsetsListener(binding.bottomNav) { view, insets ->
-            view.updatePadding(bottom = insets.getInsets(WindowInsetsCompat.Type.systemBars()).bottom)
+        // The bar floats above the system's own bar. The navigation view inside must not pad for
+        // that too, and Material's listener would also count the keyboard.
+        ViewCompat.setOnApplyWindowInsetsListener(binding.bottomBar) { view, insets ->
+            val system = insets.getInsets(WindowInsetsCompat.Type.systemBars()).bottom
+            val gap = (BAR_GAP_DP * resources.displayMetrics.density).toInt()
+            view.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                bottomMargin = if (system > 0) system + gap / 2 else gap
+            }
             insets
         }
+        ViewCompat.setOnApplyWindowInsetsListener(binding.bottomNav) { _, insets -> insets }
         // AppBarLayout handles status bar insets automatically when fitsSystemWindows=true
         // For navigation bar, we apply padding to the ViewPager
         ViewCompat.setOnApplyWindowInsetsListener(binding.viewPager) { view, windowInsets ->
             val insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars())
-            // Apply bottom padding for navigation bar; the bottom bar, when shown, pads for it itself
-            view.updatePadding(bottom = if (binding.bottomNav.visibility == View.VISIBLE) 0 else insets.bottom)
+            // With the floating bar the pages run to the edge of the screen, behind both bars.
+            view.updatePadding(bottom = if (binding.bottomBar.visibility == View.VISIBLE) 0 else insets.bottom)
             // Return insets so other views can also consume them
             windowInsets
         }
@@ -1125,6 +1193,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
+        /** Between the floating bar and the lower edge of the screen. */
+        private const val BAR_GAP_DP = 12
+
         /** Which page to land on — see [selectTabFromIntent]. */
         const val EXTRA_TAB = "com.teleteh.xplayer2.extra.TAB"
 

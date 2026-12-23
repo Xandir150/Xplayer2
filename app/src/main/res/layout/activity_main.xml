@@ -36,23 +36,51 @@
                 app:tabGravity="fill" />
         </com.google.android.material.appbar.AppBarLayout>
 
-        <androidx.viewpager2.widget.ViewPager2
-            android:id="@+id/viewPager"
+        <!-- The pages, and on phones the floating bar over their lower end. TVs have the tab
+             strip above instead. MainActivity decides at start. -->
+        <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_weight="1" />
+            android:layout_weight="1">
 
-    <!-- Phones: the pages are reached from here and the tab strip above is hidden. TVs do the
-         opposite. MainActivity decides at start. -->
-    <com.google.android.material.bottomnavigation.BottomNavigationView
-        android:id="@+id/bottomNav"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:visibility="gone"
-        app:backgroundTint="@color/rc_bg"
-        app:elevation="0dp"
-        app:labelVisibilityMode="labeled"
-        app:menu="@menu/bottom_nav_menu" />
+            <com.teleteh.xplayer2.ui.nav.BackdropLayout
+                android:id="@+id/backdrop"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent">
+
+                <androidx.viewpager2.widget.ViewPager2
+                    android:id="@+id/viewPager"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent" />
+            </com.teleteh.xplayer2.ui.nav.BackdropLayout>
+
+            <com.teleteh.xplayer2.ui.nav.GlassBar
+                android:id="@+id/bottomBar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom|center_horizontal"
+                android:layout_marginHorizontal="12dp"
+                android:layout_marginBottom="12dp"
+                android:visibility="gone">
+
+                <com.google.android.material.bottomnavigation.BottomNavigationView
+                    android:id="@+id/bottomNav"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_margin="4dp"
+                    android:minHeight="56dp"
+                    app:backgroundTint="@android:color/transparent"
+                    app:elevation="0dp"
+                    app:itemIconSize="22dp"
+                    app:itemIconTint="@color/nav_item_color"
+                    app:itemRippleColor="@color/nav_item_ripple"
+                    app:itemTextAppearanceActive="@style/TextAppearance.XPlayer.NavItem"
+                    app:itemTextAppearanceInactive="@style/TextAppearance.XPlayer.NavItem"
+                    app:itemTextColor="@color/nav_item_color"
+                    app:labelVisibilityMode="labeled"
+                    app:menu="@menu/bottom_nav_menu" />
+            </com.teleteh.xplayer2.ui.nav.GlassBar>
+        </FrameLayout>
 
     </com.teleteh.xplayer2.ui.fold.FoldBrowserLayout>
 
