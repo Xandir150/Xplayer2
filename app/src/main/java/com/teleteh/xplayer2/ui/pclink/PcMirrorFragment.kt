@@ -211,15 +211,21 @@ class PcMirrorFragment : Fragment() {
             startActivity(intent.putExtra(PcConnectActivity.EXTRA_PCLINK_PRIMARY_SCREEN, primary))
         }
         val context = requireContext()
+        // A new PC can be found and paired without a word about glasses; that screen asks itself.
         when (GlassesPresence.pcLinkOutput(context)) {
             GlassesPresence.Output.EXTERNAL, GlassesPresence.Output.HID -> launch(false)
             GlassesPresence.Output.PRIMARY -> launch(true)
-            GlassesPresence.Output.ASK_PRIMARY -> Sbs3dDialog.builder(context)
+            GlassesPresence.Output.ASK_PRIMARY -> if (!toShowPicture) launch(false) else Sbs3dDialog.builder(context)
                 .setMessage(R.string.pclink_primary_prompt)
                 .setNegativeButton(R.string.common_cancel, null)
                 .setPositiveButton(R.string.pclink_use_primary) { _, _ -> launch(true) }
                 .show()
-            // A new PC can be found and paired without glasses; that screen asks for them itself.
+            GlassesPresence.Output.OFFER_PRIMARY -> if (!toShowPicture) launch(false) else Sbs3dDialog.builder(context)
+                .setTitle(R.string.pclink_needs_glasses_title)
+                .setMessage(R.string.pclink_needs_glasses_body)
+                .setNegativeButton(R.string.common_cancel, null)
+                .setPositiveButton(R.string.pclink_use_primary) { _, _ -> launch(true) }
+                .show()
             GlassesPresence.Output.NONE -> if (!toShowPicture) launch(false) else Sbs3dDialog.builder(context)
                 .setTitle(R.string.pclink_needs_glasses_title)
                 .setMessage(R.string.pclink_needs_glasses_body)

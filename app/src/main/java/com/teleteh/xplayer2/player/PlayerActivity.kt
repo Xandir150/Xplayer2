@@ -5014,7 +5014,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         val client = pcLinkClient ?: return
         // A cast kept without a panel is on the glasses only where there is no screen to touch: on a
         // phone it is on the phone, until the glasses' panel comes up.
-        val glassesAreOwnScreen = pcLinkPrimaryScreen || (pcLinkOnOwnScreen && com.teleteh.xplayer2.ui.util.TvFocus.isTelevision(this))
+        val glassesAreOwnScreen = pcLinkPrimaryScreen || (pcLinkOnOwnScreen &&
+            (com.teleteh.xplayer2.ui.util.TvFocus.isTelevision(this) || GlassesPresence.ownScreen(this) == GlassesPresence.OwnScreen.ULTRA_WIDE))
         val panel = presentation?.display ?: DisplayUtils.findUltraWideExternalDisplay(this)
         val eye = StereoPanel.eye(
             externalPanel = measureDisplay(panel),

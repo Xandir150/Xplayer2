@@ -62,23 +62,60 @@ object GlassesPresence {
 
     // Keep PC Link's manual choice local to the cast. It is not proof of attached hardware
     // for other callers of present(), such as XREAL device discovery.
-    enum class Output { EXTERNAL, HID, PRIMARY, ASK_PRIMARY, NONE }
+    enum class Output {
+        EXTERNAL, HID, PRIMARY,
+
+        /** A television or a box: likely glasses as its only screen, so the first word is the question. */
+        ASK_PRIMARY,
+
+        /** Glasses are asked for, and "use this screen" is offered: it lies by nature, as theirs does. */
+        OFFER_PRIMARY,
+        NONE
+    }
+
+    /** The device's own screen: a pair of glasses in 3D, a screen that may be one, or a phone's. */
+    enum class OwnScreen { ULTRA_WIDE, LYING, UPRIGHT }
+
+    private const val ULTRA_WIDE_RATIO = 3.2f
+
+    /** Glasses are 16:9 or 16:10. An unfolded phone, which may lie by nature too, is nearly square. */
+    private const val LYING_RATIO = 1.5f
+
+    /** [naturalWidth] × [naturalHeight] as the device is built, however it is held right now. */
+    fun ownScreen(naturalWidth: Int, naturalHeight: Int): OwnScreen {
+        if (naturalWidth <= 0 || naturalHeight <= 0) return OwnScreen.UPRIGHT
+        val ratio = naturalWidth.toFloat() / naturalHeight
+        return when {
+            ratio >= ULTRA_WIDE_RATIO -> OwnScreen.ULTRA_WIDE
+            ratio >= LYING_RATIO -> OwnScreen.LYING
+            else -> OwnScreen.UPRIGHT
+        }
+    }
 
     fun pcLinkOutput(
         hidAttached: Boolean,
         panels: List<Panel>,
         television: Boolean,
-        primaryUltraWide: Boolean,
+        ownScreen: OwnScreen,
         primaryConfirmed: Boolean = false
     ): Output {
         if (panels.any(::isUsablePanel)) return Output.EXTERNAL
         if (hidAttached) return Output.HID
-        if (!television) return Output.NONE
         val primary = panels.firstOrNull { it.displayId == Display.DEFAULT_DISPLAY } ?: return Output.NONE
         // Same test as isUsablePanel: only OFF rules a panel out. A TV in a screensaver or doze
         // state is still the screen the session is on.
         if (primary.state == Display.STATE_OFF || (primary.flags and Display.FLAG_PRIVATE) != 0) return Output.NONE
-        return if (primaryUltraWide || primaryConfirmed) Output.PRIMARY else Output.ASK_PRIMARY
+        return when {
+            // No screen but the glasses' has this shape, whatever the device calls itself.
+            ownScreen == OwnScreen.ULTRA_WIDE -> Output.PRIMARY
+            // A phone never gets there, not even with an old answer in hand.
+            !television && ownScreen == OwnScreen.UPRIGHT -> Output.NONE
+            primaryConfirmed -> Output.PRIMARY
+            television -> Output.ASK_PRIMARY
+            // A second screen that is only asleep will be back.
+            panels.any { it.displayId != Display.DEFAULT_DISPLAY && (it.flags and Display.FLAG_PRIVATE) == 0 } -> Output.NONE
+            else -> Output.OFFER_PRIMARY
+        }
     }
 
     fun pcLinkOutput(context: Context, primaryConfirmed: Boolean = false): Output =
@@ -86,9 +123,15 @@ object GlassesPresence {
             hidAttached = GlassesController.anyAttached(context),
             panels = panels(context),
             television = TvFocus.isTelevision(context),
-            primaryUltraWide = DisplayUtils.isPrimaryUltraWide(context),
+            ownScreen = ownScreen(context),
             primaryConfirmed = primaryConfirmed
         )
+
+    /** The default display itself, not this window: half of a split phone can be 32:9 as well. */
+    fun ownScreen(context: Context): OwnScreen {
+        val (width, height) = DisplayUtils.naturalSize(context) ?: return OwnScreen.UPRIGHT
+        return ownScreen(width, height)
+    }
 
     /**
      * Every display this app can see, the phone's own included — [isUsablePanel] does the filtering,

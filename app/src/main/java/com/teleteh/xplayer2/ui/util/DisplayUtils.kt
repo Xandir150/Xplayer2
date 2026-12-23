@@ -7,6 +7,7 @@ import android.content.Intent
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.view.Display
+import android.view.Surface
 import android.content.pm.PackageManager
 
 object DisplayUtils {
@@ -20,6 +21,18 @@ object DisplayUtils {
     fun isPrimaryUltraWide(context: Context): Boolean {
         val m = context.resources.displayMetrics
         return m.heightPixels > 0 && m.widthPixels.toFloat() / m.heightPixels >= ULTRAWIDE_RATIO
+    }
+
+    /** Width and height of the device's own screen as it is built, however it is turned right now. */
+    fun naturalSize(context: Context): Pair<Int, Int>? = try {
+        val display = (context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager)
+            .getDisplay(Display.DEFAULT_DISPLAY)
+        val m = android.util.DisplayMetrics()
+        @Suppress("DEPRECATION") display.getRealMetrics(m)
+        val turned = display.rotation == Surface.ROTATION_90 || display.rotation == Surface.ROTATION_270
+        if (turned) m.heightPixels to m.widthPixels else m.widthPixels to m.heightPixels
+    } catch (_: Throwable) {
+        null
     }
 
     /** What [pickExternal] needs to know about a display — plain values, so it is JVM-testable. */

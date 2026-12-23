@@ -2,6 +2,7 @@ package com.teleteh.xplayer2.data.glasses
 
 import android.view.Display
 import com.teleteh.xplayer2.data.glasses.GlassesPresence.Output
+import com.teleteh.xplayer2.data.glasses.GlassesPresence.OwnScreen
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -103,26 +104,66 @@ class GlassesPresenceTest {
         )
     }
 
+    private val main = panel(displayId = Display.DEFAULT_DISPLAY)
+
+    private fun output(
+        own: OwnScreen, television: Boolean = false, confirmed: Boolean = false,
+        hid: Boolean = false, panels: List<GlassesPresence.Panel> = listOf(main)
+    ) = GlassesPresence.pcLinkOutput(hid, panels, television, own, confirmed)
+
     @Test
     fun `a TV with no HID can use a live primary screen automatically only in SBS`() {
-        val primary = listOf(panel(displayId = Display.DEFAULT_DISPLAY))
-        assertEquals(Output.PRIMARY, GlassesPresence.pcLinkOutput(false, primary, true, true))
-        assertEquals(Output.ASK_PRIMARY, GlassesPresence.pcLinkOutput(false, primary, true, false))
-        assertEquals(Output.PRIMARY, GlassesPresence.pcLinkOutput(false, primary, true, false, true))
-        assertEquals(Output.HID, GlassesPresence.pcLinkOutput(true, primary, true, false))
-        assertEquals(Output.EXTERNAL, GlassesPresence.pcLinkOutput(true, primary + panel(), true, true))
+        assertEquals(Output.PRIMARY, output(OwnScreen.ULTRA_WIDE, television = true))
+        for (own in listOf(OwnScreen.LYING, OwnScreen.UPRIGHT)) {
+            assertEquals(Output.ASK_PRIMARY, output(own, television = true))
+            assertEquals(Output.PRIMARY, output(own, television = true, confirmed = true))
+        }
+        assertEquals(Output.HID, output(OwnScreen.LYING, television = true, hid = true))
+        assertEquals(Output.EXTERNAL, output(OwnScreen.ULTRA_WIDE, television = true, hid = true, panels = listOf(main, panel())))
     }
 
     @Test
-    fun `primary selection cannot authorize phones or inactive displays`() {
-        val primary = panel(displayId = Display.DEFAULT_DISPLAY)
-        assertEquals(Output.NONE, GlassesPresence.pcLinkOutput(false, listOf(primary), false, true, true))
+    fun `glasses as the only screen of a device that is no TV are accepted in 3D and offered in 2D`() {
+        assertEquals(Output.PRIMARY, output(OwnScreen.ULTRA_WIDE))
+        assertEquals(Output.OFFER_PRIMARY, output(OwnScreen.LYING))
+        assertEquals(Output.PRIMARY, output(OwnScreen.LYING, confirmed = true))
+    }
+
+    @Test
+    fun `the offer is not made while there is another screen, even one that sleeps`() {
+        val asleep = panel(state = Display.STATE_OFF)
+        assertEquals(Output.NONE, output(OwnScreen.LYING, panels = listOf(main, asleep)))
+        assertEquals("a recorder's is no screen", Output.OFFER_PRIMARY,
+            output(OwnScreen.LYING, panels = listOf(main, panel(flags = Display.FLAG_PRIVATE))))
+    }
+
+    @Test
+    fun `an ordinary phone is never offered its own screen`() {
+        assertEquals(Output.NONE, output(OwnScreen.UPRIGHT))
+        assertEquals("nor by an old answer", Output.NONE, output(OwnScreen.UPRIGHT, confirmed = true))
+        assertEquals("the test phone", OwnScreen.UPRIGHT, GlassesPresence.ownScreen(1440, 3088))
+        assertEquals("a tall one", OwnScreen.UPRIGHT, GlassesPresence.ownScreen(1080, 2520))
+        assertEquals("unfolded", OwnScreen.UPRIGHT, GlassesPresence.ownScreen(2208, 1840))
+        assertEquals("unfolded twice", OwnScreen.UPRIGHT, GlassesPresence.ownScreen(2160, 1584))
+        assertEquals("unknown", OwnScreen.UPRIGHT, GlassesPresence.ownScreen(0, 0))
+    }
+
+    @Test
+    fun `what glasses report as a main screen`() {
+        assertEquals(OwnScreen.LYING, GlassesPresence.ownScreen(1920, 1080))
+        assertEquals(OwnScreen.LYING, GlassesPresence.ownScreen(1920, 1200))
+        assertEquals(OwnScreen.ULTRA_WIDE, GlassesPresence.ownScreen(3840, 1080))
+        assertEquals(OwnScreen.ULTRA_WIDE, GlassesPresence.ownScreen(3840, 1200))
+    }
+
+    @Test
+    fun `an inactive main screen is no output`() {
         for (screens in listOf(
             emptyList(),
-            listOf(primary.copy(state = Display.STATE_OFF)),
-            listOf(primary.copy(flags = Display.FLAG_PRIVATE))
+            listOf(main.copy(state = Display.STATE_OFF)),
+            listOf(main.copy(flags = Display.FLAG_PRIVATE))
         )) {
-            assertEquals(Output.NONE, GlassesPresence.pcLinkOutput(false, screens, true, true, true))
+            assertEquals(Output.NONE, output(OwnScreen.ULTRA_WIDE, television = true, confirmed = true, panels = screens))
         }
     }
 }

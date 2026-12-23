@@ -551,7 +551,7 @@ class PcConnectActivity : AppCompatActivity() {
         // Pairing needs no glasses, only the picture does. A PC that is paired has nothing left to
         // do here but show its picture.
         val pairing = storedPairingFor(server)
-        if (pairing != null && !requireGlasses()) {
+        if (pairing != null && !requireGlasses(server.host)) {
             hideOverlay()
             return
         }
@@ -666,7 +666,7 @@ class PcConnectActivity : AppCompatActivity() {
             is PairingOutcome.Success -> {
                 if (outcome.paired) refreshPairings() else touchPairing(outcome, target)
                 // Paired on a phone without glasses: that is all there is to do for now.
-                if (outcome.paired && !requireGlasses(justPaired = true)) backToList()
+                if (outcome.paired && !requireGlasses(target.host, justPaired = true)) backToList()
                 else handOff(target, outcome.serverId, outcome.serverName)
             }
 
@@ -787,7 +787,7 @@ class PcConnectActivity : AppCompatActivity() {
         // Last line: the exchange takes a moment, and the glasses can come off inside it. The
         // session is not started then, because there would be nowhere to put the desktop.
         val output = pcLinkOutput()
-        if (!requireGlasses(output)) {
+        if (!requireGlasses(server.host, output)) {
             backToList()
             return
         }
@@ -864,25 +864,27 @@ class PcConnectActivity : AppCompatActivity() {
     )
 
     private fun requireGlasses(
-        output: GlassesPresence.Output = pcLinkOutput(), justPaired: Boolean = false
+        host: String, output: GlassesPresence.Output = pcLinkOutput(), justPaired: Boolean = false
     ): Boolean {
-        if (output != GlassesPresence.Output.NONE && output != GlassesPresence.Output.ASK_PRIMARY) return true
+        when (output) {
+            GlassesPresence.Output.EXTERNAL, GlassesPresence.Output.HID, GlassesPresence.Output.PRIMARY -> return true
+            GlassesPresence.Output.ASK_PRIMARY, GlassesPresence.Output.OFFER_PRIMARY, GlassesPresence.Output.NONE -> Unit
+        }
         val title = getString(R.string.pclink_needs_glasses_title)
-        showMessageWithTitle(
-            if (justPaired) getString(R.string.pclink_paired_badge) + " · " + title else title,
-            R.string.pclink_needs_glasses_body
-        )
-        return false
-    }
-
-    private fun showMessageWithTitle(title: String, messageRes: Int) {
         promptDialog?.dismiss()
-        promptDialog = dialogBuilder()
-            .setTitle(title)
-            .setMessage(messageRes)
-            .setPositiveButton(android.R.string.ok, null)
+        val dialog = dialogBuilder()
+            .setTitle(if (justPaired) getString(R.string.pclink_paired_badge) + " · " + title else title)
+            .setMessage(R.string.pclink_needs_glasses_body)
             .setOnDismissListener { promptDialog = null }
-            .show()
+        if (output == GlassesPresence.Output.NONE) dialog.setPositiveButton(android.R.string.ok, null)
+        else dialog.setNegativeButton(R.string.common_cancel, null)
+            // The glasses may be this device's only screen. Asked once: the answer stays with this screen.
+            .setPositiveButton(R.string.pclink_use_primary) { _, _ ->
+                intent.putExtra(EXTRA_PCLINK_PRIMARY_SCREEN, true)
+                if (!connecting && !probing) probeAndConnect(host, R.string.pclink_paired_unreachable)
+            }
+        promptDialog = dialog.show()
+        return false
     }
 
     /** Where a ceremony is headed. [server] is null for an invite, whose ports we don't know yet. */
