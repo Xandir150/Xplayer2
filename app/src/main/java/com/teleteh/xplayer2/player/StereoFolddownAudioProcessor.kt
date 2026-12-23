@@ -67,10 +67,16 @@ class StereoFolddownAudioProcessor(
     var foldsSurround = false
         private set
 
-    /** True while surround goes on to the platform's spatialiser. */
+    /**
+     * True while surround goes on to the platform's spatialiser. A reset of the sink leaves it: the
+     * next [configure] decides, and until then an error of the output is still looked at by it.
+     */
     @Volatile
     var handsToSpatializer = false
         private set
+
+    /** Told on the audio thread when [handsToSpatializer] changes. */
+    var onHandOverChanged: () -> Unit = {}
 
     /** Channels of the 5.1 or 7.1 film the last [configure] saw, 0 for any other sound. */
     @Volatile
@@ -105,8 +111,13 @@ class StereoFolddownAudioProcessor(
 
     override fun onReset() {
         foldsSurround = false
-        handsToSpatializer = false
         surroundChannels = 0
+    }
+
+    private fun handOver(toSpatializer: Boolean) {
+        if (handsToSpatializer == toSpatializer) return
+        handsToSpatializer = toSpatializer
+        onHandOverChanged()
     }
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
@@ -137,7 +148,7 @@ class StereoFolddownAudioProcessor(
             return standAside(inputAudioFormat.channelCount, toSpatializer = true)
         }
         foldsSurround = true
-        handsToSpatializer = false
+        handOver(false)
         surroundChannels = inputAudioFormat.channelCount
         filmSurroundChannels = surroundChannels
         return AudioProcessor.AudioFormat(inputAudioFormat.sampleRate, 2, C.ENCODING_PCM_16BIT)
@@ -145,7 +156,7 @@ class StereoFolddownAudioProcessor(
 
     private fun standAside(surround: Int, toSpatializer: Boolean = false): AudioProcessor.AudioFormat {
         foldsSurround = false
-        handsToSpatializer = toSpatializer
+        handOver(toSpatializer)
         surroundChannels = surround
         filmSurroundChannels = surround
         return AudioProcessor.AudioFormat.NOT_SET

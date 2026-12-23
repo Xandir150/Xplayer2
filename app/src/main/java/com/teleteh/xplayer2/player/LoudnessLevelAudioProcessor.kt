@@ -34,6 +34,11 @@ internal fun filmSound(
  * Runs after [StereoFolddownAudioProcessor]. Surround that goes on to the platform's spatialiser
  * is measured and raised too, every speaker by the same amount. Surround that goes on to a
  * receiver is left alone: there the volume is the receiver's.
+ *
+ * All raises kept here are as our stereo mix would need them. Every speaker of surround gets
+ * [MIX_DOWN_DB] less, what the mix takes off all of them, so both ways have the same limits and a
+ * loud film is as loud through the spatialiser as mixed here. This counts on the spatialiser
+ * passing a speaker on at the level it came.
  */
 @UnstableApi
 class LoudnessLevelAudioProcessor(private val log: (String) -> Unit = {}) : BaseAudioProcessor() {
@@ -60,11 +65,19 @@ class LoudnessLevelAudioProcessor(private val log: (String) -> Unit = {}) : Base
     private var carriedDb = 0.0
 
     /**
-     * The raise a film that was fully measured keeps after a switch between the mix and surround,
-     * until the new measurement has heard as much. Not limited to the range of the gain, so that
-     * switching back and forth returns exactly where it was.
+     * A film that was fully measured keeps its raise after a switch between the mix and surround,
+     * until the new measurement has heard as much.
      */
-    private var keptDb: Double? = null
+    private var held = false
+
+    /** What the sound of this shape gets less than [filmDb] says, dB. */
+    private var downDb = 0.0
+
+    /** The user's boost for surround: the system's effect for it raises the front pair only. */
+    @Volatile
+    var surroundBoostDb = 0.0
+
+    private var boostDb = 0.0
 
     /** Another sound track: it is measured from the beginning. */
     fun startOver() {
@@ -88,26 +101,19 @@ class LoudnessLevelAudioProcessor(private val log: (String) -> Unit = {}) : Base
         // A jump in the film, or sound of another shape, keeps what is known about the film.
         // So does a reset: the sink is reset when the sound goes over to another output.
         val known = meter
+        downDb = if (channels > 2) MIX_DOWN_DB else 0.0
+        boostDb = if (channels > 2) surroundBoostDb else 0.0
         if (known != null && (known.channels > 2) == (channels > 2)) {
             known.flush(rate, channels)
         } else {
             // Our stereo mix and the surround itself are not measured on one scale: the film is
-            // measured anew. Until then it keeps the level it has, less or more by what the mix
-            // turns every speaker down.
-            val step = if (channels > 2) -MIX_DOWN_DB else MIX_DOWN_DB
-            // The raise the film really had: a wish beyond the limits of the gain was never heard.
-            val measured = filmDb.takeIf { known != null && known.heardSeconds >= PROOF_TO }
-            keptDb = (keptDb ?: measured)?.plus(step)
-            val kept = keptDb
-            if (kept != null || known != null && (known.heardSeconds >= FIRST_SECONDS || carriedDb > 0)) {
-                filmDb = (kept ?: (filmDb + step)).coerceIn(0.0, MAX_GAIN_DB)
-                sceneDb = (sceneDb + step).coerceIn(0.0, MAX_GAIN_DB)
-                level(minOf(filmDb, sceneDb))
-            }
+            // measured anew. Until then it keeps the raise it has.
+            if (known != null && known.heardSeconds >= PROOF_TO) held = true
             carriedDb = filmDb
-            settled = kept != null
+            settled = held
             meter = LoudnessMeter(rate, channels)
         }
+        level(minOf(filmDb, sceneDb))
         // A hit in the subwoofer channel turns down that channel only, not the talk.
         limiter = PeakLimiter(rate, channels, apart = if (channels > 2) LFE_CHANNEL else -1)
         glide = (1.0 / (rate * GLIDE_SECONDS)).toFloat()
@@ -131,12 +137,18 @@ class LoudnessLevelAudioProcessor(private val log: (String) -> Unit = {}) : Base
             meter = LoudnessMeter(inputAudioFormat.sampleRate, channels)
             filmDb = 0.0
             carriedDb = 0.0
-            keptDb = null
+            held = false
             level(0.0)
             settled = false
         }
         val meter = meter ?: return
         val limiter = limiter ?: return
+        // Changed during the film, it glides like any other step.
+        val boost = if (channels > 2) surroundBoostDb else 0.0
+        if (boost != boostDb) {
+            boostDb = boost
+            level(minOf(filmDb, sceneDb))
+        }
         val out = replaceOutputBuffer(frames * 2 * channels)
         val src = inputBuffer.order(ByteOrder.nativeOrder()).asShortBuffer()
         var i = 0
@@ -165,24 +177,25 @@ class LoudnessLevelAudioProcessor(private val log: (String) -> Unit = {}) : Base
         // The first seconds are often quieter than the film: the full raise takes some proof.
         val proof = ((meter.heardSeconds - PROOF_FROM) / (PROOF_TO - PROOF_FROM)).coerceIn(0.0, 1.0)
         val most = maxOf(EARLY_GAIN_DB + (MAX_GAIN_DB - EARLY_GAIN_DB) * proof, carriedDb)
-        val wantedDb = minOf(TARGET_LUFS - loudness, most).coerceAtLeast(0.0)
-        if (meter.heardSeconds >= PROOF_TO) keptDb = null
+        val wantedDb = minOf(TARGET_LUFS - loudness + downDb, most).coerceAtLeast(0.0)
+        if (meter.heardSeconds >= PROOF_TO) held = false
         // A kept level stands still: a few seconds after a switch say little about the film.
-        if (keptDb == null) {
+        if (!held) {
             val up = if (settled) SLOW_UP_DB else FIRST_UP_DB
             filmDb = wantedDb.coerceIn(filmDb - DOWN_DB, filmDb + up)
         }
         // A scene that is loud by itself is not raised beyond what loud scenes have.
-        sceneDb = (TARGET_LUFS + LOUD_SCENE_LU - meter.sceneLoudness()).coerceIn(0.0, MAX_GAIN_DB)
+        sceneDb = (TARGET_LUFS + LOUD_SCENE_LU - meter.sceneLoudness() + downDb).coerceIn(0.0, MAX_GAIN_DB)
             .coerceIn(sceneDb - SCENE_DOWN_DB, sceneDb + SCENE_UP_DB)
         level(minOf(filmDb, sceneDb))
         if (!settled && proof == 1.0 && abs(filmDb - wantedDb) < 0.01) {
             settled = true
-            log("The film is at %.1f LUFS, raised by %.1f dB".format(java.util.Locale.ROOT, loudness, filmDb))
+            log("The film is at %.1f LUFS, raised by %.1f dB".format(java.util.Locale.ROOT, loudness, filmDb - downDb))
         }
     }
 
-    private fun level(db: Double) {
+    private fun level(raise: Double) {
+        val db = raise - downDb + boostDb
         gain = if (db == 0.0) 1f else 10.0.pow(db / 20).toFloat()
     }
 

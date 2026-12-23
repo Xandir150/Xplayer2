@@ -9,6 +9,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.log10
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -212,6 +213,11 @@ class FilmSoundTest {
     /** The film's sound the way the player sets it up; a switch during a film is a new [setUp]. */
     private class Sound(private val rate: Int, private val receiver: Boolean = false) {
         var spatial = true
+        var boost = 0.0
+            set(value) {
+                field = value
+                level.surroundBoostDb = value
+            }
         private val fold = StereoFolddownAudioProcessor({ receiver }, { _, _ -> spatial })
         private val level = LoudnessLevelAudioProcessor()
         private val chain = filmSound(fold, level)
@@ -346,6 +352,77 @@ class FilmSoundTest {
         sound.setUp(6)
         val out = sound.play(x, 6)
         assertEquals(each, rms(out, 0, 6, 10, 19) / rms(x, 0, 6, 10, 19), each * 0.05)
+        // Nor later, when the new measurement has its say.
+        assertEquals(each, rms(out, 0, 6, 50, 59) / rms(x, 0, 6, 50, 59), each * 0.05)
+    }
+
+    @Test
+    fun `a film is raised alike whether it starts mixed here or spatialised`() {
+        // Too quiet for the full raise, in between, and loud enough to be left as it is.
+        for (db in listOf(-32.0, -24.0, -17.0, -8.0)) {
+            val x = film(60, db, 6, listOf(0, 1, 2, 4, 5))
+            fun raise(spatial: Boolean): Double {
+                val sound = Sound(rate).apply { this.spatial = spatial; setUp(6) }
+                return rms(sound.play(x, 6), 0, sound.channelsOut, 50, 59) / rms(x, 0, 6, 50, 59)
+            }
+            // The mix takes 4.6 dB off every speaker, and in one ear of it are three of them.
+            val mixed = raise(false) / sqrt(2.0)
+            // The loudness of a mix and of its speakers differ by what is in them: 2 dB at most.
+            val spatial = raise(true)
+            assertTrue("at $db dB: mixed $mixed, spatialised $spatial", abs(20 * log10(spatial / mixed)) < 2.0)
+        }
+    }
+
+    @Test
+    fun `the boost reaches every speaker on the way to the spatialiser`() {
+        for (channels in listOf(6, 8)) {
+            val x = film(20, -34.0, channels, every.take(channels))
+            fun play(boost: Double) = Sound(rate).apply { this.boost = boost; setUp(channels) }.play(x, channels)
+            val plain = play(0.0)
+            val boosted = play(6.0)
+            for (c in 0 until channels) {
+                val more = 20 * log10(rms(boosted, c, channels, 5, 15) / rms(plain, c, channels, 5, 15))
+                assertEquals("speaker $c of $channels", 6.0, more, 0.1)
+            }
+        }
+    }
+
+    @Test
+    fun `the boost changed during a film is heard, and our mix is not boosted twice`() {
+        val x = film(20, -34.0, 6, every.take(6))
+        // The raise of the film grows by itself: compared with the same film without the boost.
+        val sound = Sound(rate).apply { setUp(6) }
+        val plain = Sound(rate).apply { setUp(6) }
+        sound.play(x, 6)
+        plain.play(x, 6)
+        sound.boost = 6.0
+        val more = 20 * log10(rms(sound.play(x, 6), 0, 6, 5, 15) / rms(plain.play(x, 6), 0, 6, 5, 15))
+        assertEquals(6.0, more, 0.1)
+
+        fun mixed(boost: Double) = Sound(rate).apply { this.boost = boost; spatial = false; setUp(6) }.play(x, 6)
+        assertTrue(mixed(0.0).contentEquals(mixed(6.0)))
+    }
+
+    @Test
+    fun `the way the sound goes is told when it changes`() {
+        var spatial = false
+        var told = 0
+        val fold = StereoFolddownAudioProcessor({ false }, { _, _ -> spatial })
+        fold.onHandOverChanged = { told++ }
+        val surround = AudioProcessor.AudioFormat(rate, 6, C.ENCODING_PCM_16BIT)
+        fold.configure(surround)
+        assertEquals(0, told)
+        spatial = true
+        fold.configure(surround)
+        fold.configure(surround)
+        assertEquals(1, told)
+        // The sink is set up anew: nothing has changed until it says so.
+        fold.reset()
+        assertEquals(1, told)
+        assertTrue(fold.handsToSpatializer)
+        fold.configure(AudioProcessor.AudioFormat(rate, 2, C.ENCODING_PCM_16BIT))
+        assertEquals(2, told)
+        assertTrue(!fold.handsToSpatializer)
     }
 
     @Test
