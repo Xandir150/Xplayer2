@@ -94,6 +94,24 @@ class HeadLeanTest {
     }
 
     @Test
+    fun `coming back while one screen gives way to another is not a gesture`() {
+        stay(1_000)
+        assertEquals(listOf(HeadLean.Side.LEFT), move(-30f, 300) + stay(700))
+        now += 900 // the next screen is being built, nobody looks at the head
+        assertTrue((stay(300) + move(0f, 400) + stay(3_000)).isEmpty())
+        assertEquals(listOf(HeadLean.Side.RIGHT), move(30f, 300) + stay(1_000))
+    }
+
+    @Test
+    fun `a hold does not count the time nobody looked`() {
+        stay(1_000)
+        move(30f, 300)
+        now += 1_500
+        assertTrue(stay(400).isEmpty())
+        assertEquals(listOf(HeadLean.Side.RIGHT), stay(500))
+    }
+
+    @Test
     fun `lying down and getting up at any speed does nothing`() {
         for (ms in listOf(400L, 800L, 1_200L, 1_500L, 2_000L, 3_000L)) {
             stay(3_500)

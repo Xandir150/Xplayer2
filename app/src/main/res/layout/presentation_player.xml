@@ -29,25 +29,25 @@
                 app:surface_type="none"
                 app:use_controller="true"
                 app:show_buffering="when_playing"
-                app:played_color="@color/brand_accent"
-                app:scrubber_color="@color/brand_accent" />
+                app:animation_enabled="false"
+                app:controller_layout_id="@layout/glasses_player_controls" />
 
-            <!-- What a viewer in the glasses has to know and only the phone would say. -->
+            <!-- What a viewer in the glasses has to know and only the phone would say. Above the time. -->
             <TextView
                 android:id="@+id/presentationNote"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="bottom|center_horizontal"
                 android:layout_marginHorizontal="48dp"
-                android:layout_marginBottom="140dp"
+                android:layout_marginBottom="100dp"
                 android:background="@drawable/bg_glasses_note"
                 android:ellipsize="end"
                 android:gravity="center"
                 android:maxLines="4"
-                android:paddingHorizontal="28dp"
-                android:paddingVertical="14dp"
+                android:paddingHorizontal="22dp"
+                android:paddingVertical="11dp"
                 android:textColor="#FFFFFF"
-                android:textSize="32sp"
+                android:textSize="24sp"
                 android:visibility="gone" />
 
         </FrameLayout>

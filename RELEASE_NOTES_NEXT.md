@@ -23,6 +23,7 @@
 - 3D films without a tag in the name are recognised from the picture.
 - 2D→3D is deeper than before, and the remote has a new depth control (100 to 225%), asked for in issue 13.
 - On the phone held upright, a 3D film is shown as one normal picture.
+- A new 2D→3D model now arrives by itself, without an app update.
 
 ## Screen that stays in place (3DoF)
 
@@ -53,8 +54,8 @@
 - The same link can be opened again after the film was closed.
 - Back from a film opened in a VK, Yandex Disk or Mail list returns to that list.
 - Films run more evenly in the glasses: each frame is shown at its own moment.
-- A film from a media server, a network drive or a link is held up to a minute ahead, so a short
-  pause of the network does not stop it. A film from your home network that did stop gathers
+- A film from the network (media server, network drive, link, VK, YouTube and so on) is held up
+  to a minute ahead, so a short pause of the network does not stop it. A film from your home network that did stop gathers
   10 seconds before it goes on.
 - Streams with several qualities (YouTube, VK, OK, Yandex Disk, HLS and DASH links) start at once
   in a smaller picture and get sharper in a few seconds, as fast as your link allows. In VK, OK and

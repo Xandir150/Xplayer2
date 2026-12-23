@@ -177,6 +177,8 @@ class RemoteControlActivity : AppCompatActivity() {
         btnPlayPause = findViewById(R.id.btnPlayPause)
         btnFormat = findViewById(R.id.btnFormat)
         btnAudio = findViewById(R.id.btnAudio)
+        findViewById<com.teleteh.xplayer2.ui.fold.RemoteActionRow>(R.id.rowSwitches).preferredSide =
+            (16 * resources.displayMetrics.density).toInt()
         btnSubtitle = findViewById(R.id.btnSubtitle)
         btnHeadLock = findViewById(R.id.btnHeadLock)
         btnRecenter = findViewById(R.id.btnRecenter)
@@ -719,6 +721,14 @@ class RemoteControlActivity : AppCompatActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
+    /** Volume and the buttons of a headset: found by feel, so nobody presses them to light the screen. */
+    private fun worksBlind(keyCode: Int): Boolean = when (keyCode) {
+        KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE,
+        KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK,
+        KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> true
+        else -> false
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         // D-pad / remote-key equivalent of the touch handler above: keep the dim timer from
         // firing while the user is navigating, and wake on the first key when already dimmed.
@@ -726,13 +736,10 @@ class RemoteControlActivity : AppCompatActivity() {
         // appears frozen.
         if (lockOverlay.isLocked) {
             // Volume still works from the pocket; everything else waits for the unlock.
-            return when (event.keyCode) {
-                KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE,
-                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK ->
-                    super.dispatchKeyEvent(event)
-                else -> true
-            }
+            return if (worksBlind(event.keyCode)) super.dispatchKeyEvent(event) else true
         }
+        // These need no lit screen, and the first press must not be lost on waking it.
+        if (dim.isDimmed && worksBlind(event.keyCode)) return super.dispatchKeyEvent(event)
         if (event.action == KeyEvent.ACTION_DOWN) {
             if (dim.isDimmed) {
                 dim.wake()
@@ -918,7 +925,7 @@ class RemoteControlActivity : AppCompatActivity() {
             format += ", " + getString(R.string.remote_depth, player.lazy3dStrength())
         }
         val glasses = player.glassesModeLabel()
-        btnFormat.text = if (glasses != null) "$format\n${getString(R.string.remote_glasses, glasses)}" else format
+        btnFormat.text = if (glasses != null) twoLines(format, getString(R.string.remote_glasses, glasses)) else format
 
         val boost = player.selectedVolumeBoost()
         btnAudio.text = if (boost > 0) {
@@ -1003,6 +1010,19 @@ class RemoteControlActivity : AppCompatActivity() {
         else String.format("%d:%02d", m, s)
     }
     
+    /** The second line is the quieter one. */
+    private fun twoLines(first: String, second: String) = android.text.SpannableString("$first\n$second").apply {
+        val from = first.length + 1
+        val flags = android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        setSpan(android.text.style.RelativeSizeSpan(0.87f), from, length, flags)
+        setSpan(
+            android.text.style.ForegroundColorSpan(
+                androidx.core.content.ContextCompat.getColor(this@RemoteControlActivity, R.color.rc_secondary)
+            ),
+            from, length, flags
+        )
+    }
+
     /** One sheet at a time; its content follows the player until it leaves. */
     private fun showSheet(title: Int, content: ChoiceSheet.(PlayerActivity) -> Unit) {
         if (PlayerActivity.currentInstance == null || sheet != null) return

@@ -266,7 +266,10 @@ class ChoiceSheet(private val host: Context, private val title: CharSequence?) :
         label: CharSequence, checked: Boolean, key: String = "$label", icon: Int = 0, onToggle: () -> Unit
     ) = apply {
         signature.append("toggle|$label|$checked\n")
+        val afterOptions = rows.getChildAt(rows.childCount - 1) is RemoteActionRow
         val row = row(label, icon)
+        // Lit, the row and the button over it would run into each other.
+        if (afterOptions) (row.layoutParams as LinearLayout.LayoutParams).topMargin = dp(8)
         row.tag = "toggle:$key"
         if (checked) mark(row)
         describe(row, android.widget.Switch::class.java.name, checked)

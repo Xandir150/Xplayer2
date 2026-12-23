@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dark only where the time stands: the film stays visible while it is paused. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient android:angle="90" android:centerY="0.16" android:startColor="#CC000000"
+        android:centerColor="#26000000" android:endColor="#00000000" />
+</shape>

@@ -1,5 +1,6 @@
 package com.teleteh.xplayer2
 
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -42,11 +43,11 @@ import com.teleteh.xplayer2.player.PlayerActivity
 import com.teleteh.xplayer2.player.StereoEyeSwap
 import com.teleteh.xplayer2.player.StereoEyeSwapIcon
 import com.teleteh.xplayer2.data.RecentEntry
-import com.teleteh.xplayer2.data.RecentStore
 import com.teleteh.xplayer2.data.SourceType
-import com.teleteh.xplayer2.player.HeadLean
 import com.teleteh.xplayer2.player.MenuMirrorPresentation
 import com.teleteh.xplayer2.ui.MainPagerAdapter
+import com.teleteh.xplayer2.ui.glasses.HeadMenu
+import com.teleteh.xplayer2.ui.recent.RecentAdapter
 import com.teleteh.xplayer2.ui.nav.BarClearance
 import com.teleteh.xplayer2.ui.util.DisplayUtils
 import kotlinx.coroutines.Dispatchers
@@ -61,40 +62,28 @@ import android.view.MotionEvent
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
+import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
-    private val glasses: GlassesController by lazy {
-        // One per process: a second instance of this activity (a theme or language change recreates
-        // it) with a controller of its own would claim the USB interfaces away from the player.
-        glassesControllerForPlayback
-            ?: GlassesController(applicationContext).also { glassesControllerForPlayback = it }
-    }
-    // Per instance: while the activity is recreated, the old one stops after the new one has started.
-    private val imuOwner = "menu@${System.identityHashCode(this)}"
+    private val glasses: GlassesController by lazy { sharedGlasses(this) }
     private var glassesMenuItem: MenuItem? = null
     // The swap-eyes switch just left of it — see updateSwapEyesMenu.
     private var swapEyesMenuItem: MenuItem? = null
 
-    // Glasses menu on the external (glasses) display: while we're in the main section the goggles
-    // would otherwise just mirror the phone UI (wrong per-eye on the ultra-wide 3D panel), so on an
-    // ultra-wide external display we put up our own menu that reflects the phone's focused item.
-    // Shown while MainActivity is foreground; PlayerActivity takes the display over when a film starts.
+    /** Our page on the glasses in 3D mode, see [HeadMenu]. */
+    private lateinit var headMenu: HeadMenu
     private val displayManager: DisplayManager? by lazy { getSystemService(DisplayManager::class.java) }
-    private var menuPresentation: MenuMirrorPresentation? = null
-    private var glassesRows: List<MenuMirrorPresentation.Row> = emptyList()
-    private var glassesTab = -1
+    // The history as the glasses show it, and the phone's list it was made from.
+    private var historyRows: List<MenuMirrorPresentation.Row> = emptyList()
+    private var historyFilms: List<RecentEntry> = emptyList()
     private val displayListener = object : DisplayManager.DisplayListener {
-        override fun onDisplayAdded(displayId: Int) { reconcileGlassesMenu(); glasses.refreshDisplayMode() }
-        override fun onDisplayRemoved(displayId: Int) = reconcileGlassesMenu()
+        override fun onDisplayAdded(displayId: Int) = glasses.refreshDisplayMode()
+        override fun onDisplayRemoved(displayId: Int) = Unit
         override fun onDisplayChanged(displayId: Int) {
-            reconcileGlassesMenu()
-            // Our listener may run before the presentation's own, which cancels it when the panel
-            // changed shape. Look again once that has happened.
-            scheduleMenuRecheck()
             // The panel just renegotiated its mode (this fires on the exact "external display
             // connected/changed" event, e.g. right after a manual switch causes it to re-EDID) —
             // the toolbar chip was otherwise only catching up on the NEXT onResume/onStart, so a
@@ -103,8 +92,6 @@ class MainActivity : AppCompatActivity() {
             android.os.Handler(mainLooper).postDelayed({ glasses.refreshDisplayMode() }, 300)
         }
     }
-    private val glassesFocusListener =
-        android.view.ViewTreeObserver.OnGlobalFocusChangeListener { _, _ -> pushGlassesMenu() }
     private val glassesPageCallback = object : ViewPager2.OnPageChangeCallback() {
         override fun onPageSelected(position: Int) {
             // Every page pages by swipe. The two that host swipe-to-delete rows take the
@@ -112,108 +99,7 @@ class MainActivity : AppCompatActivity() {
             // whole page giving paging up, which is what left the empty space below the last row
             // doing nothing at all.
             binding.viewPager.isUserInputEnabled = true
-            refreshGlassesMenu()
-        }
-    }
-    // Head-as-D-pad: a nod past the threshold fires one DPAD_UP/DOWN into the phone's focus engine,
-    // which moves the focused row (and the glasses highlight follows). Ratchets: re-arms near neutral.
-    // Head-as-D-pad from RAW gyro rates (deg/s) — drift-free, high thresholds ignore small moves.
-    // A real nod is "tilt + return" (you can't hold the head tilted), so the RETURN spike (opposite
-    // direction, right after a step) is suppressed for gestureReturnNs — only the intended direction
-    // steps. Same-direction repeats are allowed after gestureMinGapNs. Pitch (gx): down(+)->FOCUS_DOWN,
-    // up(-)->FOCUS_UP. Yaw (gz): left(+)->previous tab, right(-)->next tab.
-    private val nodRateDps = 50f
-    private val turnRateDps = 80f
-    private val gestureMinGapNs = 250_000_000L   // debounce: ignore the rest of one spike
-    private val gestureReturnNs = 850_000_000L   // ignore the opposite "return to neutral" motion
-    private val gestureHandler = android.os.Handler(android.os.Looper.getMainLooper())
-    private var pitchDir = 0
-    private var pitchFireNs = 0L
-    private var yawDir = 0
-    private var yawFireNs = 0L
-    // The lean to a shoulder starts the row or goes back, once it is held: see HeadLean.
-    private val headLean = HeadLean()
-    private var lastImuNs = 0L
-    private var contentIn = CONTENT_TICKS
-    // The row the head has selected where the phone gives rows no focus (after a touch it does not).
-    private var headRow: java.lang.ref.WeakReference<View>? = null
-    private var imuAskIn = IMU_ASK_TICKS
-    private var imuAskEvery = IMU_ASK_TICKS
-    private val gestureTick = object : Runnable {
-        override fun run() {
-            if (menuPresentation == null) return
-            // "Still wanted", every 2 s: the stream can die on its own (a mode switch re-enumerates
-            // the glasses), and only a new request starts it again. Free while it runs. Glasses that
-            // never send anything are asked less and less often: each try is a sweep of USB commands.
-            if (--imuAskIn <= 0) {
-                imuAskEvery = if (glasses.latestImuDebug() != null) IMU_ASK_TICKS
-                    else (imuAskEvery * 2).coerceAtMost(IMU_ASK_MAX_TICKS)
-                imuAskIn = imuAskEvery
-                glasses.setImuStreaming(true, imuOwner)
-            }
-            // A page fills in after it is shown (a scan, a folder, the first layout), and no focus
-            // moves when it does. Costs a walk over the page; the menu is drawn only on a change.
-            if (--contentIn <= 0) {
-                contentIn = CONTENT_TICKS
-                pushGlassesMenu()
-            }
-            val imu = glasses.latestImuDebug()
-            val now = System.nanoTime()
-            val pres = menuPresentation
-            if (imu != null) {
-                lastImuNs = now
-                pres?.setHeadControl(true)
-                readHead(imu, now)
-            } else {
-                // A pause in the readings: nothing half done may go on from the other side of it.
-                headLean.reset()
-                pres?.showHold(null, 0f)
-                if (now - lastImuNs > HEAD_LOST_NS) pres?.setHeadControl(false)
-            }
-            gestureHandler.postDelayed(this, 50)
-        }
-    }
-
-    /** One look at the head, 20 times a second: rates in deg/s, see the thresholds above. */
-    private fun readHead(imu: FloatArray, now: Long) {
-        val lean = glasses.leanDegrees()
-        val held = if (lean != null) headLean.update(lean[0], lean[1], now / 1_000_000L) else { headLean.reset(); null }
-        menuPresentation?.showHold(headLean.side, headLean.progress)
-        when (held) {
-            HeadLean.Side.RIGHT -> {
-                menuPresentation?.showGesture(MenuMirrorPresentation.Hint.START, "✔")
-                selectFocused()
-                return
-            }
-            HeadLean.Side.LEFT -> {
-                menuPresentation?.showGesture(MenuMirrorPresentation.Hint.BACK, "↩")
-                goBack()
-                return
-            }
-            null -> Unit
-        }
-        // On the way to a shoulder the head also nods and turns a little.
-        if (headLean.busy) return
-        val gx = imu[0] // pitch rate
-        val gy = imu[1] // roll rate
-        val gz = imu[2] // yaw rate
-        val pdir = if (gx > nodRateDps) 1 else if (gx < -nodRateDps) -1 else 0
-        if (pdir != 0 && now - pitchFireNs > gestureMinGapNs &&
-            !(pdir == -pitchDir && now - pitchFireNs < gestureReturnNs)
-        ) {
-            stepFocus(if (pdir > 0) View.FOCUS_DOWN else View.FOCUS_UP)
-            menuPresentation?.showGesture(MenuMirrorPresentation.Hint.SCROLL, if (pdir > 0) "▼" else "▲")
-            pitchDir = pdir; pitchFireNs = now
-        }
-        // Yaw (turn) -> paging, only when yaw dominates roll (a head tilt often adds yaw).
-        val ydir = if (gz > turnRateDps && kotlin.math.abs(gz) > kotlin.math.abs(gy)) 1
-            else if (gz < -turnRateDps && kotlin.math.abs(gz) > kotlin.math.abs(gy)) -1 else 0
-        if (ydir != 0 && now - yawFireNs > gestureMinGapNs &&
-            !(ydir == -yawDir && now - yawFireNs < gestureReturnNs)
-        ) {
-            switchTab(if (ydir > 0) -1 else 1) // turn left -> previous tab, right -> next
-            menuPresentation?.showGesture(MenuMirrorPresentation.Hint.TABS, if (ydir > 0) "◀" else "▶")
-            yawDir = ydir; yawFireNs = now
+            headMenu.refresh()
         }
     }
 
@@ -308,8 +194,10 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        prefetchDepthModelIfNeeded()
+        // The first copy, or a newly published one. Never over a metered or unknown network.
+        DepthModelManager.keepCurrent(this)
         registerDoubleBackToExit()
+        headMenu = HeadMenu.attach(this, headMenuPage)
         selectTabFromIntent(intent)
     }
 
@@ -419,14 +307,6 @@ class MainActivity : AppCompatActivity() {
         // user back to this tab all over again.
         intent.removeExtra(EXTRA_TAB)
         binding.viewPager.setCurrentItem(tab, false)
-    }
-
-    /** Keep the first 2D session free of automatic downloads on a metered or unknown network. */
-    private fun prefetchDepthModelIfNeeded() {
-        lifecycleScope.launch(Dispatchers.IO) {
-            val mgr = DepthModelManager(applicationContext)
-            if (!mgr.isAvailable() && mgr.canDownloadAutomatically()) mgr.ensureAvailable()
-        }
     }
 
     // --- Android TV / D-pad keyboard navigation ---
@@ -705,46 +585,24 @@ class MainActivity : AppCompatActivity() {
         // xbx a01 / a01+: say how to turn on 3D with the glasses' own button, once per plug-in.
         com.teleteh.xplayer2.ui.XbxGuide.maybeShowOnConnect(this, glasses)
     }
-    private val menuRecheck = Runnable { reconcileGlassesMenu() }
-    private var menuRetries = 0
-    private val panelReleased: () -> Unit = { scheduleMenuRecheck() }
-
-    /** Late enough for a player that only swaps its presentation to have the new one up. */
-    private fun scheduleMenuRecheck() {
-        gestureHandler.removeCallbacks(menuRecheck)
-        gestureHandler.postDelayed(menuRecheck, MENU_RECHECK_MS)
-    }
-
     override fun onStart() {
         super.onStart()
-        menuRetries = 0
         glasses.setListener(glassesListener)
-        GlassesStage.onPanelReleased = panelReleased
         glasses.register()
         // Ask the panel what mode it's ACTUALLY in (not what we last remember sending) — covers
         // app restart and this screen being (re)entered while already connected.
         glasses.refreshDisplayMode()
-        // Show our menu on the glasses while we're the foreground (browsing) screen, and react to
-        // the goggles being plugged/unplugged, tab switches, and focus moves (to keep it in sync).
         displayManager?.registerDisplayListener(displayListener, null)
-        binding.root.viewTreeObserver.addOnGlobalFocusChangeListener(glassesFocusListener)
         binding.viewPager.registerOnPageChangeCallback(glassesPageCallback)
-        reconcileGlassesMenu()
     }
 
     override fun onStop() {
         super.onStop()
         // A newer instance may have started already, and then both are its own.
         glasses.clearListener(glassesListener)
-        if (GlassesStage.onPanelReleased === panelReleased) GlassesStage.onPanelReleased = null
-        gestureHandler.removeCallbacks(menuRecheck)
         glasses.unregister()
-        // Give the external display back (PlayerActivity will put video on it, or it returns to
-        // mirroring once nothing owns it).
         displayManager?.unregisterDisplayListener(displayListener)
-        binding.root.viewTreeObserver.removeOnGlobalFocusChangeListener(glassesFocusListener)
         binding.viewPager.unregisterOnPageChangeCallback(glassesPageCallback)
-        dismissGlassesMenu()
     }
 
     override fun onResume() {
@@ -753,7 +611,7 @@ class MainActivity : AppCompatActivity() {
         GlassesStage.endFilm()
         // PlayerActivity might have come and gone in the background; re-evaluate enabled state.
         updateGlassesMenu()
-        refreshGlassesMenu()
+        headMenu.refresh()
         // Re-query the panel's actual mode every time this screen becomes visible again — e.g. the
         // user switched via the head-gesture menu or PlayerActivity while we were backgrounded, or
         // the glasses were unplugged/replugged (which resets the panel to 2D).
@@ -761,51 +619,6 @@ class MainActivity : AppCompatActivity() {
         // And finish any half-done bring-up we already have permission for (e.g. the VITURE SDK
         // grant landed while we were paused behind the system dialog). Never prompts.
         glasses.reprobeIfPermitted()
-    }
-
-    /**
-     * Put our menu up on the external (glasses) display if an ultra-wide one is present, or take it
-     * down if the display went away. Idempotent — safe to call on every display event.
-     */
-    private fun reconcileGlassesMenu() {
-        val ext = DisplayUtils.findUltraWideExternalDisplay(this)
-        // A film that is just ending or a desktop still has the panel; onPanelReleased follows.
-        if (ext == null || GlassesStage.panelInUse) { dismissGlassesMenu(); return }
-        // `isShowing`: the system cancels a presentation whose display went away or changed shape, and
-        // the display can come back under the same id.
-        if (menuPresentation?.isShowing == true && menuPresentation?.display?.displayId == ext.displayId) {
-            refreshGlassesMenu()
-            return
-        }
-        dismissGlassesMenu()
-        var menu: MenuMirrorPresentation? = null
-        try {
-            menu = MenuMirrorPresentation(this, ext) { glasses.latestImuDebug() }
-            menu.show()
-            menuPresentation = menu
-            menuRetries = 0
-            refreshGlassesMenu()
-            startGestureLoop()
-        } catch (t: Throwable) {
-            android.util.Log.w("MainActivity", "Menu presentation failed: ${t.message}")
-            menu?.release()
-            dismissGlassesMenu()
-            // Android 17 allows one presentation per display, and the player's may still be going.
-            if (menuRetries++ < MENU_MAX_RETRIES) scheduleMenuRecheck()
-        }
-    }
-
-    private fun dismissGlassesMenu() {
-        stopGestureLoop()
-        try { menuPresentation?.dismiss() } catch (_: Throwable) {}
-        menuPresentation = null
-    }
-
-    /** Force a rebuild of the current tab's rows on the next push, then push + ensure a focused row. */
-    private fun refreshGlassesMenu() {
-        glassesTab = -1
-        pushGlassesMenu()
-        ensureGlassesRowFocused()
     }
 
     /**
@@ -820,173 +633,98 @@ class MainActivity : AppCompatActivity() {
         else -> getString(R.string.tab_pc_mirror)
     }
 
-    /** Reflect the phone's current tab + focused row onto the glasses menu (no-op if not shown). */
-    private fun pushGlassesMenu() {
-        val pres = menuPresentation ?: return
-        val tab = binding.viewPager.currentItem
-        val title = tabTitle(tab)
-        val emptyRecent = currentFragmentView()?.findViewById<View>(R.id.emptyRecent)?.isShown == true
-        if (tab == MainPages.RECENT && !emptyRecent) {
-            // Recent: rich data rows (icon + title + position + stereo chip), cached per tab.
-            if (tab != glassesTab) {
-                glassesTab = tab
-                glassesRows = RecentStore(this).getAll().map { e ->
-                    val st = e.sourceType ?: RecentEntry.detectSourceType(android.net.Uri.parse(e.uri))
-                    val icon = when (st) {
-                        SourceType.VK -> R.drawable.ic_source_vk
-                        SourceType.OK -> R.drawable.ic_source_ok
-                        SourceType.LOCAL -> R.drawable.ic_source_local
-                        SourceType.NETWORK -> R.drawable.ic_source_network
-                        SourceType.YANDEX -> R.drawable.ic_source_yadisk
-                        SourceType.MAILRU -> R.drawable.ic_source_mailru
-                        else -> R.drawable.ic_source_unknown
-                    }
-                    val chip = when {
-                        e.stereoMode == 2 || e.framePacking == 3 -> getString(R.string.menu_stereo_short)
-                        e.stereoMode == 1 || e.framePacking == 4 -> getString(R.string.remote_ou_to_sbs)
-                        else -> null
-                    }
-                    val status = if (e.completed) getString(R.string.recent_completed)
-                        else getString(R.string.recent_position_prefix) + fmtMs(e.lastPositionMs)
-                    val sub = status +
-                        if (e.durationMs > 0) " / " + fmtMs(e.durationMs) else ""
-                    MenuMirrorPresentation.Row(e.title, sub, icon, chip)
-                }
+    /** What the glasses show of us: the current tab and its rows. */
+    private val headMenuPage = object : HeadMenu.Page {
+        override val title: CharSequence get() = tabTitle(binding.viewPager.currentItem)
+        override val turns get() = true
+
+        override fun content(): View? = currentFragmentView()
+
+        /**
+         * An address is typed on the phone, and a file is chosen there: the system's picker takes the
+         * head's menu away. "Open" is a choice once there is an address.
+         */
+        override fun offers(control: View): Boolean = when {
+            control is EditText || control.id == R.id.btnOpenFile || control.id == R.id.btnRecentOpen -> false
+            control.id == R.id.btnOpenUrl ->
+                !currentFragmentView()?.findViewById<EditText>(R.id.etUrl)?.text.isNullOrBlank()
+            else -> true
+        }
+
+        /** The history with all its films and what is known of them, not only what fits on the phone. */
+        override fun rows(): Pair<List<MenuMirrorPresentation.Row>, Int>? {
+            val page = currentFragmentView()
+            val empty = page?.findViewById<View>(R.id.emptyRecent)?.isShown == true
+            if (binding.viewPager.currentItem != MainPages.RECENT || empty) return null
+            val list = page?.findViewById<RecyclerView?>(R.id.rvRecent)
+            // The films of the phone's list as it is now: one may be deleted there, or brought back.
+            val films = (list?.adapter as? RecentAdapter)?.currentList.orEmpty()
+            if (films !== historyFilms) {
+                historyRows = films.map(::historyRow)
+                historyFilms = films
             }
-            val rv = currentFragmentView()?.findViewById<RecyclerView?>(R.id.rvRecent)
-            val row = rv?.focusedChild ?: rv?.let { selectedControl(collectFocusableItems(it)) }
-            var idx = if (row != null && row.parent === rv) rv.getChildAdapterPosition(row) else -1
-            if (idx < 0 && glassesRows.isNotEmpty()) idx = 0
-            pres.render(title, glassesRows, idx)
-        } else {
-            // Files, Network, PC-Mirror and Glasses: reflect the tab's focusable items (Open File / URL / Hughey +
-            // DLNA/SMB list; connect / details / sound / disconnect) by walking the live view tree,
-            // so it covers buttons + dynamically-discovered rows without knowing either layout.
-            // When undo restores a row, rebuild the movie list instead of reusing the buttons.
-            glassesTab = if (emptyRecent) -1 else tab
-            val items = currentFragmentView()?.let { collectFocusableItems(it) } ?: emptyList()
-            glassesRows = items.map { MenuMirrorPresentation.Row(labelOf(it)) }
-            var idx = items.indexOfFirst { it.isFocused }
-            if (idx < 0) idx = items.indexOf(headRow?.get())
-            if (idx < 0 && glassesRows.isNotEmpty()) idx = 0
-            pres.render(title, glassesRows, idx)
+            val row = list?.focusedChild ?: list?.let(headMenu::selectedIn)
+            val at = if (row != null && row.parent === list) list.getChildAdapterPosition(row) else -1
+            return historyRows to at.coerceAtLeast(0)
         }
-    }
 
-    /** Leaf focusable controls (buttons, list rows, text fields) under [root], in view-tree order. */
-    private fun collectFocusableItems(root: android.view.View): List<android.view.View> {
-        val out = ArrayList<android.view.View>()
-        fun walk(v: android.view.View) {
-            if (!v.isShown) return
-            if (v.isFocusable && (v.isClickable || v is android.widget.EditText)) { out.add(v); return }
-            if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+        /** The modes of the glasses differ in their second line, and one of them is on. */
+        override fun row(control: View): MenuMirrorPresentation.Row {
+            val detail = control.findViewById<TextView>(R.id.tileDetail) ?: return super.row(control)
+            val on = (control as? android.widget.Checkable)?.isChecked == true
+            return MenuMirrorPresentation.Row(
+                HeadMenu.labelOf(control), detail.text.toString(), chip = if (on) "✓" else null
+            )
         }
-        walk(root)
-        return out
-    }
 
-    /** A human label for a focusable control: its own text, else a child's text, else its description. */
-    private fun labelOf(v: android.view.View): String {
-        if (v is android.widget.TextView) v.text?.toString()?.takeIf { it.isNotBlank() }?.let { return it }
-        if (v is android.widget.TextView) v.hint?.toString()?.takeIf { it.isNotBlank() }?.let { return it }
-        if (v is android.view.ViewGroup) firstTextIn(v)?.let { return it }
-        return v.contentDescription?.toString() ?: ""
-    }
-
-    private fun firstTextIn(group: android.view.ViewGroup): String? {
-        for (i in 0 until group.childCount) {
-            val c = group.getChildAt(i)
-            if (c is android.widget.TextView) c.text?.toString()?.takeIf { it.isNotBlank() }?.let { return it }
-            if (c is android.view.ViewGroup) firstTextIn(c)?.let { return it }
-        }
-        return null
-    }
-
-    /**
-     * Whether the user is already on a control of the current page. Display events come at any
-     * moment (a phone changes its refresh rate when the keyboard opens), and moving the focus then
-     * took it out of the link field: the typed text went nowhere.
-     */
-    private fun pageHasFocusedControl(): Boolean {
-        val page = currentFragmentView() ?: return false
-        // The list itself can hold the focus; that is not a row to start from.
-        val focused = page.findFocus() ?: return false
-        return focused !is RecyclerView && focused.isShown
-    }
-
-    /** Focus the first row on the phone when entering a section so head-D-pad has a starting point. */
-    private fun ensureGlassesRowFocused() {
-        if (menuPresentation == null) return
-        if (pageHasFocusedControl()) return
-        val rv = currentFragmentView()?.let {
-            val open = it.findViewById<View>(R.id.btnRecentOpen)
-            if (open?.isShown == true) {
-                open.requestFocus()
-                return
-            }
-            it.findViewById<RecyclerView?>(R.id.rvRecent) ?: it.findViewById<RecyclerView?>(R.id.rvNetwork)
-        } ?: return
-        rv.post {
-            if (!pageHasFocusedControl()) {
-                (rv.findViewHolderForAdapterPosition(0)?.itemView ?: rv.getChildAt(0))?.let { markable(it).requestFocus() }
+        override fun note(): CharSequence? {
+            val page = currentFragmentView() ?: return null
+            fun text(id: Int) = page.findViewById<TextView>(id)?.takeIf { it.isShown }?.text?.ifBlank { null }
+            return when (binding.viewPager.currentItem) {
+                MainPages.RECENT ->
+                    if (page.findViewById<View>(R.id.emptyRecent)?.isShown == true) getString(R.string.recent_empty) else null
+                MainPages.FILES -> getString(R.string.head_menu_phone)
+                // What the search has found, or the session and the paired computers of PC Link.
+                else -> text(R.id.networkState) ?: text(R.id.tvEmpty)
+                    ?: listOfNotNull(text(R.id.tvServerName), text(R.id.tvLinkState)).joinToString("\n").ifEmpty { null }
             }
         }
-    }
 
-    /**
-     * One row up or down in the order the glasses menu shows them. Not a focus search: after a touch
-     * it passes over everything that takes no focus then, and the menu shows those rows too.
-     */
-    private fun stepFocus(direction: Int) {
-        val page = currentFragmentView() as? android.view.ViewGroup ?: return
-        val step = if (direction == View.FOCUS_DOWN) 1 else -1
-        var items = collectFocusableItems(page)
-        val from = selectedControl(items) ?: return
-        var next = items.getOrNull(items.indexOf(from) + step)
-        val list = from.parent as? RecyclerView
-        if (list != null && next?.parent !== list && list.canScrollVertically(step)) {
-            // The rows beyond the edge of a list do not exist until it is scrolled.
-            list.scrollBy(0, step * from.height)
-            items = collectFocusableItems(page)
-            val at = items.indexOf(from)
-            next = if (at < 0) null else items.getOrNull(at + step)
+        /**
+         * A history card takes focus in touch mode only while the glasses are used: otherwise a tap
+         * would mark it instead of opening it. The head needs the focus to show its choice on the phone.
+         */
+        override fun beforeFocus(control: View) {
+            if ((control.parent as? RecyclerView)?.id == R.id.rvRecent) control.isFocusableInTouchMode = true
         }
-        if (next == null) return
-        headRow = java.lang.ref.WeakReference(next)
-        next.requestRectangleOnScreen(android.graphics.Rect(0, 0, next.width, next.height), true)
-        // A row that takes no focus must not leave it on the one we came from.
-        if (!markable(next).requestFocus(direction) && pageHasFocusedControl()) currentFocus?.clearFocus()
-        pushGlassesMenu()
+
+        override fun turn(delta: Int) {
+            val vp = binding.viewPager
+            val n = vp.currentItem + delta
+            if (n in 0 until (vp.adapter?.itemCount ?: 0)) vp.currentItem = n
+        }
     }
 
-    /**
-     * A history card takes focus in touch mode only while the glasses are used: otherwise a tap
-     * would mark it instead of opening it. The head needs the focus to show its choice on the phone.
-     */
-    private fun markable(row: View): View = row.also {
-        if ((it.parent as? RecyclerView)?.id == R.id.rvRecent) it.isFocusableInTouchMode = true
-    }
-
-    /** What the glasses menu shows as selected: the focused control, else the head's own choice. */
-    private fun selectedControl(items: List<View>): View? =
-        items.firstOrNull { it.isFocused } ?: headRow?.get()?.takeIf { it in items } ?: items.firstOrNull()
-
-    /** Flip the ViewPager tab (head-turn "листание"). */
-    private fun switchTab(delta: Int) {
-        val vp = binding.viewPager
-        val n = vp.currentItem + delta
-        if (n in 0 until (vp.adapter?.itemCount ?: 0)) vp.currentItem = n
-    }
-
-    /** "OK" — activate the focused item, like a D-pad center click. */
-    private fun selectFocused() {
-        val items = currentFragmentView()?.let { collectFocusableItems(it) } ?: return
-        selectedControl(items)?.performClick()
-    }
-
-    /** "Back / cancel" via the standard back dispatcher (routed through [registerDoubleBackToExit]). */
-    private fun goBack() {
-        onBackPressedDispatcher.onBackPressed()
+    private fun historyRow(e: RecentEntry): MenuMirrorPresentation.Row {
+        val st = e.sourceType ?: RecentEntry.detectSourceType(android.net.Uri.parse(e.uri))
+        val icon = when (st) {
+            SourceType.VK -> R.drawable.ic_source_vk
+            SourceType.OK -> R.drawable.ic_source_ok
+            SourceType.LOCAL -> R.drawable.ic_source_local
+            SourceType.NETWORK -> R.drawable.ic_source_network
+            SourceType.YANDEX -> R.drawable.ic_source_yadisk
+            SourceType.MAILRU -> R.drawable.ic_source_mailru
+            else -> R.drawable.ic_source_unknown
+        }
+        val chip = when {
+            e.stereoMode == 2 || e.framePacking == 3 -> getString(R.string.menu_stereo_short)
+            e.stereoMode == 1 || e.framePacking == 4 -> getString(R.string.remote_ou_to_sbs)
+            else -> null
+        }
+        val status = if (e.completed) getString(R.string.recent_completed)
+            else getString(R.string.recent_position_prefix) + fmtMs(e.lastPositionMs)
+        val sub = status + if (e.durationMs > 0) " / " + fmtMs(e.durationMs) else ""
+        return MenuMirrorPresentation.Row(e.title, sub, icon, chip)
     }
 
     private var lastBackAt = 0L
@@ -1003,29 +741,11 @@ class MainActivity : AppCompatActivity() {
                     finish()
                 } else {
                     lastBackAt = now
-                    menuPresentation?.showGesture(MenuMirrorPresentation.Hint.BACK, "↩ ×2")
-                    android.widget.Toast.makeText(
-                        this@MainActivity, R.string.press_back_again_to_exit, android.widget.Toast.LENGTH_SHORT
-                    ).show()
+                    headMenu.flash(MenuMirrorPresentation.Hint.BACK, "↩ ×2")
+                    HeadMenu.tell(this@MainActivity, R.string.press_back_again_to_exit)
                 }
             }
         })
-    }
-
-    private fun startGestureLoop() {
-        gestureHandler.removeCallbacks(gestureTick)
-        pitchDir = 0; yawDir = 0; pitchFireNs = 0L; yawFireNs = 0L
-        headLean.reset()
-        lastImuNs = 0L
-        imuAskEvery = IMU_ASK_TICKS
-        imuAskIn = IMU_ASK_TICKS
-        glasses.setImuStreaming(true, imuOwner)   // start the IMU only while the head-gesture menu is shown
-        gestureHandler.post(gestureTick)
-    }
-
-    private fun stopGestureLoop() {
-        gestureHandler.removeCallbacks(gestureTick)
-        glasses.setImuStreaming(false, imuOwner)  // stop the IMU when the menu goes away — no idle drain
     }
 
     private fun fmtMs(ms: Long): String {
@@ -1202,15 +922,6 @@ class MainActivity : AppCompatActivity() {
         /** PC Link's own page, third in [com.teleteh.xplayer2.ui.MainPagerAdapter]. */
         const val TAB_PC_MIRROR = MainPages.PC_MIRROR
 
-        /** How often the menu asks for the IMU again, in 50 ms gesture ticks: 2 s, up to 30 s. */
-        private const val IMU_ASK_TICKS = 40
-        private const val IMU_ASK_MAX_TICKS = 600
-        private const val CONTENT_TICKS = 10
-        /** Without readings for this long, the glasses menu stops offering the head as a control. */
-        private const val HEAD_LOST_NS = 2_000_000_000L
-        private const val MENU_RECHECK_MS = 500L
-        private const val MENU_MAX_RETRIES = 6
-
         /**
          * Exposed for [com.teleteh.xplayer2.player.PlayerActivity] / RemoteControlActivity so
          * the Lazy-3D feature can reuse the live USB connection MainActivity already owns
@@ -1218,5 +929,12 @@ class MainActivity : AppCompatActivity() {
          */
         @Volatile var glassesControllerForPlayback: GlassesController? = null
             internal set
+
+        /**
+         * One per process: a second one (another screen, or a new instance of this activity after a
+         * theme or language change) would claim the USB interfaces away from the player.
+         */
+        fun sharedGlasses(context: Context): GlassesController = glassesControllerForPlayback
+            ?: GlassesController(context.applicationContext).also { glassesControllerForPlayback = it }
     }
 }

@@ -64,7 +64,7 @@ Every contribution is voluntary and goes directly toward new features, device su
 
 ## 2D→3D depth model
 
-The on-device 2D→3D model is not part of the source code of this repository: we train, update and publish it separately, and the app downloads it. After an app restart, the app can update the model in the background when 2D→3D starts on an unmetered network. The license of this repository does not cover the model, and you must not use it outside XPlayer2 without our permission.
+The on-device 2D→3D model is not part of the source code of this repository: we train, update and publish it separately, and the app downloads it. After an app restart, the app can update the model in the background on an unmetered network. The license of this repository does not cover the model, and you must not use it outside XPlayer2 without our permission.
 
 ## License
 
