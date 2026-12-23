@@ -130,6 +130,22 @@ class FilmSoundTest {
         }
     }
 
+    @Test
+    fun `the limiter lets go completely after a peak`() {
+        for (rate in listOf(48_000, 192_000)) {
+            val limiter = PeakLimiter(rate, 1)
+            val out = ByteBuffer.allocateDirect(rate * 3 * 2).order(ByteOrder.nativeOrder())
+            for (i in 0 until rate * 3) {
+                limiter.put(0, if (i < 100) 60_000f else 20_000f)
+                limiter.next(out)
+            }
+            out.flip()
+            val s = out.asShortBuffer()
+            assertTrue(s.get(200) < 20_000)
+            assertEquals(20_000, s.get(s.limit() - 1).toInt())
+        }
+    }
+
     /** The way a 5.1 film uses it: a rumble in the subwoofer channel only. */
     private fun rumble(seconds: Int, channels: Int, a: Int = 6000) = ShortArray(seconds * rate * channels).also {
         for (i in 0 until seconds * rate) it[i * channels + 3] = (a * sin(2 * PI * 50 * i / rate)).toInt().toShort()
