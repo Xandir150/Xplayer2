@@ -38,6 +38,7 @@
 ## Remote
 
 - Screen lock and aspect ratio share one row.
+- In a sheet, picking a 3D format no longer moves the buttons under your finger.
 
 ## Films and links
 
