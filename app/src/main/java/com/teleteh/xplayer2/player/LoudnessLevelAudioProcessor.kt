@@ -95,8 +95,9 @@ class LoudnessLevelAudioProcessor(private val log: (String) -> Unit = {}) : Base
             // measured anew. Until then it keeps the level it has, less or more by what the mix
             // turns every speaker down.
             val step = if (channels > 2) -MIX_DOWN_DB else MIX_DOWN_DB
-            val measured = known?.takeIf { it.heardSeconds >= PROOF_TO }?.loudness()
-            keptDb = (keptDb ?: measured?.let { TARGET_LUFS - it })?.plus(step)
+            // The raise the film really had: a wish beyond the limits of the gain was never heard.
+            val measured = filmDb.takeIf { known != null && known.heardSeconds >= PROOF_TO }
+            keptDb = (keptDb ?: measured)?.plus(step)
             val kept = keptDb
             if (kept != null || known != null && (known.heardSeconds >= FIRST_SECONDS || carriedDb > 0)) {
                 filmDb = (kept ?: (filmDb + step)).coerceIn(0.0, MAX_GAIN_DB)

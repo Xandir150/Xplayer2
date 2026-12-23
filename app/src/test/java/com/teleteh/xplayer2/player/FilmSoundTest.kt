@@ -336,6 +336,19 @@ class FilmSoundTest {
     }
 
     @Test
+    fun `a film too quiet for the full raise does not jump after a switch`() {
+        val x = film(60, -32.0, 6, listOf(0, 1, 2, 4, 5))
+        val sound = Sound(rate).apply { spatial = false; setUp(6) }
+        val before = rms(sound.play(x, 6), 0, 2, 50, 59) / rms(x, 0, 6, 50, 59)
+        // In the left ear of the mix are the front, the centre and the surround speaker.
+        val each = before / (0.59 * sqrt(2.0)) * 0.59
+        sound.spatial = true
+        sound.setUp(6)
+        val out = sound.play(x, 6)
+        assertEquals(each, rms(out, 0, 6, 10, 19) / rms(x, 0, 6, 10, 19), each * 0.05)
+    }
+
+    @Test
     fun `a film raised a little comes back from two switches as it was`() {
         val x = film(60, -17.0, 6, listOf(0, 1, 2, 4, 5))
         val sound = Sound(rate).apply { spatial = false; setUp(6) }
