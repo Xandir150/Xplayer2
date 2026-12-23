@@ -178,11 +178,13 @@ class MenuMirrorPresentation(
 
     private fun showSelected() {
         val sv = scrollView ?: return
+        val list = listView ?: return
         val sel = selectedView ?: return
-        // From a whole row on: half a line of text at the edge is hard on the eyes.
         val above = sel.top - sv.height / 3
-        val first = listView?.children?.firstOrNull { it.top >= above } ?: sel
-        sv.scrollTo(0, first.top)
+        sv.scrollTo(0, (list.children.firstOrNull { it.top >= above } ?: sel).top)
+        // Half a line of text at the upper edge is hard on the eyes. The end of the list may still
+        // stop in the middle of a row: such a row is left out.
+        for (row in list.children) row.alpha = if (row.top < sv.scrollY && row !== sel) 0f else 1f
     }
 
     /** What to say instead of the menu while there are no head readings. */
