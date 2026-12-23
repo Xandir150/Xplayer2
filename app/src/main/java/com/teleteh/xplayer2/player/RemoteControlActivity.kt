@@ -1117,7 +1117,7 @@ class RemoteControlActivity : AppCompatActivity() {
                 player.toggleTiltLock()
             }
         }
-        // Only sources with several qualities (VK, OK.ru).
+        // Only sources with several qualities.
         if (player.hasMultipleQualities()) {
             addSection(getString(R.string.quality))
             val current = player.getSelectedQualityIndex()

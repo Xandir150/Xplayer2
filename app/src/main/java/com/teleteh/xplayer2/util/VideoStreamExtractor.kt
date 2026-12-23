@@ -27,7 +27,10 @@ object VideoStreamExtractor {
     data class StreamVariant(
         val label: String,
         val url: String
-    )
+    ) {
+        /** An HLS playlist that holds several qualities, see [AutoQuality]. */
+        val adaptive: Boolean get() = label == AutoQuality.LABEL
+    }
 
     data class ExtractedStream(
         val url: String,
@@ -108,18 +111,17 @@ object VideoStreamExtractor {
             return@withContext null
         }
 
-        // Try mobile page first (often has simpler structure)
-        var html = fetchPage("https://m.ok.ru/video/$videoId")
-        if (html == null) {
-            // Fallback to desktop page
-            html = fetchPage("https://ok.ru/video/$videoId")
+        // The mobile page first (often has simpler structure). It sometimes answers with an empty
+        // page, so the desktop one is the second try.
+        for (page in listOf("https://m.ok.ru/video/$videoId", "https://ok.ru/video/$videoId")) {
+            val html = fetchPage(page) ?: continue
+            okRuStream(html)?.let { return@withContext it }
         }
-        if (html == null) {
-            Log.w(TAG, "Failed to fetch ok.ru video page")
-            return@withContext null
-        }
-        
+        Log.w(TAG, "No video URLs found in ok.ru page")
+        null
+    }
 
+    private fun okRuStream(html: String): ExtractedStream? {
         // Method 1: Try to find data-options JSON in the page
         val optionsPattern = Pattern.compile("data-options=[\"']([^\"']+)[\"']", Pattern.DOTALL)
         val optionsMatcher = optionsPattern.matcher(html)
@@ -137,8 +139,8 @@ object VideoStreamExtractor {
                     val title = metaJson.optString("title")
                     val videos = metaJson.optJSONArray("videos")
                     
-                    val stream = extractBestVideoFromArray(videos, title)
-                    if (stream != null) return@withContext stream
+                    val stream = extractBestVideoFromArray(videos, title, metaJson.optString("hlsManifestUrl"))
+                    if (stream != null) return stream
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to parse ok.ru data-options JSON (${e.javaClass.simpleName})")
@@ -154,8 +156,8 @@ object VideoStreamExtractor {
                 val json = JSONObject(vvDataJson)
                 val videos = json.optJSONArray("videos")
                 val title = json.optString("title")
-                val stream = extractBestVideoFromArray(videos, title)
-                if (stream != null) return@withContext stream
+                val stream = extractBestVideoFromArray(videos, title, json.optString("hlsManifestUrl"))
+                if (stream != null) return stream
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to parse st.vv.data JSON (${e.javaClass.simpleName})")
             }
@@ -174,40 +176,21 @@ object VideoStreamExtractor {
                 val json = JSONObject(metadataJson)
                 val videos = json.optJSONArray("videos")
                 val title = json.optString("title")
-                val stream = extractBestVideoFromArray(videos, title)
-                if (stream != null) return@withContext stream
+                val stream = extractBestVideoFromArray(videos, title, json.optString("hlsManifestUrl"))
+                if (stream != null) return stream
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to parse metadata JSON (${e.javaClass.simpleName})")
             }
         }
 
         // Method 4: Fallback - search for video URLs directly in page
-        val stream = extractVideoUrlsFromHtml(html)
-        if (stream != null) return@withContext stream
-
-        Log.w(TAG, "No video URLs found in ok.ru page")
-        null
+        return extractVideoUrlsFromHtml(html)
     }
     
-    // ok.ru quality names ordered highest → lowest, with a friendly pixel-height label for the UI.
-    private val OKRU_QUALITY_ORDER = listOf(
-        "full" to "1080p",
-        "ultra" to "1440p",
-        "quad" to "2160p",
-        "hd" to "720p",
-        "sd" to "480p",
-        "low" to "360p",
-        "lowest" to "240p",
-        "mobile" to "144p",
-    )
-
-    private fun extractBestVideoFromArray(videos: JSONArray?, title: String?): ExtractedStream? {
+    private fun extractBestVideoFromArray(
+        videos: JSONArray?, title: String?, playlistUrl: String?
+    ): ExtractedStream? {
         if (videos == null || videos.length() == 0) return null
-
-        // Quality priority (highest first). ok.ru's own "full/ultra/quad" naming is non-obvious,
-        // so 2160p/1440p comes before "full" (1080p) in the ranking even though "full" sounds top.
-        val rank = listOf("quad", "ultra", "full", "hd", "sd", "low", "lowest", "mobile")
-        val labelOf = OKRU_QUALITY_ORDER.toMap()
 
         // Collect every distinct (rank, label, url) so we can both pick the best and offer a list.
         data class Cand(val priority: Int, val label: String, val url: String)
@@ -216,8 +199,8 @@ object VideoStreamExtractor {
             val video = videos.optJSONObject(i) ?: continue
             val url = video.optString("url").takeIf { it.isNotBlank() } ?: continue
             val name = video.optString("name").lowercase()
-            val priority = rank.indexOf(name).takeIf { it >= 0 } ?: (rank.size + i)
-            val label = labelOf[name] ?: name.ifBlank { "${i + 1}" }
+            val priority = OkRuQuality.rank(name)
+            val label = OkRuQuality.label(name).ifBlank { "${i + 1}" }
             cands.add(Cand(priority, label, url))
         }
         if (cands.isEmpty()) return null
@@ -229,12 +212,13 @@ object VideoStreamExtractor {
         for (c in cands) {
             if (seenLabels.add(c.label)) variants.add(StreamVariant(c.label, c.url))
         }
-        val primary = variants.first()
+        val all = AutoQuality.withAuto(variants, playlistUrl)
+        val primary = all.first()
         return ExtractedStream(
             primary.url,
             title?.takeIf { t -> t.isNotBlank() },
             primary.label,
-            variants
+            all
         )
     }
     
@@ -250,7 +234,7 @@ object VideoStreamExtractor {
             while (matcher.find()) {
                 val url = decodeUrl(matcher.group(1) ?: continue)
                 if (isValidVideoUrl(url)) {
-                    return ExtractedStream(url, null, "hls")
+                    return ExtractedStream(url, null, "hls", AutoQuality.withAuto(emptyList(), url))
                 }
             }
         }
@@ -347,7 +331,9 @@ object VideoStreamExtractor {
                     // Try to extract title from various fields
                     val title = extractTitleFromHtml(embedHtml)
                     Log.i(TAG, "Extracted VK HLS from embed")
-                    return@withContext ExtractedStream(hlsUrl, title, "hls")
+                    return@withContext ExtractedStream(
+                        hlsUrl, title, "hls", AutoQuality.withAuto(emptyList(), hlsUrl)
+                    )
                 }
             }
             
@@ -391,7 +377,9 @@ object VideoStreamExtractor {
                 val hlsUrl = decodeUrl(hlsMatcher.group(1) ?: "")
                 if (hlsUrl.isNotBlank() && hlsUrl.contains("m3u8")) {
                     Log.i(TAG, "Found VK HLS in page")
-                    return@withContext ExtractedStream(hlsUrl, null, "hls")
+                    return@withContext ExtractedStream(
+                        hlsUrl, null, "hls", AutoQuality.withAuto(emptyList(), hlsUrl)
+                    )
                 }
             }
             
@@ -568,10 +556,8 @@ object VideoStreamExtractor {
      * Build the full quality list from a VK player params[0] object, highest first.
      *
      * Every present progressive MP4 (url2160 … url240) becomes a selectable variant labelled by
-     * its height ("2160p" … "240p"); the highest stays the primary [ExtractedStream.url] so the
-     * default behaviour (always open the max VK offers) is unchanged. Adaptive HLS often caps at
-     * 720p, so the progressive URLs are preferred and listed first. If there is no progressive URL
-     * at all, the adaptive HLS stream is exposed as a single "Auto" variant.
+     * its height ("2160p" … "240p"). The adaptive HLS playlist, which holds the same heights, goes
+     * before them as "Auto" and is the one that opens, see [AutoQuality].
      */
     private fun extractVkPlayerParams(p: JSONObject, title: String?): ExtractedStream? {
         val variants = mutableListOf<StreamVariant>()
@@ -581,20 +567,14 @@ object VideoStreamExtractor {
             val label = q.removePrefix("url") + "p"
             variants.add(StreamVariant(label, decodeUrl(u)))
         }
-        if (variants.isNotEmpty()) {
-            val primary = variants.first()
-            Log.i(TAG, "VK MP4 extracted: ${variants.size} qualities, best=${primary.label}")
-            return ExtractedStream(primary.url, title, primary.label, variants)
-        }
-        // Adaptive HLS fallback (only if no progressive URL is present): one URL carries every
-        // quality + audio track and plays via the media3 HLS module. Exposed as a single "Auto".
-        for (key in listOf("hls_ondemand", "hls")) {
-            val u = p.optString(key).takeIf { it.startsWith("http") }
-            if (u != null) {
-                Log.i(TAG, "VK HLS extracted")
-                val url = decodeUrl(u)
-                return ExtractedStream(url, title, "hls", listOf(StreamVariant("Auto", url)))
-            }
+        // One playlist URL carries every quality and audio track (media3 HLS module).
+        val playlist = listOf("hls_ondemand", "hls")
+            .firstNotNullOfOrNull { key -> p.optString(key).takeIf { it.startsWith("http") } }
+        val all = AutoQuality.withAuto(variants, playlist?.let { decodeUrl(it) })
+        if (all.isNotEmpty()) {
+            val primary = all.first()
+            Log.i(TAG, "VK extracted: ${variants.size} files, playlist=${playlist != null}")
+            return ExtractedStream(primary.url, title, primary.label, all)
         }
         Log.w(TAG, "VK al_video: params[0] had no hls/url* fields")
         return null
