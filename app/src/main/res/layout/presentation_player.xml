@@ -21,7 +21,7 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent">
 
-            <androidx.media3.ui.PlayerView
+            <com.teleteh.xplayer2.player.VideoPlayerView
                 android:id="@+id/presentationPlayerView"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
@@ -29,6 +29,22 @@
                 app:surface_type="none"
                 app:use_controller="true"
                 app:show_buffering="when_playing" />
+
+            <!-- What a viewer in the glasses has to know and only the phone would say. -->
+            <TextView
+                android:id="@+id/presentationNote"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom|center_horizontal"
+                android:layout_marginHorizontal="48dp"
+                android:layout_marginBottom="64dp"
+                android:background="@drawable/bg_glasses_note"
+                android:gravity="center"
+                android:paddingHorizontal="20dp"
+                android:paddingVertical="10dp"
+                android:textColor="#FFFFFF"
+                android:textSize="20sp"
+                android:visibility="gone" />
 
         </FrameLayout>
     </com.teleteh.xplayer2.ui.SbsMirrorLayout>

@@ -2,6 +2,8 @@ package com.teleteh.xplayer2.player
 
 import android.content.Context
 import android.graphics.SurfaceTexture
+import android.opengl.EGL14
+import android.opengl.EGLExt
 import android.opengl.GLES11Ext
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
@@ -14,7 +16,9 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.nio.IntBuffer
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import javax.microedition.khronos.egl.EGL10
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.egl.EGLDisplay
@@ -102,14 +106,16 @@ class OuToSbsGlView @JvmOverloads constructor(
     @Volatile private var worldFixed = false
 
     private val choreographer = Choreographer.getInstance()
-    private var vsyncActive = false
+    @Volatile private var vsyncActive = false
     private val vsyncCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
             if (!vsyncActive) return
+            renderer.onRefresh(frameTimeNanos)
             // The head moves between video frames (and while paused), so a pinned screen has to be
             // redrawn at panel rate — but only while there is head data; otherwise new video
             // frames schedule their own renders as before and nothing is burned on a still scene.
-            if (worldFixed && orientationProvider?.invoke() != null) requestRender()
+            // A film frame left waiting when the head data ended is drawn from here too.
+            if (redrawnWithHead() || renderer.framesWaiting.get() > 0) requestRender()
             publishScreenPose()
             choreographer.postFrameCallback(this)
         }
@@ -190,6 +196,9 @@ class OuToSbsGlView @JvmOverloads constructor(
         renderer.recenterPending = true
         requestRender()
     }
+
+    /** While it is true, [vsyncCallback] asks for a drawing on every refresh. */
+    private fun redrawnWithHead(): Boolean = vsyncActive && orientationProvider?.invoke() != null
 
     private fun updateVsync() {
         val want = worldFixed && isAttachedToWindow
@@ -368,6 +377,23 @@ class OuToSbsGlView @JvmOverloads constructor(
         renderer.frameReadbackListener = listener
     }
 
+    /** The player is about to release a frame that belongs on the screen at [nanos]. One thread. */
+    fun frameComesAt(nanos: Long) {
+        // Nobody draws while the view is hidden: keep the newest ones.
+        while (renderer.moments.size >= 16) renderer.moments.poll()
+        renderer.released++
+        renderer.moments.add(FrameMoment(nanos, minOf(nanos - lastMoment, lastMoment - momentBeforeLast)))
+        momentBeforeLast = lastMoment
+        lastMoment = nanos
+    }
+
+    /** For scripts/check_smoothness.sh: what became of the film's frames since the player began. */
+    fun frameCounts(): String = "frames released=${renderer.released} drawn=${renderer.drawn} late=${renderer.late} uneven=${renderer.uneven}"
+
+    private class FrameMoment(val nanos: Long, val step: Long)
+    private var lastMoment = 0L
+    private var momentBeforeLast = 0L
+
     /** Fires on the GL thread when depth is asked for again after both eyes had one picture. */
     fun setOnDepthResumedListener(listener: (() -> Unit)?) {
         renderer.onDepthResumed = listener
@@ -494,7 +520,28 @@ class OuToSbsGlView @JvmOverloads constructor(
         private val readbackInts: IntBuffer = readbackBuffer.asIntBuffer()
         private val readbackPixels: IntArray = IntArray(READBACK_SIZE * READBACK_SIZE)
         private val depthReadbackGate = DepthReadbackGate()
-        private val decoderFrameAvailable = AtomicBoolean(false)
+        /** Decoded frames that wait in the texture's queue. Each update takes one of them. */
+        val framesWaiting = AtomicInteger(0)
+        /** When the player wants each of them on the screen, see [frameComesAt]. */
+        val moments = ConcurrentLinkedQueue<FrameMoment>()
+        @Volatile var released = 0
+        @Volatile var drawn = 0
+        /** Drawn after their moment had passed. */
+        @Volatile var late = 0
+        /** Redrawn with the head: drawn at another distance from their moment than the frame before. */
+        @Volatile var uneven = 0
+        private var lastAhead = 0L
+        /** The refresh this drawing is for. The clock at the time of drawing wavers by milliseconds. */
+        @Volatile private var refreshNanos = 0L
+        @Volatile private var refreshPeriod = 0L
+        /** How long after a refresh the drawing begins, on average. */
+        private var drawDelay = 0L
+
+        fun onRefresh(nanos: Long) {
+            refreshPeriod = FrameTiming.period(nanos - refreshNanos, refreshPeriod)
+            refreshNanos = nanos
+        }
+
 
         @Volatile private var leftEyeShiftNorm: Float = 0f
         @Volatile private var rightEyeShiftNorm: Float = 0f
@@ -584,7 +631,8 @@ class OuToSbsGlView @JvmOverloads constructor(
             GLES20.glUniform1f(GLES20.glGetUniformLocation(lazy3dProgram, "uDitherAmp"), ditherAmp)
             GLES20.glUseProgram(0)
 
-            decoderFrameAvailable.set(false)
+            framesWaiting.set(0)
+            moments.clear()
             depthReadbackGate.reset()
             textureId = createOesTexture()
             // A new EGL context means the previous texture is gone, so the old pair is dead; free
@@ -898,10 +946,35 @@ class OuToSbsGlView @JvmOverloads constructor(
 
         override fun onDrawFrame(gl: GL10?) {
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
-            val newDecoderFrame = decoderFrameAvailable.getAndSet(false)
+            // Redrawn with the head on every refresh, the film's next frame has to wait here for its
+            // moment. Otherwise it is drawn now and the display is told when to show it.
+            val redrawn = redrawnWithHead()
+            if (redrawn) {
+                val delay = System.nanoTime() - refreshNanos
+                if (delay in 0..refreshPeriod) drawDelay += (delay - drawDelay) / 32
+            }
+            val next = moments.peek()
+            val newDecoderFrame = framesWaiting.get() > 0 && !(redrawn && next != null &&
+                FrameTiming.tooEarly(next.nanos, next.step, refreshNanos, refreshPeriod, drawDelay))
             if (newDecoderFrame) surfaceTexture?.let {
-                it.updateTexImage()
+                // One frame for each drawing, but never fall behind: when the moment of the next one
+                // has come too, it takes the place of this one. A PC's desktop names no moments, and
+                // its newest frame is always the one to show.
+                do {
+                    it.updateTexImage()
+                    while ((moments.peek()?.nanos ?: Long.MAX_VALUE) <= it.timestamp) moments.poll()
+                } while (framesWaiting.decrementAndGet() > 0 &&
+                    !FrameTiming.isAhead(moments.peek()?.nanos ?: 0L, System.nanoTime()))
                 it.getTransformMatrix(texMatrix)
+                if (next != null) {
+                    drawn++
+                    if (it.timestamp < System.nanoTime()) late++
+                    if (redrawn) {
+                        val ahead = it.timestamp - refreshNanos
+                        if (kotlin.math.abs(ahead - lastAhead) > refreshPeriod / 2) uneven++
+                        lastAhead = ahead
+                    }
+                }
             }
 
             // Pick up any new depth map pushed from the depth worker since the last frame,
@@ -1031,6 +1104,14 @@ class OuToSbsGlView @JvmOverloads constructor(
             GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, 0)
             // placeEye's per-eye clip must not outlive the frame: glClear honours the scissor.
             GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
+
+            // A screen that is redrawn with the head is not held back, or the head runs ahead of it.
+            val stamp = surfaceTexture?.timestamp ?: 0L
+            EGLExt.eglPresentationTimeANDROID(
+                EGL14.eglGetCurrentDisplay(), EGL14.eglGetCurrentSurface(EGL14.EGL_DRAW),
+                FrameTiming.presentAt(newDecoderFrame && frameView == null, stamp, System.nanoTime())
+            )
+            if (framesWaiting.get() > 0 && !redrawn) requestRender()
         }
 
         /**
@@ -1289,9 +1370,10 @@ class OuToSbsGlView @JvmOverloads constructor(
         }
 
         override fun onFrameAvailable(surfaceTexture: SurfaceTexture?) {
-            decoderFrameAvailable.set(true)
-            // Called on Binder thread; request render on GL thread
-            this@OuToSbsGlView.requestRender()
+            framesWaiting.incrementAndGet()
+            // Called on Binder thread; request render on GL thread. A screen redrawn with the head
+            // takes it on a refresh: a drawing in between would only be thrown away.
+            if (!redrawnWithHead()) this@OuToSbsGlView.requestRender()
         }
 
         private fun createOesTexture(): Int {

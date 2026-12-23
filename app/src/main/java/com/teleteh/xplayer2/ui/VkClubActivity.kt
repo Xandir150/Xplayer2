@@ -139,6 +139,7 @@ class VkClubActivity : AppCompatActivity() {
             action = Intent.ACTION_VIEW
             data = Uri.parse(item.url)
             putExtra(PlayerActivity.EXTRA_TITLE, item.title)
+            putExtra(PlayerActivity.EXTRA_FROM_LIST, true)
         })
     }
 

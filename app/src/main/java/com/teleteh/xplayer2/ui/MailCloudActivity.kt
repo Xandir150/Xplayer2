@@ -154,6 +154,7 @@ class MailCloudActivity : AppCompatActivity() {
                 action = Intent.ACTION_VIEW
                 data = Uri.parse(href)
                 putExtra(PlayerActivity.EXTRA_TITLE, name)
+                putExtra(PlayerActivity.EXTRA_FROM_LIST, !finishAfter)
                 // Durable identity so it lands in Recents and replays (the stream URL expires).
                 putExtra(PlayerActivity.EXTRA_RECENT_URI, MailCloudApi.publicUrl(fileWeblink))
             })

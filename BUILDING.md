@@ -114,3 +114,18 @@ is transient. `scripts/setup_media3_ffmpeg.sh` also patches `build_ffmpeg.sh`/`C
 the media3 checkout with the link flags FFmpeg 6.0 needs — those show up as local modifications of the
 submodule and are expected; don't commit them. `packaging { jniLibs.pickFirsts += "**/libffmpegJNI.so" }`
 in `app/build.gradle.kts` keeps a stray local rebuild from colliding with the prebuilt.)
+
+## Before a release: is the picture smooth?
+
+Unit tests cover when a frame is due (`FrameTimingTest`). Whether the picture really moves evenly shows
+only on a phone with glasses. This is a release check, not one for every change. It takes about five
+minutes:
+
+1. Connect the glasses, connect the phone with adb over Wi-Fi, and let it cool down.
+2. Play a heavy 3D film in the glasses and run `scripts/check_smoothness.sh film`.
+   Repeat with 3DoF on, and with a 2D film in 2D→3D, with 3DoF off and on.
+3. Open a PC in PC Link with something moving on its screen and run `scripts/check_smoothness.sh pc`,
+   in 2D and in 3D.
+
+Each run says `ok` or `FAIL` for every limit. The limits: 1 % of pictures dropped by the display; for
+a film also 2 % of frames lost, 3 % drawn late and 2 % uneven steps (5 % with 3DoF).

@@ -24,9 +24,12 @@
 - A partly downloaded mkv plays up to where it ends, and says so there.
 - Links to video files and playlists by their extension open in the app.
 - The same link can be opened again after the film was closed.
+- Back from a film opened in a VK, Yandex Disk or Mail list returns to that list.
+- Films run more evenly in the glasses: each frame is shown at its own moment.
 
 ## Network
 
 - Old network drives are found again. Logins for network sources are saved.
 - The PC desktop is shown at its true size, so small text is sharper.
+- When the connection to the PC is lost, the glasses say so and not only the phone.
 - PC Link is encrypted. Update the server on the PC as well.

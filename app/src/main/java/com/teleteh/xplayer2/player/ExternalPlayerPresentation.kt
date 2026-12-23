@@ -8,12 +8,12 @@ import android.view.Surface
 import android.os.Build
 import android.view.View
 import android.view.WindowManager
+import android.widget.TextView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.ui.PlayerView
 import com.teleteh.xplayer2.R
 
 @UnstableApi
@@ -40,7 +40,7 @@ class ExternalPlayerPresentation(
 ) : Presentation(context, display) {
 
     private var glView: OuToSbsGlView? = null
-    private var playerView: PlayerView? = null
+    private var playerView: VideoPlayerView? = null
     private var desktopGlView: VirtualDesktopGlView? = null
 
     /**
@@ -135,6 +135,9 @@ class ExternalPlayerPresentation(
             v.translationX = 0f; v.translationY = 0f; v.rotation = 0f; v.scaleX = 1f; v.scaleY = 1f
             return
         }
+        // Moving an empty layer redraws the whole window, once per refresh. What appears later is
+        // in its place from the first frame: this runs before the frame is laid out.
+        if (!v.showsAnything()) return
         // NDC is −1..1 across one eye viewport with y up; views measure in pixels with y down.
         // pose[4] and pose[5] are that viewport's size in panel pixels. The parent is not always
         // one eye wide (the mirror layout halves it only on an ultrawide panel), so the offset is
@@ -157,6 +160,15 @@ class ExternalPlayerPresentation(
 
     fun setSwapEyes(enabled: Boolean) {
         glView?.setSwapEyes(enabled)
+    }
+
+    /** A short message over the picture, for both eyes; null takes it away. */
+    fun showNote(text: CharSequence?) {
+        val view = findViewById<TextView>(R.id.presentationNote) ?: return
+        val visibility = if (text.isNullOrBlank()) View.GONE else View.VISIBLE
+        if (view.visibility == visibility && (text.isNullOrBlank() || view.text.toString() == text.toString())) return
+        view.text = text
+        view.visibility = visibility
     }
 
     fun showPlaybackError(message: CharSequence?) {

@@ -1863,6 +1863,9 @@ class PcLinkClient(
     // channel), how many pings it hasn't answered, and whether video ever started (which is what
     // resets the reconnect backoff).
     @Volatile private var lastRxMs = 0L
+
+    /** How long the PC has said nothing. It answers a ping every [PING_INTERVAL_MS] at the latest. */
+    val silentMs: Long get() = nowMs() - lastRxMs
     @Volatile private var unansweredPings = 0
     @Volatile private var sessionStreamed = false
     @Volatile private var sessionStartMs = 0L
@@ -1943,6 +1946,8 @@ class PcLinkClient(
 
         /** §2.5: ping every few seconds so a silent link is noticed. */
         const val PING_INTERVAL_MS = 3000L
+        /** A ping has gone unanswered: the connection is most likely gone, see [silentMs]. */
+        const val SILENT_MS = PING_INTERVAL_MS + 2000L
         const val LIVENESS_TIMEOUT_MS = 10_000L
 
         const val RECONNECT_BASE_DELAY_MS = 500L
