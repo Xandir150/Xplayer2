@@ -2,6 +2,8 @@ package com.teleteh.xplayer2.ui.util
 
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
+import android.widget.ScrollView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.core.view.doOnLayout
@@ -19,6 +21,8 @@ import com.teleteh.xplayer2.R
 object UndoBar {
     private const val TOUCH_MS = 5_000
     private const val REMOTE_MS = 10_000
+    /** The bar's own margin, and as much again above it. */
+    private const val GAP_DP = 16
 
     /**
      * Call it right after the row was taken out of the list; the list may show that a moment later.
@@ -30,6 +34,7 @@ object UndoBar {
      * @param undo puts the row back, then calls `shown` once the list has it.
      * @param gone the time to undo is over.
      * @param above what the bar must not cover.
+     * @param emptyPage what the page shows without rows, with its own buttons.
      */
     fun show(
         activity: ComponentActivity,
@@ -40,6 +45,7 @@ object UndoBar {
         undo: (shown: () -> Unit) -> Unit,
         gone: () -> Unit = {},
         above: View? = activity.findViewById(R.id.bottomBar),
+        emptyPage: ScrollView? = null,
     ) {
         val remote = !list.isInTouchMode
         val bar = Snackbar.make(list, text, if (remote) REMOTE_MS else TOUCH_MS)
@@ -72,7 +78,38 @@ object UndoBar {
             activity.onBackPressedDispatcher.addCallback(back)
             bar.view.doOnLayout { it.post { button.requestFocus() } }
         }
+        emptyPage?.let { keepClear(it, bar) }
         bar.show()
+    }
+
+    /**
+     * The buttons of an empty page are where the bar comes up: in a low window it covered them.
+     * While it is there the page ends above it, and shows its end.
+     */
+    private fun keepClear(page: ScrollView, bar: Snackbar) {
+        val params = page.layoutParams as ViewGroup.MarginLayoutParams
+        // The layout's own margin: a second deletion finds the first bar's room still in it.
+        val margin = page.getTag(R.id.tag_undo_base) as? Int
+            ?: params.bottomMargin.also { page.setTag(R.id.tag_undo_base, it) }
+        val gap = (GAP_DP * page.resources.displayMetrics.density).toInt()
+        // The page may come only after the bar: the list shows the deletion a moment later.
+        val showEnd = View.OnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            v.post { page.scrollTo(0, page.getChildAt(0)?.height ?: 0) }
+        }
+        page.addOnLayoutChangeListener(showEnd)
+        bar.view.doOnLayout {
+            params.bottomMargin = margin + it.height + gap
+            page.layoutParams = params
+        }
+        bar.addCallback(object : Snackbar.Callback() {
+            override fun onDismissed(bar: Snackbar?, event: Int) {
+                page.removeOnLayoutChangeListener(showEnd)
+                params.bottomMargin = margin
+                page.layoutParams = params
+                // Back to its top, unless the remote stands on a button down there.
+                page.post { if (page.findFocus() == null) page.scrollTo(0, 0) }
+            }
+        })
     }
 
     /** The row now at [position], or the last one. It may need a layout pass to exist. */

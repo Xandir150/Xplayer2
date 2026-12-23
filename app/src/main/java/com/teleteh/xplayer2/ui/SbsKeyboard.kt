@@ -67,7 +67,8 @@ class SbsKeyboard(context: Context) : LinearLayout(context) {
         marked = field
         field.foreground = GradientDrawable().apply {
             setStroke(dp(2), MaterialColors.getColor(field, androidx.appcompat.R.attr.colorPrimary))
-            cornerRadius = dp(6).toFloat()
+            // The radius of the form's fields, or their own frame shows beside this one.
+            cornerRadius = dp(14).toFloat()
         }
     }
 
@@ -134,7 +135,9 @@ class SbsKeyboard(context: Context) : LinearLayout(context) {
         gravity = Gravity.CENTER_HORIZONTAL
     }
 
-    private fun keyLp(weight: Float) = LayoutParams(0, dp(44), weight).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
+    /** Lower keys on a low screen: the form above needs room for two of its rows. */
+    private fun keyLp(weight: Float) =
+        LayoutParams(0, minOf(dp(44), dm.heightPixels * 2 / 25), weight).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
 
     private fun key(text: String, onPress: () -> Unit) = TextView(context).apply {
         this.text = text

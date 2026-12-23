@@ -10,6 +10,8 @@ import android.widget.TextView
 import androidx.annotation.ColorRes
 import androidx.annotation.DrawableRes
 import androidx.core.content.ContextCompat
+import coil3.load
+import coil3.size.Scale
 import com.teleteh.xplayer2.R
 
 /** The views of `item_card_row`, the row that the Network and PC-Mirror lists share. */
@@ -20,18 +22,18 @@ internal class CardRow(val view: View) {
     val subtitle: TextView = view.findViewById(R.id.tvSubtitle)
     val spinner: View = view.findViewById(R.id.spinner)
     val retry: View = view.findViewById(R.id.btnRetry)
-    val more: ImageButton = view.findViewById(R.id.btnMore)
+    val remove: ImageButton = view.findViewById(R.id.btnRemove)
     private var position: CardPosition? = null
 
     init {
         if (TvFocus.isTelevision(view.context)) {
             retry.foreground = ContextCompat.getDrawable(view.context, R.drawable.pill_focus_ring)
-            TvFocus.ring(more)
+            TvFocus.ring(remove)
         }
         // Right leads from the row to its buttons, Left back again.
-        view.setOnKeyListener(steps(left = null, right = { listOf(retry, more) }))
-        retry.setOnKeyListener(steps(left = { listOf(view) }, right = { listOf(more) }))
-        more.setOnKeyListener(steps(left = { listOf(retry, view) }, right = null))
+        view.setOnKeyListener(steps(left = null, right = { listOf(retry, remove) }))
+        retry.setOnKeyListener(steps(left = { listOf(view) }, right = { listOf(remove) }))
+        remove.setOnKeyListener(steps(left = { listOf(retry, view) }, right = null))
     }
 
     private fun steps(left: (() -> List<View>)?, right: (() -> List<View>)?) =
@@ -82,9 +84,35 @@ internal class CardRow(val view: View) {
         val density = view.resources.displayMetrics.density
         val pad = ((if (tile != 0) 8 else 4) * density).toInt()
         icon.setPadding(pad, pad, pad, pad)
+        icon.scaleType = ImageView.ScaleType.CENTER_INSIDE
+        icon.clipToOutline = false
         icon.setBackgroundResource(tile)
         icon.imageTintList = tintList(tint)
         icon.setImageResource(picture)
+    }
+
+    /**
+     * A film's own picture filling the icon's tile. [otherwise] puts the icon back if the picture
+     * does not load; until it does, the tile is empty.
+     */
+    fun cover(url: String, key: String, otherwise: () -> Unit) {
+        val side = icon.layoutParams.width
+        icon.load(url) {
+            size(side)
+            // It is cut to fill the tile, so it must not be read in small enough to fit inside it.
+            scale(Scale.FILL)
+            memoryCacheKey(key)
+            diskCacheKey(key)
+            listener(
+                onSuccess = { _, _ ->
+                    icon.setPadding(0, 0, 0, 0)
+                    icon.imageTintList = null
+                    icon.scaleType = ImageView.ScaleType.CENTER_CROP
+                    icon.clipToOutline = true
+                },
+                onError = { _, _ -> otherwise() },
+            )
+        }
     }
 
     fun tintList(@ColorRes tint: Int): ColorStateList? =

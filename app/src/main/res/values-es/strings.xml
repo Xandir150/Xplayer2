@@ -118,8 +118,8 @@
     <string name="smb_login_title">Iniciar sesión en %s</string>
     <string name="smb_server_subtitle">Unidad de red · %s</string>
     <string name="shared_one_of">Abriendo uno de los archivos compartidos</string>
-    <string name="shared_nothing">No hay ningún video ni enlace en lo que compartió</string>
-    <string name="playback_page_failure">No hay ningún video en este enlace. Copie el enlace del propio video.</string>
+    <string name="shared_nothing">No hay ningún vídeo ni enlace en lo que compartió</string>
+    <string name="playback_page_failure">No hay ningún vídeo en este enlace. Copie el enlace del propio vídeo.</string>
     <string name="network_nothing_found">No se encontró nada. Compruebe que el servidor está encendido y en la misma red.</string>
     <string name="network_not_allowed">XPlayer2 no tiene permiso para usar la red local. Concédalo en los ajustes del teléfono: Aplicaciones, XPlayer2, Permisos.</string>
     <string name="smb_login_forgotten">Acceso guardado eliminado</string>
@@ -210,7 +210,7 @@
     <string name="pclink_input_hint_absolute">Toque un punto del panel táctil para enviar el cursor allí</string>
     <string name="pclink_input_hint_captured">Mouse capturado — Atrás lo libera</string>
     <string name="pclink_input_hint_not_encrypted">Esta conexión no está cifrada, así que el control está desactivado. Olvide este PC y vuelva a emparejarlo.</string>
-    <string name="pclink_input_hint_operator_off">Active «permitir que este teléfono me controle» en el PC.</string>
+    <string name="pclink_input_hint_operator_off">Active el ratón y el teclado en los ajustes de XPlayer Link del PC.</string>
     <string name="pclink_input_surface_hint">Arrastre para mover · toque para hacer clic\nDos dedos para desplazarse</string>
 
     <!-- pclink_section_depth/depth_*, pclink_stat_pc_* y pclink_media_* ya están definidos
@@ -259,6 +259,7 @@
     <string name="pclink_forget_title">¿Olvidar «%1$s»?</string>
     <string name="pclink_forget_body">Este PC deberá emparejarse de nuevo, con un código nuevo, la próxima vez que se conecte.</string>
     <string name="pclink_forget">Olvidar este PC</string>
+    <string name="pclink_forget_name">Olvidar %1$s</string>
     <string name="pclink_forgotten">Se olvidó «%1$s»</string>
 
     <!-- Common -->
@@ -272,8 +273,8 @@
     <string name="stop">Detener</string>
 
     <!-- Errors / status -->
-    <string name="loading_stream">Cargando video…</string>
-    <string name="stream_extraction_failed">Error al extraer el flujo de video</string>
+    <string name="loading_stream">Cargando vídeo…</string>
+    <string name="stream_extraction_failed">Error al extraer el flujo de vídeo</string>
     <string name="file_unavailable">Archivo no disponible. Selecciónelo de nuevo.</string>
     <string name="file_open_failed">No se pudo abrir el archivo: %1$s</string>
 
@@ -284,7 +285,7 @@
 
     <!-- Files fragment -->
     <string name="file_picker_unavailable">El selector de archivos del sistema no está disponible. Abre un vídeo desde un gestor de archivos o ve a Red.</string>
-    <string name="file_picker_open">Abrir video</string>
+    <string name="file_picker_open">Abrir vídeo</string>
 
     <!-- Recent fragment -->
     <string name="recent_empty">Recientes: vacío</string>
@@ -300,9 +301,9 @@
 
     <!-- Recent subtitle -->
     <string name="recent_position_prefix">"Posición: "</string>
-    <string name="recent_left_min">Quedan %1$d min</string>
-    <string name="recent_left_hours_min">Quedan %1$d h %2$d min</string>
-    <string name="recent_left_hours">Quedan %1$d h</string>
+    <string name="recent_left_min">Quedan %1$d\u00A0min</string>
+    <string name="recent_left_hours_min">Quedan %1$d\u00A0h %2$d\u00A0min</string>
+    <string name="recent_left_hours">Quedan %1$d\u00A0h</string>
     <string name="recent_more">Más recientes</string>
 
     <!-- Acceso directo al club de películas 3D de Hughey en VK (pestaña Red) -->
@@ -394,12 +395,12 @@
     <string name="network_searching_short">Buscando</string>
     <string name="network_media_server">Servidor multimedia</string>
     <string name="network_connecting">Conectando…</string>
-    <string name="network_unreachable">No responde. ¿Está encendido?</string>
     <string name="network_folder_failed">No se puede abrir esta carpeta</string>
     <string name="network_retry">Reintentar</string>
-    <string name="network_options">Opciones de %1$s</string>
     <string name="source_remove">Quitar</string>
+    <string name="source_remove_name">Quitar %1$s</string>
     <string name="smb_login_remove">Quitar el inicio de sesión guardado</string>
+    <string name="smb_login_remove_name">Quitar el inicio de sesión guardado de %1$s</string>
     <string name="smb_name_optional">Nombre (opcional)</string>
     <string name="smb_guest">Invitado</string>
     <string name="smb_with_password">Con contraseña</string>

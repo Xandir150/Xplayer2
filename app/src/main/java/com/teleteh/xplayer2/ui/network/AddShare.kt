@@ -8,6 +8,7 @@ import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.widget.doAfterTextChanged
 import com.google.android.material.button.MaterialButton
@@ -51,6 +52,47 @@ internal fun shareName(typed: String, address: String, saved: List<NetworkItem.S
     return candidate
 }
 
+/**
+ * Above the keyboard drawn into the 3D dialog there is room for two rows of the form, so its parts
+ * stand side by side: the address with the name, who signs in with the button that adds the folder,
+ * and the fields of the login in one row.
+ */
+private fun layWide(form: LinearLayout) {
+    val context = form.context
+    val gap = (12 * context.resources.displayMetrics.density).toInt()
+
+    fun share(row: LinearLayout) {
+        row.orientation = LinearLayout.HORIZONTAL
+        for (i in 0 until row.childCount) {
+            val params = row.getChildAt(i).layoutParams as LinearLayout.LayoutParams
+            params.width = 0
+            params.weight = 1f
+            params.marginStart = if (i == 0) 0 else gap
+        }
+    }
+
+    fun beside(first: View, second: View) {
+        val at = form.indexOfChild(first)
+        val top = (first.layoutParams as LinearLayout.LayoutParams).topMargin
+        val row = LinearLayout(context)
+        for (view in listOf(first, second)) {
+            form.removeView(view)
+            (view.layoutParams as LinearLayout.LayoutParams).topMargin = 0
+            row.addView(view)
+        }
+        share(row)
+        form.addView(row, at, LinearLayout.LayoutParams(-1, -2).apply { topMargin = top })
+    }
+
+    beside(form.findViewById(R.id.etShareAddress), form.findViewById(R.id.etShareName))
+    val add = form.findViewById<MaterialButton>(R.id.btnAddShare)
+    beside(form.findViewById(R.id.boxShareSignIn), add)
+    // As tall as the choice it stands beside.
+    add.minHeight = (52 * context.resources.displayMetrics.density).toInt()
+    add.minimumHeight = add.minHeight
+    share(form.findViewById(R.id.shareLogin))
+}
+
 /** The form for a new network folder, on a sheet. [added] gets the address of the saved folder. */
 internal fun showAddShare(context: Context, storage: SmbStorage, added: (address: String) -> Unit) {
     val form = LayoutInflater.from(context).inflate(R.layout.dialog_add_share, null)
@@ -63,6 +105,8 @@ internal fun showAddShare(context: Context, storage: SmbStorage, added: (address
     val password = form.findViewById<EditText>(R.id.etSharePassword)
     val domain = form.findViewById<EditText>(R.id.etShareDomain)
     val error = form.findViewById<TextView>(R.id.tvShareError)
+
+    if (Sbs3dDialog.isUltraWide(context)) layWide(form as LinearLayout)
 
     var signsIn = false
     fun choose(withLogin: Boolean) {
@@ -91,9 +135,12 @@ internal fun showAddShare(context: Context, storage: SmbStorage, added: (address
     fun refuse(message: Int, field: EditText) {
         error.setText(message)
         // Under the field it speaks of: above the keyboard of the 3D screen there is room for little more.
-        val parent = field.parent as ViewGroup
+        // Fields that stand side by side have it under their row.
+        val row = field.parent as LinearLayout
+        val line = if (row.orientation == LinearLayout.HORIZONTAL) row else field
+        val parent = line.parent as ViewGroup
         (error.parent as ViewGroup).removeView(error)
-        parent.addView(error, parent.indexOfChild(field) + 1)
+        parent.addView(error, parent.indexOfChild(line) + 1)
         error.visibility = View.VISIBLE
         field.requestFocus()
         // The scroll shows the field by itself: ask for the line below it too.

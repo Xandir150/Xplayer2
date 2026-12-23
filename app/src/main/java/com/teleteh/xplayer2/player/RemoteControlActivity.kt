@@ -182,6 +182,13 @@ class RemoteControlActivity : AppCompatActivity() {
         btnSubtitle = findViewById(R.id.btnSubtitle)
         btnHeadLock = findViewById(R.id.btnHeadLock)
         btnRecenter = findViewById(R.id.btnRecenter)
+        findViewById<com.teleteh.xplayer2.ui.fold.TransportLayout>(R.id.transport).wordsUnder =
+            findViewById(R.id.tvButtonPageHint)
+        findViewById<View>(R.id.cardTransport).addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
+            val low = bottom - top < RECENTER_NEEDS_DP * resources.displayMetrics.density
+            // Posted: a view must not change its size in the middle of a layout.
+            if (low != btnRecenter.text.isEmpty()) btnRecenter.post { placeRecenter(low) }
+        }
         btnPocket = findViewById(R.id.btnPocket)
         tvTouchFeedback = findViewById(R.id.tvTouchFeedback)
         tvScrubInfo = findViewById(R.id.tvScrubInfo)
@@ -812,6 +819,8 @@ class RemoteControlActivity : AppCompatActivity() {
     }
 
     companion object {
+        /** A transport card this high has room for the named "Re-center" above its buttons. */
+        private const val RECENTER_NEEDS_DP = 232
         private const val SHEET_IDLE_MS = 10_000L
         private const val BACKDROP_FADE_MS = 500L
         private const val POCKET_PREFS = "remote"
@@ -911,8 +920,8 @@ class RemoteControlActivity : AppCompatActivity() {
     private fun updatePlayPauseButton() {
         val isPlaying = PlayerActivity.currentInstance?.isPlaying() ?: false
         btnPlayPause.setImageResource(
-            if (isPlaying) android.R.drawable.ic_media_pause
-            else android.R.drawable.ic_media_play
+            if (isPlaying) R.drawable.ic_pause_24
+            else R.drawable.ic_play_24
         )
         // React only on a play<->pause transition (this runs every 500 ms poll tick too, and
         // scheduleDim() would just keep resetting its own timer otherwise). Pausing wakes the
@@ -965,6 +974,25 @@ class RemoteControlActivity : AppCompatActivity() {
         RemoteStyling.applyQuietToggle(findViewById(R.id.btnLockScreen), false)
     }
 
+    /**
+     * In a low window the named "Re-center" at the top of the card would lie on the transport
+     * buttons: there it is only its icon, down beside the page handle.
+     */
+    private fun placeRecenter(low: Boolean) {
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+        btnRecenter.text = if (low) "" else getString(R.string.remote_recenter)
+        btnRecenter.contentDescription = getString(R.string.remote_recenter)
+        btnRecenter.iconPadding = if (low) 0 else dp(8)
+        btnRecenter.minWidth = dp(48)
+        btnRecenter.minimumWidth = dp(48)
+        val params = btnRecenter.layoutParams as android.widget.FrameLayout.LayoutParams
+        params.gravity = android.view.Gravity.END or
+            if (low) android.view.Gravity.BOTTOM else android.view.Gravity.TOP
+        params.setMargins(dp(10), dp(10), dp(10), dp(if (low) 2 else 10))
+        btnRecenter.layoutParams = params
+    }
+
     private fun headLockLabel(player: PlayerActivity): String = getString(
         when (player.headLockMode()) {
             PlayerActivity.HEAD_LOCK_PINNED -> R.string.remote_head_lock_pinned
@@ -1000,7 +1028,7 @@ class RemoteControlActivity : AppCompatActivity() {
         // A toast shows two lines, and this is four. Once is enough.
         val prefs = getSharedPreferences(POCKET_PREFS, MODE_PRIVATE)
         if (on && !prefs.getBoolean(POCKET_EXPLAINED_KEY, false)) {
-            pocketHint = androidx.appcompat.app.AlertDialog.Builder(this)
+            pocketHint = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.remote_pocket_mode)
                 .setIcon(R.drawable.ic_pocket_24)
                 .setMessage(R.string.remote_pocket_hint)

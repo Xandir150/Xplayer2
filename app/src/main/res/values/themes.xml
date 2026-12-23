@@ -22,6 +22,7 @@
         <item name="actionOverflowMenuStyle">@style/Widget.XPlayer.PopupMenu.Overflow</item>
         <!-- Material's snackbar is a light slab, on which a lavender "Undo" cannot be read. -->
         <item name="snackbarStyle">@style/Widget.XPlayer.Snackbar</item>
+        <item name="snackbarButtonStyle">@style/Widget.XPlayer.Snackbar.Button</item>
         <item name="snackbarTextViewStyle">@style/Widget.XPlayer.Snackbar.Text</item>
         <!-- Edge-to-edge: transparent status bar, content draws behind -->
         <item name="android:statusBarColor">@android:color/transparent</item>
@@ -32,6 +33,17 @@
 
     <style name="ThemeOverlay.XPlayer2.Dialog" parent="ThemeOverlay.MaterialComponents.MaterialAlertDialog">
         <item name="colorSurface">@color/rc_row</item>
+        <!-- Rounded like the cards and sheets, with buttons in the case they are written in. -->
+        <item name="android:dialogCornerRadius">24dp</item>
+        <item name="buttonBarPositiveButtonStyle">@style/Widget.XPlayer.DialogButton</item>
+        <item name="buttonBarNegativeButtonStyle">@style/Widget.XPlayer.DialogButton</item>
+        <item name="buttonBarNeutralButtonStyle">@style/Widget.XPlayer.DialogButton</item>
+    </style>
+
+    <style name="Widget.XPlayer.DialogButton" parent="Widget.MaterialComponents.Button.TextButton.Dialog">
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:letterSpacing">0</item>
     </style>
 
     <!-- The window of a choice sheet: it draws its own dimming and moves its own panel. -->
@@ -57,9 +69,22 @@
         <item name="android:letterSpacing">0.01</item>
     </style>
 
+    <!-- A step lighter than the rows it lies over. -->
     <style name="Widget.XPlayer.Snackbar" parent="Widget.MaterialComponents.Snackbar">
-        <item name="backgroundTint">@color/rc_row</item>
+        <item name="backgroundTint">@color/rc_row_pressed</item>
         <item name="actionTextColorAlpha">1</item>
+        <item name="shapeAppearanceOverlay">@style/ShapeAppearance.XPlayer.Snackbar</item>
+    </style>
+
+    <style name="ShapeAppearance.XPlayer.Snackbar" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">14dp</item>
+    </style>
+
+    <style name="Widget.XPlayer.Snackbar.Button" parent="Widget.MaterialComponents.Button.TextButton.Snackbar">
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:letterSpacing">0</item>
     </style>
 
     <style name="Widget.XPlayer.Snackbar.Text" parent="Widget.MaterialComponents.Snackbar.TextView">

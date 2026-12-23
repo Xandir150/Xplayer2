@@ -30,7 +30,7 @@ object SwipeToDelete {
         onDelete: (position: Int) -> Unit,
     ) {
         val bg = ColorDrawable(ContextCompat.getColor(list.context, R.color.rc_danger))
-        val trash = ContextCompat.getDrawable(list.context, android.R.drawable.ic_menu_delete)
+        val trash = ContextCompat.getDrawable(list.context, R.drawable.ic_delete_24)
             ?.mutate()?.apply { setTint(Color.BLACK) }
         val pad = (16 * list.resources.displayMetrics.density).toInt()
 

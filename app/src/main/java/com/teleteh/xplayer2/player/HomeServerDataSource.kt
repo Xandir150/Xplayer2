@@ -10,8 +10,6 @@ import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import com.teleteh.xplayer2.data.network.ServerReach
 import com.teleteh.xplayer2.data.network.ServerUnreachableException
-import com.teleteh.xplayer2.data.network.SmbClient
-import java.net.InetAddress
 
 /**
  * Finds out soon that a server at home is not there: the phone is in another network, or the server
@@ -32,10 +30,7 @@ class HomeServerDataSourceFactory(private val source: DataSource.Factory) : Data
         override fun open(dataSpec: DataSpec): Long {
             val uri = dataSpec.uri
             if (answered || !NetworkBuffer.isHome(uri.scheme, uri.host)) return source.open(dataSpec)
-            val smb = uri.scheme.equals("smb", ignoreCase = true)
-            ServerReach.check(uri.host.orEmpty().trim('[', ']'), ServerReach.ports(uri.scheme, uri.port)) { host ->
-                if (smb) SmbClient.addressesOf(host) else InetAddress.getAllByName(host).toList()
-            }
+            ServerReach.check(uri)
             answered = true
             return source.open(dataSpec)
         }

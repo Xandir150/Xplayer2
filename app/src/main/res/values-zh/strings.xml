@@ -210,7 +210,7 @@
     <string name="pclink_input_hint_absolute">点按触控板上的位置，光标会移到那里</string>
     <string name="pclink_input_hint_captured">鼠标已捕获 — 返回键可释放</string>
     <string name="pclink_input_hint_not_encrypted">此连接未加密，因此控制功能已关闭。请忘记这台 PC 并重新配对。</string>
-    <string name="pclink_input_hint_operator_off">请在 PC 上开启“允许此手机控制我”。</string>
+    <string name="pclink_input_hint_operator_off">请在 PC 上的 XPlayer Link 设置中开启鼠标和键盘控制。</string>
     <string name="pclink_input_surface_hint">拖动移动 · 点按点击\n双指滚动</string>
 
     <!-- pclink_section_depth/depth_*、pclink_stat_pc_* 和 pclink_media_* 已经定义在本文件末尾。 -->
@@ -256,8 +256,9 @@
 
     <!-- 忘记一个配对（长按列表中的某台 PC） -->
     <string name="pclink_forget_title">忘记“%1$s”？</string>
-    <string name="pclink_forget_body">下次连接时，这台 PC 需要用新代码重新配对。</string>
+    <string name="pclink_forget_body">下次连接时，这台 PC 需要用新的配对码重新配对。</string>
     <string name="pclink_forget">忘记此 PC</string>
+    <string name="pclink_forget_name">忘记 %1$s</string>
     <string name="pclink_forgotten">已忘记“%1$s”</string>
 
     <!-- Common -->
@@ -299,9 +300,9 @@
 
     <!-- Recent subtitle -->
     <string name="recent_position_prefix">位置：</string>
-    <string name="recent_left_min">剩余 %1$d 分钟</string>
-    <string name="recent_left_hours_min">剩余 %1$d 小时 %2$d 分钟</string>
-    <string name="recent_left_hours">剩余 %1$d 小时</string>
+    <string name="recent_left_min">剩余 %1$d\u00A0分钟</string>
+    <string name="recent_left_hours_min">剩余 %1$d\u00A0小时 %2$d\u00A0分钟</string>
+    <string name="recent_left_hours">剩余 %1$d\u00A0小时</string>
     <string name="recent_more">更多最近观看</string>
 
     <!-- VK 上 Hughey 3D 影片俱乐部的快捷方式（“网络”标签页） -->
@@ -393,12 +394,12 @@
     <string name="network_searching_short">搜索中</string>
     <string name="network_media_server">媒体服务器</string>
     <string name="network_connecting">正在连接…</string>
-    <string name="network_unreachable">无法连接，设备开机了吗？</string>
     <string name="network_folder_failed">无法打开此文件夹</string>
     <string name="network_retry">重试</string>
-    <string name="network_options">%1$s 的选项</string>
     <string name="source_remove">移除</string>
+    <string name="source_remove_name">移除 %1$s</string>
     <string name="smb_login_remove">移除已保存的登录信息</string>
+    <string name="smb_login_remove_name">移除 %1$s 已保存的登录信息</string>
     <string name="smb_name_optional">名称（可选）</string>
     <string name="smb_guest">访客</string>
     <string name="smb_with_password">使用密码</string>

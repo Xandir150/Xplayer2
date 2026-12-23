@@ -663,8 +663,8 @@ class MainActivity : AppCompatActivity() {
          */
         override fun offers(control: View): Boolean = when {
             control is EditText || control.id == R.id.btnOpenFile || control.id == R.id.btnRecentOpen -> false
-            // Forgetting a computer and a web page are done on the phone.
-            control.id == R.id.btnHeroMore || control.id == R.id.btnGetLink -> false
+            // Removing a computer or a source, and a web page, are done on the phone.
+            control.id == R.id.btnHeroForget || control.id == R.id.btnRemove || control.id == R.id.btnGetLink -> false
             control.id == R.id.btnOpenUrl ->
                 !currentFragmentView()?.findViewById<EditText>(R.id.etUrl)?.text.isNullOrBlank()
             else -> true
@@ -770,9 +770,12 @@ class MainActivity : AppCompatActivity() {
             e.stereoMode == 1 || e.framePacking == 4 -> getString(R.string.remote_ou_to_sbs)
             else -> null
         }
-        val status = if (e.completed) getString(R.string.recent_completed)
-            else getString(R.string.recent_position_prefix) + fmtMs(e.lastPositionMs)
-        val sub = status + if (e.durationMs > 0) " / " + fmtMs(e.durationMs) else ""
+        val status = when {
+            e.completed -> getString(R.string.recent_completed)
+            e.lastPositionMs > 0 -> getString(R.string.recent_position_prefix) + fmtMs(e.lastPositionMs)
+            else -> null
+        }
+        val sub = listOfNotNull(status, e.durationMs.takeIf { it > 0 }?.let(::fmtMs)).joinToString(" / ")
         return MenuMirrorPresentation.Row(e.title, sub, icon, chip)
     }
 

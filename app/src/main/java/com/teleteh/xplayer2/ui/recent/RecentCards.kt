@@ -12,10 +12,11 @@ internal object RecentCards {
 
     fun hasHero(widthDp: Int): Boolean = widthDp < HERO_BELOW_DP
 
-    /** The watched part of a film in thousandths; null when its length is not known. */
+    /** The watched part of a film in thousandths; null when there is none to show. */
     fun watched(positionMs: Long, durationMs: Long, completed: Boolean): Int? = when {
         completed -> 1000
-        durationMs <= 0 -> null
+        // Not started, or its length is not known: an empty bar says nothing.
+        durationMs <= 0 || positionMs <= 0 -> null
         else -> (positionMs.coerceIn(0, durationMs) * 1000 / durationMs).toInt()
     }
 

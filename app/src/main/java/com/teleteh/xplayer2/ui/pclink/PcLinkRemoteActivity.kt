@@ -219,6 +219,12 @@ class PcLinkRemoteActivity : AppCompatActivity() {
         sbMouseSpeed = findViewById(R.id.sbMouseSpeed)
         tvMouseSpeedValue = findViewById(R.id.tvMouseSpeedValue)
         tvSurfaceHint = findViewById(R.id.tvSurfaceHint)
+        // In a low window the card is too short for the hint under the figures: it gives way.
+        val readout = findViewById<View>(R.id.boxReadout)
+        findViewById<View>(R.id.surface).addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            tvSurfaceHint.visibility =
+                if (tvSurfaceHint.top >= readout.bottom - readout.paddingBottom) View.VISIBLE else View.INVISIBLE
+        }
         boxMedia = findViewById(R.id.boxMedia)
         boxDepth = findViewById(R.id.boxDepth)
         rowGlasses = findViewById(R.id.rowGlasses)

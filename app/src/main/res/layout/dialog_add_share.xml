@@ -22,6 +22,7 @@
         android:inputType="textCapSentences" />
 
     <LinearLayout
+        android:id="@+id/boxShareSignIn"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
@@ -33,7 +34,7 @@
             android:id="@+id/btnGuest"
             style="@style/Widget.XPlayer.Segment"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="match_parent"
             android:minHeight="44dp"
             android:layout_weight="1"
             android:text="@string/smb_guest" />
@@ -42,7 +43,7 @@
             android:id="@+id/btnWithPassword"
             style="@style/Widget.XPlayer.Segment"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="match_parent"
             android:minHeight="44dp"
             android:layout_weight="1"
             android:text="@string/smb_with_password" />

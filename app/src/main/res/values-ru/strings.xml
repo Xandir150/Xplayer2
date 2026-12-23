@@ -214,7 +214,7 @@
     <string name="pclink_input_hint_absolute">Коснитесь точки на панели — курсор встанет туда</string>
     <string name="pclink_input_hint_captured">Мышь захвачена — «Назад» отпускает</string>
     <string name="pclink_input_hint_not_encrypted">Соединение без шифрования, управление выключено. Забудьте этот ПК и подключите заново.</string>
-    <string name="pclink_input_hint_operator_off">Включите на компьютере «разрешить этому телефону управлять».</string>
+    <string name="pclink_input_hint_operator_off">Разрешите мышь и клавиатуру в настройках XPlayer Link на компьютере.</string>
     <string name="pclink_input_surface_hint">Ведите — курсор · касание — щелчок\nДва пальца — прокрутка</string>
 
     <!-- 3D с пульта (protocol.md 2.20): две настройки, которые подбирают на глаз, и сброс. -->
@@ -282,6 +282,7 @@
     <string name="pclink_forget_title">Забыть «%1$s»?</string>
     <string name="pclink_forget_body">Телефону потребуется новое сопряжение с новым кодом при следующем подключении.</string>
     <string name="pclink_forget">Забыть этот компьютер</string>
+    <string name="pclink_forget_name">Забыть %1$s</string>
     <string name="pclink_forgotten">Компьютер «%1$s» забыт</string>
 
     <!-- Common -->
@@ -319,9 +320,9 @@
 
     <!-- Recent subtitle -->
     <string name="recent_position_prefix">"Позиция: "</string>
-    <string name="recent_left_min">Осталось %1$d мин</string>
-    <string name="recent_left_hours_min">Осталось %1$d ч %2$d мин</string>
-    <string name="recent_left_hours">Осталось %1$d ч</string>
+    <string name="recent_left_min">Осталось %1$d\u00A0мин</string>
+    <string name="recent_left_hours_min">Осталось %1$d\u00A0ч %2$d\u00A0мин</string>
+    <string name="recent_left_hours">Осталось %1$d\u00A0ч</string>
     <string name="recent_more">Ещё из недавних</string>
     <string name="recent_deleted">Удалено</string>
     <string name="recent_delete_confirm">Убрать из недавних?</string>
@@ -403,12 +404,12 @@
     <string name="network_searching_short">Поиск</string>
     <string name="network_media_server">Медиасервер</string>
     <string name="network_connecting">Подключение…</string>
-    <string name="network_unreachable">Нет связи. Устройство включено?</string>
     <string name="network_folder_failed">Не удаётся открыть эту папку</string>
     <string name="network_retry">Повторить</string>
-    <string name="network_options">Действия: %1$s</string>
     <string name="source_remove">Удалить</string>
+    <string name="source_remove_name">Удалить %1$s</string>
     <string name="smb_login_remove">Удалить сохранённый вход</string>
+    <string name="smb_login_remove_name">Удалить сохранённый вход: %1$s</string>
     <string name="smb_name_optional">Название (необязательно)</string>
     <string name="smb_guest">Гость</string>
     <string name="smb_with_password">С паролем</string>

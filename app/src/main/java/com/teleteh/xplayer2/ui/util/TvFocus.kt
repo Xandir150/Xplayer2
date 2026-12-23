@@ -15,7 +15,6 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
 import com.google.android.material.button.MaterialButton
-import com.google.android.material.floatingactionbutton.FloatingActionButton
 import com.teleteh.xplayer2.R
 
 /**
@@ -69,8 +68,21 @@ object TvFocus {
 
     /** Draw a bright focus ring (foreground) over a control so D-pad selection is obvious. */
     fun ring(v: View) {
-        v.foreground = ContextCompat.getDrawable(v.context, R.drawable.tv_focus_ring)
+        val shape = if (isRound(v)) R.drawable.pill_focus_ring else R.drawable.tv_focus_ring
+        v.foreground = ContextCompat.getDrawable(v.context, shape)
     }
+
+    /**
+     * The ring follows the button: an icon button is a circle, and a button with rounded ends is a
+     * pill. A layout can say so itself with the "pill" tag.
+     */
+    private fun isRound(v: View): Boolean {
+        if (v is ImageButton || v.tag == TAG_PILL) return true
+        return v is MaterialButton && v.cornerRadius >= PILL_RADIUS_DP * v.resources.displayMetrics.density
+    }
+
+    /** From this corner radius on, a button of the usual height has round ends. */
+    private const val PILL_RADIUS_DP = 20
 
     /**
      * The same mark for the buttons of a stock alert dialog: there a foreground is set but never
@@ -156,11 +168,8 @@ object TvFocus {
 
     /** Recursively apply [ring] to every Button / ImageButton under [root]. */
     fun applyToButtons(root: View) {
-        if (root is FloatingActionButton || root.tag == TAG_PILL) {
-            root.foreground = ContextCompat.getDrawable(root.context, R.drawable.pill_focus_ring)
-        } else if (root is Button || root is ImageButton) {
-            ring(root)
-        }
+        // A FloatingActionButton is an ImageButton; a tagged view may be neither.
+        if (root is Button || root is ImageButton || root.tag == TAG_PILL) ring(root)
         if (root is ViewGroup) {
             for (i in 0 until root.childCount) applyToButtons(root.getChildAt(i))
         }

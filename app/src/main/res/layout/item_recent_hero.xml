@@ -65,6 +65,7 @@
 
     </androidx.constraintlayout.widget.ConstraintLayout>
 
+    <!-- The badges stand beside the name only: the line under it has the whole width. -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -72,46 +73,16 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <LinearLayout
+        <TextView
+            android:id="@+id/tvTitle"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:orientation="vertical">
-
-            <TextView
-                android:id="@+id/tvTitle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="2"
-                android:textColor="@color/rc_on_surface"
-                android:textSize="17sp"
-                android:textStyle="bold" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <com.google.android.material.imageview.ShapeableImageView
-                    android:id="@+id/ivSourceIcon"
-                    android:layout_width="14dp"
-                    android:layout_height="14dp"
-                    android:layout_marginEnd="6dp"
-                    android:contentDescription="@string/source_type"
-                    app:shapeAppearanceOverlay="@style/ShapeAppearanceOverlay.XPlayer2.SourceIcon" />
-
-                <TextView
-                    android:id="@+id/tvSubtitle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:textColor="@color/rc_secondary"
-                    android:textSize="13sp" />
-            </LinearLayout>
-        </LinearLayout>
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:textColor="@color/rc_on_surface"
+            android:textSize="17sp"
+            android:textStyle="bold" />
 
         <TextView
             android:id="@+id/tvBadge"
@@ -124,6 +95,31 @@
             style="@style/Widget.XPlayer.Badge"
             android:background="@drawable/chip_accent"
             android:textColor="@color/on_brand_accent" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <com.google.android.material.imageview.ShapeableImageView
+            android:id="@+id/ivSourceIcon"
+            android:layout_width="14dp"
+            android:layout_height="14dp"
+            android:layout_marginEnd="6dp"
+            android:contentDescription="@string/source_type"
+            app:shapeAppearanceOverlay="@style/ShapeAppearanceOverlay.XPlayer2.SourceIcon" />
+
+        <TextView
+            android:id="@+id/tvSubtitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:textColor="@color/rc_secondary"
+            android:textSize="13sp" />
     </LinearLayout>
 
     <TextView

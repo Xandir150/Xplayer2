@@ -112,26 +112,26 @@ internal class PcListAdapter(
         private val state: TextView = view.findViewById(R.id.tvHeroState)
         private val dot: ImageView = view.findViewById(R.id.ivOnlineDot)
         private val connect: View = view.findViewById(R.id.btnHeroConnect)
-        private val more: View = view.findViewById(R.id.btnHeroMore)
+        private val forget: View = view.findViewById(R.id.btnHeroForget)
         private var pc: PcLinkPairing? = null
 
         init {
             val context = view.context
             if (TvFocus.isTelevision(context)) {
                 connect.foreground = ContextCompat.getDrawable(context, R.drawable.pill_focus_ring)
-                TvFocus.ring(more)
+                TvFocus.ring(forget)
             }
             connect.setOnClickListener { pc?.let(onConnect) }
             // A finger may hit the card anywhere; the D-pad stops on the button.
             view.setOnClickListener { pc?.let(onConnect) }
             view.isFocusable = false
-            val forget = View.OnLongClickListener { pc?.let(onForget); pc != null }
-            view.setOnLongClickListener(forget)
-            connect.setOnLongClickListener(forget)
-            more.setOnClickListener { pc?.let(onForget) }
-            // "⋮" is above the button and not beside it: the arrows of a remote need telling.
-            connect.setOnKeyListener(step(KeyEvent.KEYCODE_DPAD_RIGHT, more))
-            more.setOnKeyListener(step(KeyEvent.KEYCODE_DPAD_LEFT, connect))
+            val held = View.OnLongClickListener { pc?.let(onForget); pc != null }
+            view.setOnLongClickListener(held)
+            connect.setOnLongClickListener(held)
+            forget.setOnClickListener { pc?.let(onForget) }
+            // The trash is above the button and not beside it: the arrows of a remote need telling.
+            connect.setOnKeyListener(step(KeyEvent.KEYCODE_DPAD_RIGHT, forget))
+            forget.setOnKeyListener(step(KeyEvent.KEYCODE_DPAD_LEFT, connect))
         }
 
         private fun step(key: Int, to: View) = View.OnKeyListener { _, keyCode, event ->
@@ -152,7 +152,7 @@ internal class PcListAdapter(
                     ?: seen(context, row.pc)
             }
             connect.contentDescription = "${context.getString(R.string.pclink_connect)}, ${row.pc.name}"
-            more.contentDescription = context.getString(R.string.network_options, row.pc.name)
+            forget.contentDescription = context.getString(R.string.pclink_forget_name, row.pc.name)
         }
     }
 
@@ -163,7 +163,7 @@ internal class PcListAdapter(
         init {
             view.setOnClickListener { pc?.let(onConnect) ?: onAdd() }
             view.setOnLongClickListener { pc?.let(onForget); pc != null }
-            row.more.setOnClickListener { pc?.let(onForget) }
+            row.remove.setOnClickListener { pc?.let(onForget) }
         }
 
         fun bind(other: PcRow.Other) {
@@ -176,8 +176,8 @@ internal class PcListAdapter(
             row.title.setTextColor(row.color(R.color.rc_on_surface))
             row.subtitle.visibility = View.VISIBLE
             row.subtitle.text = seen(context, other.pc)
-            row.more.visibility = View.VISIBLE
-            row.more.contentDescription = context.getString(R.string.network_options, other.pc.name)
+            row.remove.visibility = View.VISIBLE
+            row.remove.contentDescription = context.getString(R.string.pclink_forget_name, other.pc.name)
         }
 
         fun bindAdd(place: CardPosition) {
@@ -189,7 +189,7 @@ internal class PcListAdapter(
             row.title.setText(R.string.pclink_add_pc)
             row.title.setTextColor(row.color(R.color.brand_accent))
             row.subtitle.visibility = View.GONE
-            row.more.visibility = View.GONE
+            row.remove.visibility = View.GONE
         }
 
         private fun margin(topDp: Int) {

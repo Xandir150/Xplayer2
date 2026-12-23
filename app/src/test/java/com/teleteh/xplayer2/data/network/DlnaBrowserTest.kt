@@ -76,6 +76,30 @@ class DlnaBrowserTest {
         assertEquals(listOf("http://h/a.jpg?s=1&t=2", null), items.map { it.artUrl })
     }
 
+    /** As MiniDLNA answers: length and size on the film, its picture as one more resource. */
+    @Test fun readsLengthSizeAndAPictureOfferedAsAResource() {
+        handler = { ex, _, _ ->
+            val video = "protocolInfo=\"http-get:*:video/x-matroska:*\""
+            val didl = "<DIDL-Lite><item id=\"1\"><dc:title>A</dc:title>" +
+                "<res size=\"17666408448\" duration=\"1:58:33.257\" $video>http://h/a.mkv</res>" +
+                "<res protocolInfo=\"http-get:*:text/srt:*\">http://h/a.srt</res>" +
+                "<res protocolInfo=\"http-get:*:image/jpeg:DLNA.ORG_PN=JPEG_TN\">http://h/a.jpg</res></item>" +
+                "<item id=\"2\"><dc:title>B</dc:title>" +
+                "<res size=\"0\" duration=\"0:00:00.000\" $video>http://h/b.mkv</res></item>" +
+                "<item id=\"3\"><dc:title>C</dc:title>" +
+                "<res size=\"many\" duration=\"NaN:00\" $video>http://h/c.mkv</res></item></DIDL-Lite>"
+            val escaped = didl.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            reply(ex, 200, "<s:Envelope><s:Body><u:BrowseResponse><Result>$escaped</Result>" +
+                "<NumberReturned>3</NumberReturned><TotalMatches>3</TotalMatches>" +
+                "</u:BrowseResponse></s:Body></s:Envelope>")
+        }
+        val items = runBlocking { DlnaBrowser().browse(url, "0") }.items
+        assertEquals(listOf(7_113_257L, null, null), items.map { it.durationMs })
+        assertEquals(listOf(17_666_408_448L, null, null), items.map { it.size })
+        assertEquals(listOf("http://h/a.jpg", null, null), items.map { it.artUrl })
+        assertEquals("video/x-matroska", items.first().mime)
+    }
+
     @Test fun followsPagingUntilTotalMatches() {
         handler = { ex, start, count ->
             val n = minOf(count, 450 - start)

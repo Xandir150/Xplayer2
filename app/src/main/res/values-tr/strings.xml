@@ -194,7 +194,7 @@
     <string name="pclink_input_hint_absolute">İmleci göndermek için alanda bir noktaya dokunun</string>
     <string name="pclink_input_hint_captured">Fare yakalandı — Geri tuşu serbest bırakır</string>
     <string name="pclink_input_hint_not_encrypted">Bu bağlantı şifreli değil, bu yüzden kontrol kapalı. Bu PC\'yi unutun ve yeniden eşleştirin.</string>
-    <string name="pclink_input_hint_operator_off">PC\'de \"bu telefonun beni kontrol etmesine izin ver\" seçeneğini açın.</string>
+    <string name="pclink_input_hint_operator_off">PC\'de XPlayer Link ayarlarından fare ve klavyeyi açın.</string>
     <string name="pclink_input_surface_hint">Hareket için sürükleyin · tıklamak için dokunun\nKaydırmak için iki parmak</string>
 
     <string name="pclink_section_depth">3D derinlik</string>
@@ -254,6 +254,7 @@
     <string name="pclink_forget_title">\"%1$s\" unutulsun mu?</string>
     <string name="pclink_forget_body">Bir sonraki bağlantınızda bu PC\'nin yeni bir kodla yeniden eşleştirilmesi gerekecek.</string>
     <string name="pclink_forget">Bu PC\'yi unut</string>
+    <string name="pclink_forget_name">%1$s bilgisayarını unut</string>
     <string name="pclink_forgotten">\"%1$s\" unutuldu</string>
 
     <!-- Common -->
@@ -294,9 +295,9 @@
 
     <!-- Recent subtitle -->
     <string name="recent_position_prefix">"Konum: "</string>
-    <string name="recent_left_min">%1$d dk kaldı</string>
-    <string name="recent_left_hours_min">%1$d sa %2$d dk kaldı</string>
-    <string name="recent_left_hours">%1$d sa kaldı</string>
+    <string name="recent_left_min">%1$d\u00A0dk kaldı</string>
+    <string name="recent_left_hours_min">%1$d\u00A0sa %2$d\u00A0dk kaldı</string>
+    <string name="recent_left_hours">%1$d\u00A0sa kaldı</string>
     <string name="recent_more">Diğer son izlenenler</string>
 
     <!-- Hughey VK 3D-films shortcut (Network tab) -->
@@ -379,12 +380,12 @@
     <string name="network_searching_short">Aranıyor</string>
     <string name="network_media_server">Medya sunucusu</string>
     <string name="network_connecting">Bağlanıyor…</string>
-    <string name="network_unreachable">Ulaşılamıyor. Cihaz açık mı?</string>
     <string name="network_folder_failed">Bu klasör açılamıyor</string>
     <string name="network_retry">Yeniden dene</string>
-    <string name="network_options">%1$s seçenekleri</string>
     <string name="source_remove">Kaldır</string>
+    <string name="source_remove_name">%1$s öğesini kaldır</string>
     <string name="smb_login_remove">Kayıtlı girişi kaldır</string>
+    <string name="smb_login_remove_name">%1$s için kayıtlı girişi kaldır</string>
     <string name="smb_name_optional">Ad (isteğe bağlı)</string>
     <string name="smb_guest">Misafir</string>
     <string name="smb_with_password">Parolayla</string>

@@ -45,6 +45,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="12dp"
+            android:layout_marginEnd="8dp"
             android:layout_weight="1"
             android:orientation="vertical">
 
@@ -53,7 +54,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
-                android:maxLines="1"
+                android:maxLines="2"
                 android:textColor="@color/rc_on_surface"
                 android:textSize="18sp"
                 android:textStyle="bold" />
@@ -83,12 +84,12 @@
         </LinearLayout>
 
         <ImageButton
-            android:id="@+id/btnHeroMore"
+            android:id="@+id/btnHeroForget"
             android:layout_width="48dp"
             android:layout_height="48dp"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:focusable="true"
-            android:src="@drawable/ic_more_vert_24"
-            app:tint="@color/rc_secondary" />
+            android:src="@drawable/ic_delete_24"
+            app:tint="@color/rc_danger" />
     </LinearLayout>
 </RelativeLayout>

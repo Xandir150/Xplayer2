@@ -2,6 +2,7 @@ package com.teleteh.xplayer2.ui.network
 
 import com.teleteh.xplayer2.R
 import com.teleteh.xplayer2.data.network.NetworkItem
+import com.teleteh.xplayer2.data.network.ServerUnreachableException
 import com.teleteh.xplayer2.data.network.WebSourceType
 import com.teleteh.xplayer2.ui.util.CardPosition
 import org.junit.Assert.assertEquals
@@ -79,5 +80,15 @@ class NetworkRowsTest {
         assertTrue(isUnreachable(SocketTimeoutException()))
         assertTrue(isUnreachable(IOException("wrapped", ConnectException())))
         assertFalse(isUnreachable(IOException("access denied")))
+        assertTrue(isUnreachable(ServerUnreachableException(slow = true, cause = null)))
+    }
+
+    @Test
+    fun `the up row of a network drive names the folder it is in`() {
+        assertEquals("Films", folderName("smb://nas/video/Films/"))
+        assertEquals("Family Video Archive", folderName("smb://nas/Family Video Archive"))
+        assertEquals("nas", folderName("smb://nas/"))
+        assertEquals("nas", folderName("smb://alex:secret@nas"))
+        assertEquals("films@home", folderName("smb://alex@nas/films@home"))
     }
 }

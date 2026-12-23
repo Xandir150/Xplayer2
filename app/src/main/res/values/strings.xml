@@ -227,7 +227,7 @@
     <string name="pclink_input_hint_absolute">Tap a spot on the pad to send the cursor there</string>
     <string name="pclink_input_hint_captured">Mouse captured — Back releases it</string>
     <string name="pclink_input_hint_not_encrypted">This connection isn\'t encrypted, so control is off. Forget this PC and pair it again.</string>
-    <string name="pclink_input_hint_operator_off">Turn on \"allow this phone to control me\" on the PC.</string>
+    <string name="pclink_input_hint_operator_off">Allow mouse and keyboard in XPlayer Link\'s settings on the PC.</string>
     <string name="pclink_input_surface_hint">Drag to move · tap to click\nTwo fingers to scroll</string>
 
     <!-- 3D from the remote (protocol.md 2.20): the two settings a person adjusts by eye, and a
@@ -299,6 +299,7 @@
     <string name="pclink_forget_title">Forget \"%1$s\"?</string>
     <string name="pclink_forget_body">This PC will need to pair again, with a new code, the next time you connect.</string>
     <string name="pclink_forget">Forget this PC</string>
+    <string name="pclink_forget_name">Forget %1$s</string>
     <string name="pclink_forgotten">Forgot \"%1$s\"</string>
 
     <!-- Common -->
@@ -341,9 +342,9 @@
 
     <!-- Recent subtitle -->
     <string name="recent_position_prefix">"Position: "</string>
-    <string name="recent_left_min">%1$d min left</string>
-    <string name="recent_left_hours_min">%1$d h %2$d min left</string>
-    <string name="recent_left_hours">%1$d h left</string>
+    <string name="recent_left_min">%1$d\u00A0min left</string>
+    <string name="recent_left_hours_min">%1$d\u00A0h %2$d\u00A0min left</string>
+    <string name="recent_left_hours">%1$d\u00A0h left</string>
     <string name="recent_more">More recent</string>
 
     <!-- Hughey VK 3D-films shortcut (Network tab) -->
@@ -423,12 +424,12 @@
     <string name="network_searching_short">Searching</string>
     <string name="network_media_server">Media server</string>
     <string name="network_connecting">Connecting…</string>
-    <string name="network_unreachable">Not reachable. Is it switched on?</string>
     <string name="network_folder_failed">Cannot open this folder</string>
     <string name="network_retry">Retry</string>
-    <string name="network_options">Options for %1$s</string>
     <string name="source_remove">Remove</string>
+    <string name="source_remove_name">Remove %1$s</string>
     <string name="smb_login_remove">Remove saved login</string>
+    <string name="smb_login_remove_name">Remove saved login for %1$s</string>
     <string name="smb_name_optional">Name (optional)</string>
     <string name="smb_guest">Guest</string>
     <string name="smb_with_password">With password</string>

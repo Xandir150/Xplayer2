@@ -26,6 +26,7 @@ class RecentCardsTest {
         assertEquals(250, RecentCards.watched(15_000, 60_000, completed = false))
         assertEquals(1000, RecentCards.watched(0, 0, completed = true))
         assertNull(RecentCards.watched(15_000, 0, completed = false))
+        assertNull(RecentCards.watched(0, 60_000, completed = false))
         assertEquals(1000, RecentCards.watched(90_000, 60_000, completed = false))
     }
 
