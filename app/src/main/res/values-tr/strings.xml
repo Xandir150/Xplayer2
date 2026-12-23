@@ -132,7 +132,7 @@
     <!-- PC Link (PC -> glasses desktop streaming) -->
     <string name="pclink_title">PC Link</string>
     <string name="pclink_row_subtitle">Bilgisayarınızın ekranını yayınlayın</string>
-    <string name="pclink_manual_ip_hint">PC IP adresi</string>
+    <string name="pclink_manual_ip_hint">PC IP</string>
     <string name="pclink_connect">Bağlan</string>
     <string name="pclink_discovered_label">Ağınızda bulunanlar</string>
     <string name="pclink_refresh">Yenile</string>

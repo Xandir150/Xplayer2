@@ -4280,7 +4280,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     /** `adb shell dumpsys activity <package>/.player.PlayerActivity`, see scripts/check_smoothness.sh. */
     override fun dump(prefix: String, fd: java.io.FileDescriptor?, writer: java.io.PrintWriter, args: Array<out String>?) {
         super.dump(prefix, fd, writer, args)
-        activeGlView()?.let { writer.println("$prefix${it.frameCounts()}") }
+        val view = activeGlView()
+        view?.let { writer.println("$prefix${it.frameCounts()}") }
+        pcDecoder?.let { pc -> (pc.pictureSteps() + listOfNotNull(view?.pictureSteps())).forEach { writer.println("${prefix}pc $it") } }
     }
 
     fun finishAndClose() {

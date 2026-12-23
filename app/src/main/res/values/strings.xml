@@ -149,7 +149,7 @@
     <!-- PC Link (PC -> glasses desktop streaming) -->
     <string name="pclink_title">PC Link</string>
     <string name="pclink_row_subtitle">Stream your computer\'s screen</string>
-    <string name="pclink_manual_ip_hint">PC IP address</string>
+    <string name="pclink_manual_ip_hint">PC IP</string>
     <string name="pclink_connect">Connect</string>
     <string name="pclink_discovered_label">Discovered on your network</string>
     <string name="pclink_refresh">Refresh</string>

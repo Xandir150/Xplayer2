@@ -388,6 +388,9 @@ class OuToSbsGlView @JvmOverloads constructor(
     /** For scripts/check_smoothness.sh: what became of the film's frames since the player began. */
     fun frameCounts(): String = "frames released=${renderer.released} drawn=${renderer.drawn} late=${renderer.late} uneven=${renderer.uneven}"
 
+    /** The same for a PC's desktop, whose pictures name no moment. */
+    fun pictureSteps(): String = renderer.shown.report()
+
     private class FrameMoment(val nanos: Long, val step: Long)
     private val steps = FrameSteps()
 
@@ -527,6 +530,7 @@ class OuToSbsGlView @JvmOverloads constructor(
         @Volatile var late = 0
         /** Redrawn with the head: drawn at another distance from their moment than the frame before. */
         @Volatile var uneven = 0
+        val shown = PictureSteps("shown")
         private var lastAhead = 0L
         /** The refresh this drawing is for. The clock at the time of drawing wavers by milliseconds. */
         @Volatile private var refreshNanos = 0L
@@ -963,6 +967,7 @@ class OuToSbsGlView @JvmOverloads constructor(
                 } while (framesWaiting.decrementAndGet() > 0 &&
                     !FrameTiming.isAhead(moments.peek()?.nanos ?: 0L, System.nanoTime()))
                 it.getTransformMatrix(texMatrix)
+                shown.mark()
                 if (next != null) {
                     drawn++
                     if (it.timestamp < System.nanoTime()) late++

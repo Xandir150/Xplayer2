@@ -113,7 +113,7 @@
     <string name="depth_model_label_v_model">V-Model — nuestra destilación de DA-V2 (beta)</string>
 
     <!-- Network -->
-    <string name="network_enter_url">Enlace del video</string>
+    <string name="network_enter_url">Enlace</string>
     <string name="network_open">Abrir</string>
     <string name="network_add_share">Agregar recurso compartido</string>
     <string name="network_smb_name">Nombre</string>
@@ -142,7 +142,7 @@
     <!-- PC Link (transmisión del escritorio del PC a las gafas) -->
     <string name="pclink_title">PC Link</string>
     <string name="pclink_row_subtitle">Transmita la pantalla de su PC</string>
-    <string name="pclink_manual_ip_hint">Dirección IP del PC</string>
+    <string name="pclink_manual_ip_hint">IP del PC</string>
     <string name="pclink_connect">Conectar</string>
     <string name="pclink_discovered_label">Detectado en su red</string>
     <string name="pclink_refresh">Actualizar</string>

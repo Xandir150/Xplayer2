@@ -15,17 +15,24 @@ counts() {
         tr -d '\r' | sed -n 's/.*frames released=\([0-9]*\) drawn=\([0-9]*\) late=\([0-9]*\) uneven=\([0-9]*\).*/\1 \2 \3 \4/p' | tail -1
 }
 
+pc_steps() {
+    adb shell dumpsys activity "$package/com.teleteh.xplayer2.player.PlayerActivity" |
+        tr -d '\r' | grep -E '^ *pc (arrived|decoded|shown)=' || true
+}
+
 before=$(counts)
 [ -n "$before" ] || { echo "No player of $package is open."; exit 2; }
+pc_before=$(pc_steps)
 adb shell "dumpsys SurfaceFlinger --timestats -disable -clear -enable" >/dev/null
 sleep "$seconds"
 stats=$(adb shell "dumpsys SurfaceFlinger --timestats -dump" | tr -d '\r')
 adb shell "dumpsys SurfaceFlinger --timestats -disable" >/dev/null
 after=$(counts)
+pc_after=$(pc_steps)
 [ -n "$after" ] || { echo "The player closed during the check."; exit 2; }
 
-STATS=$stats python3 - "$mode" "$seconds" $before $after <<'P'
-import os, re, sys
+STATS=$stats PC_BEFORE=$pc_before PC_AFTER=$pc_after python3 - "$mode" "$seconds" $before $after <<'P'
+import datetime, os, re, sys
 mode, seconds = sys.argv[1], float(sys.argv[2])
 b, a = [int(x) for x in sys.argv[3:7]], [int(x) for x in sys.argv[7:11]]
 released, drawn, late, uneven = (y - x for x, y in zip(b, a))
@@ -44,6 +51,21 @@ for block in os.environ['STATS'].split('layerName = ')[1:]:
 total, dropped, hist = max(layers.values(), default=(0, 0, {}), key=lambda x: x[0])
 if not hist: sys.exit('No moving picture was found.')
 print(f'display: {total / seconds:.1f} pictures a second, {dropped} dropped, gaps in ms: {hist}')
+
+def pc(text):
+    found = re.findall(r'pc (\w+)=(\d+) from=(\d+) now=(\d+) steps=(\S+) long=(\S*)', text)
+    return {n: (int(c), int(f), int(t), [int(x) for x in s.split('/')], [x for x in l.split(',') if x]) for n, c, f, t, s, l in found}
+old, new = pc(os.environ['PC_BEFORE']), pc(os.environ['PC_AFTER'])
+if mode == 'pc' and old.keys() - new.keys(): sys.exit('The PC picture ended during the check. Repeat it.')
+if mode == 'pc' and new:
+    print('pictures a second and their steps in ms: under 8, 8-24, 25-41, 42-74, 75 and more')
+for name, (count, began, now, steps, long) in new.items() if mode == 'pc' else ():
+    c, f, t, s, l = old.get(name, (0, 0, 0, [], []))
+    if not c or f != began: sys.exit(f'The PC picture began anew during the check ({name}). Repeat it.')
+    print(f'{name:8} {(count - c) * 1000 / max(now - t, 1):5.1f}  ' + ' '.join(str(x - y) for x, y in zip(steps, s)))
+    for one in [x for x in long if x not in l]:
+        ms, at = one.split('@')
+        print(f"         {ms} ms until {datetime.datetime.fromtimestamp(int(at) / 1000).strftime('%H:%M:%S.%f')[:-3]}")
 
 ok = True
 def check(name, share, limit):
