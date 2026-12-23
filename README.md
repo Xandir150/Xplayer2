@@ -62,6 +62,10 @@ XPlayer2 is free. If it earns a place in your glasses, you can help fund its dev
 
 Every contribution is voluntary and goes directly toward new features, device support, and maintenance. Thank you! ❤️
 
+## 2D→3D depth model
+
+The on-device 2D→3D model is not part of the source code of this repository: we train, update and publish it separately, and the app downloads it. After an app restart, the app can update the model in the background when 2D→3D starts on an unmetered network. The license of this repository does not cover the model, and you must not use it outside XPlayer2 without our permission.
+
 ## License
 
 This project is provided under the PolyForm Noncommercial License 1.0.0. See `LICENSE`.
