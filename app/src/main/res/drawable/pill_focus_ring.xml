@@ -2,7 +2,7 @@
 <!-- Focus on a pill or a round button: the radius is cut to half of the button. The dark line inside
      keeps the ring visible on a button filled with the accent. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:state_focused="true">
+    <item android:state_focused="true" android:state_window_focused="true">
         <layer-list>
             <item>
                 <shape android:shape="rectangle">

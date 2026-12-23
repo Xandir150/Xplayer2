@@ -1094,6 +1094,7 @@ class RemoteControlActivity : AppCompatActivity() {
         }
         // Only for a film that has the channel and is made stereo here.
         if (player.canAddSubwoofer()) {
+            addGroup()
             addToggle(getString(R.string.subwoofer), player.isSubwooferEnabled()) {
                 hapticClick()
                 player.setSubwooferEnabled(!player.isSubwooferEnabled())

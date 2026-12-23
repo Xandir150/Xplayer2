@@ -3,7 +3,8 @@
      controls. The dark line inside it keeps it visible on a button that is itself filled with
      the accent. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:state_focused="true">
+    <!-- Not behind a sheet or a dialog: the button there keeps the focus, but not the remote. -->
+    <item android:state_focused="true" android:state_window_focused="true">
         <layer-list>
             <item>
                 <shape android:shape="rectangle">

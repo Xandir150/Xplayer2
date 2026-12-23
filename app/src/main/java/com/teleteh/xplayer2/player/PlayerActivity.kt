@@ -2288,6 +2288,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         }
         // Under the tracks: they are what the sheet is opened for.
         if (audio) {
+            sheet.addGroup()
             sheet.addAction(boostLabel(getVolumeBoostMb())) { cycleVolumeBoost() }
             if (canAddSubwoofer()) {
                 sheet.addAction(subwooferLabel(isSubwooferEnabled())) {
