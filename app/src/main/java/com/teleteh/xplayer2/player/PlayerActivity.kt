@@ -72,8 +72,6 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import androidx.media3.decoder.ffmpeg.FfmpegLibrary
 import androidx.media3.extractor.metadata.id3.TextInformationFrame
 import androidx.media3.ui.PlayerView.ControllerVisibilityListener
@@ -125,6 +123,7 @@ import com.teleteh.xplayer2.ui.util.DisplayUtils
 import com.teleteh.xplayer2.BuildConfig
 import com.teleteh.xplayer2.util.VideoStreamExtractor
 import com.teleteh.xplayer2.util.redactUrl
+import com.teleteh.xplayer2.util.AutoQuality
 import com.teleteh.xplayer2.util.SharedMediaUrl
 import com.teleteh.xplayer2.util.WebSourceClassifier
 import androidx.lifecycle.Lifecycle
@@ -309,6 +308,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         resolvedStreamUri = null
         streamVariants = emptyList()
         selectedVariantIndex = 0
+        autoFailed = false
         currentResolvedTitle = null
         sourceUri = null
         recentKeyUri = null
@@ -582,6 +582,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     private var streamVariants: List<VideoStreamExtractor.StreamVariant> = emptyList()
     private var selectedVariantIndex: Int = 0
     private var btnQualityRef: MaterialButton? = null
+    /** "Auto" did not play this film: from then on it opens as a file. */
+    private var autoFailed = false
+    /** The chosen quality has played since it was chosen. */
+    private var variantPlayed = false
 
     // --- PC Link (M1): the PC streams its desktop here, so there is no media item and no
     // ExoPlayer at all — a socket feeds MediaCodec, which renders into the same GL surface the
@@ -916,6 +920,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         restoredTrackParameters = null
         streamVariants = emptyList()
         selectedVariantIndex = 0
+        autoFailed = false
         currentResolvedTitle = null
         stopStereoWatch()
         forgetModeSwitch()
@@ -1087,13 +1092,14 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         val injectedUrls = intent?.getStringArrayExtra(EXTRA_STREAM_URLS)
         if (injectedUrls != null && injectedLabels != null &&
             injectedUrls.isNotEmpty() && injectedLabels.size == injectedUrls.size) {
-            // Yandex Disk passes its per-quality HLS renditions directly (highest first); expose them
-            // as selectable variants so the quality menu works just like VK/OK. Index 0 = max quality.
+            // Yandex Disk passes its HLS streams directly ("Auto", then highest first); expose them
+            // as selectable variants so the quality menu works just like VK/OK.
             streamVariants = injectedUrls.indices.map {
                 VideoStreamExtractor.StreamVariant(injectedLabels[it], injectedUrls[it])
             }
-            selectedVariantIndex = 0
-            resolvedStreamUri = Uri.parse(injectedUrls[0])
+            variantPlayed = false
+            selectedVariantIndex = AutoQuality.startIndex(streamVariants, autoFailed)
+            resolvedStreamUri = Uri.parse(streamVariants[selectedVariantIndex].url)
             initializePlayer()
             updateCenterTitle()
             updateQualityButtonVisibility()
@@ -1116,9 +1122,16 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                         resolvedAudioUri = extracted.audioUrl?.let { Uri.parse(it) }
                         extractedHeaders = extracted.headers
                         extractedTitle = extracted.title
-                        // Primary URL is always the highest variant; default selection = index 0.
+                        // The primary URL is the first variant, and that one opens: unless it is an
+                        // Auto that has failed for this film.
                         streamVariants = extracted.variants
-                        selectedVariantIndex = 0
+                        variantPlayed = false
+                        // The user asked for a new link: Auto gets another try.
+                        if (refreshLink) autoFailed = false
+                        selectedVariantIndex = AutoQuality.startIndex(streamVariants, autoFailed)
+                        if (selectedVariantIndex > 0) {
+                            resolvedStreamUri = Uri.parse(streamVariants[selectedVariantIndex].url)
+                        }
                         // The name we were given comes first: a page may only know its author.
                         if (!extracted.title.isNullOrBlank() &&
                             needsDisplayName(intent?.getStringExtra(EXTRA_TITLE), sourceUri?.lastPathSegment)
@@ -1399,22 +1412,21 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                     )
                     .build()
             )
+        } else {
+            playerBuilder.setLoadControl(networkLoadControl(this, uri))
         }
         // Until this one has opened the film it knows no length, and must not save that.
         sourceOpened = false
+        val variant = streamVariants.getOrNull(selectedVariantIndex)
+        playerBuilder.setBandwidthMeter(autoBandwidthMeter(this))
         activeGlView()?.forgetStill()
         player = playerBuilder.build().also { exo ->
-                // YouTube must adapt to bandwidth on Wi-Fi too; the glasses need at most 1080p.
                 val ffmpegAvailableForPrefs = try { FfmpegLibrary.isAvailable() } catch (_: Throwable) { false }
                 selector.parameters = selector.buildUponParameters()
-                    .setForceHighestSupportedBitrate(!isYouTube && isOnUnmeteredNetwork())
-                    .apply {
-                        if (isYouTube) {
-                            setMaxVideoSize(1920, 1080)
-                            setExceedVideoConstraintsIfNecessary(false)
-                            setPreferredVideoMimeTypes(MimeTypes.VIDEO_H264)
-                        }
-                    }
+                    // A stream with several qualities follows the link, and may take more than the
+                    // phone's own screen shows: the film is on the glasses.
+                    .clearViewportSizeConstraints()
+                    .setMinVideoFrameRate(AutoQuality.MIN_FRAME_RATE)
                     // Start a multi-language film in the app's language when it has that dub; the
                     // phone's other languages are the fallbacks. A hand-picked track still wins.
                     .setPreferredAudioLanguages(*preferredAudioLanguages())
@@ -1464,6 +1476,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 } else null
                 val mediaItem = MediaItem.Builder()
                     .setUri(uri)
+                    .setVariant(variant)
                     .apply { meta?.let { setMediaMetadata(it) } }
                     .build()
                 val audioUri = resolvedAudioUri
@@ -1569,6 +1582,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 }
                 // What the server called the answer that failed: a link to a page is not a broken film.
                 var unreadableType: String? = null
+                exo.addAnalyticsListener(StallLog(exo))
                 exo.addAnalyticsListener(object : AnalyticsListener {
                     override fun onLoadError(
                         eventTime: AnalyticsListener.EventTime, loadEventInfo: LoadEventInfo,
@@ -1592,6 +1606,16 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                             .filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()
                         // The film played up to the place where its download had stopped.
                         val cut = sourceOpened && partialFile.withoutIndex && PartialFile.mayBeCut(error)
+                        val fixed = AutoQuality.fallbackIndex(
+                            streamVariants, selectedVariantIndex, variantPlayed, error.errorCode
+                        )
+                        if (fixed != null) {
+                            android.util.Log.w("XPlayer2", "Auto did not play (${error.errorCodeName}), going to a file")
+                            autoFailed = true
+                            switchQuality(fixed)
+                            RemoteControlActivity.currentInstance?.syncControls()
+                            return
+                        }
                         val cause = if (cut) PlaybackFailure.INCOMPLETE
                             else if (!isLocalUri && !sourceOpened &&
                                 PlaybackFailure.isPage(error.errorCode, unreadableType)) PlaybackFailure.PAGE
@@ -1609,6 +1633,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                             // Once for a source, not after every seek.
                             if (!sourceOpened) fetchNamedPoster()
                             sourceOpened = true
+                            variantPlayed = true
                             if (playbackFailure != null) setPlaybackFailure(null)
                         }
                         if (player === exo && playbackState == Player.STATE_ENDED) saveProgress()
@@ -1649,6 +1674,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                         applyRenderMode()
                     }
                     override fun onTracksChanged(tracks: Tracks) {
+                        if (player === exo) exo.keepSdrRenditions(tracks)
                         // Capture Format.stereoMode and HDR transfer from the selected video track.
                         // MKV's StereoMode and MP4's st3d/sv3d both surface through Format.stereoMode;
                         // HDR10 / HLG arrive as Format.colorInfo.colorTransfer.
@@ -2423,7 +2449,11 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
 
     private fun hideAudioMenu() = hideTrackMenu()
 
-    // --- Stream quality picker (VK / OK.ru multi-quality sources) ---
+    // --- Stream quality picker (sources that offer several qualities) ---
+
+    /** "Auto" is a key in [streamVariants]; on screen it is in the user's language. */
+    private fun qualityName(variant: VideoStreamExtractor.StreamVariant): String =
+        if (variant.adaptive) getString(R.string.player_auto) else variant.label
 
     /** Show/hide the player overlay's quality button based on how many qualities the source has. */
     private fun updateQualityButtonVisibility() {
@@ -2432,7 +2462,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
 
     /**
      * Quality chooser, rendered into the same SBS-aware container the audio/subtitle menu uses so
-     * it sits correctly per-eye when the picture is split. Lists every variant (highest first),
+     * it sits correctly per-eye when the picture is split. Lists every variant in its order,
      * marks the active one, and switches the ExoPlayer source on tap. Shown only when there are
      * ≥2 qualities.
      */
@@ -2441,7 +2471,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         if (menusAsSheet()) {
             val sheet = ChoiceSheet(this, getString(R.string.quality))
             streamVariants.forEachIndexed { index, variant ->
-                sheet.addChoice(variant.label, index == selectedVariantIndex) { selectQuality(index) }
+                sheet.addChoice(qualityName(variant), index == selectedVariantIndex) { selectQuality(index) }
             }
             showMenuSheet(sheet)
             return
@@ -2480,7 +2510,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             streamVariants.forEachIndexed { index, variant ->
                 val isSelected = index == selectedVariantIndex
                 val tv = TextView(this).apply {
-                    text = variant.label
+                    text = qualityName(variant)
                     setPadding(dp(16), dp(10), dp(16), dp(10))
                     setTextColor(Color.WHITE)
                     textSize = 14f
@@ -2536,13 +2566,19 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         resolvedStreamUri = Uri.parse(url)
         val pos = exo.currentPosition
         val wasPlaying = exo.playWhenReady
+        variantPlayed = false
+        val item = MediaItem.Builder()
+            .setUri(url)
+            .setVariant(variant)
+            .apply { exo.currentMediaItem?.mediaMetadata?.let { setMediaMetadata(it) } }
+            .build()
         // With the position, not seekTo afterwards: the swap reports "not playing" at once, and
         // that saves the progress.
-        exo.setMediaItem(MediaItem.fromUri(url), pos)
+        exo.setMediaItem(item, pos)
         exo.prepare()
         exo.playWhenReady = wasPlaying
         android.util.Log.i("XPlayer2", "Quality switched to ${variant.label} @${pos}ms (playing=$wasPlaying)")
-        Toast.makeText(this, variant.label, Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, qualityName(variant), Toast.LENGTH_SHORT).show()
     }
 
     /** The app's language, then the phone's others — see [PreferredAudio]. */
@@ -3582,22 +3618,6 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     }
 
     /**
-     * Returns true on unmetered networks (Wi-Fi, Ethernet) — false on cellular or unknown.
-     * Used to gate features like forcing the highest HLS variant, which would otherwise
-     * blow the user's cellular cap or battery.
-     */
-    private fun isOnUnmeteredNetwork(): Boolean = try {
-        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val net = cm.activeNetwork ?: return false
-        val caps = cm.getNetworkCapabilities(net) ?: return false
-        // hasCapability(NET_CAPABILITY_NOT_METERED) is the right signal — Wi-Fi can be
-        // explicitly metered, Ethernet is never, and cellular is always metered.
-        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
-    } catch (_: Throwable) {
-        false
-    }
-
-    /**
      * Switch the activity window between SDR and HDR colour mode based on the selected
      * video track. HDR mode requires API 26+ and is silently ignored by devices that don't
      * actually have an HDR-capable display, so it's safe to set unconditionally on supported
@@ -4498,8 +4518,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
 
     // --- Stream quality (remote control API) ---
 
-    /** Quality labels for the current source, highest first. Empty / single-entry => no picker. */
-    fun getQualityVariants(): List<String> = streamVariants.map { it.label }
+    /** Quality names for the current source: "Auto" where there is one, then highest first. */
+    fun getQualityVariants(): List<String> = streamVariants.map { qualityName(it) }
 
     /** Index of the currently playing quality (0 = highest). */
     fun getSelectedQualityIndex(): Int = selectedVariantIndex

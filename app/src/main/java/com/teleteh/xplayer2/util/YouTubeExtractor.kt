@@ -158,7 +158,9 @@ internal object YouTubeExtractor {
     private fun probeHls(url: String, headers: Map<String, String>, depth: Int = 0): Boolean {
         return try {
         if (depth > 2) false else {
-            val manifest = requestText(url, headers, 256 * 1024) ?: return false
+            // The start of the list has the one address needed here. The whole list of a long film
+            // is megabytes (about 240 bytes for each second), which would fail the limit.
+            val manifest = requestText(url, headers, 256 * 1024, allowTruncation = true) ?: return false
             if (!manifest.trimStart().startsWith("#EXTM3U")) return false
             val firstUri = manifest.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() && !it.startsWith("#") } ?: return false
             val child = URI(url).resolve(firstUri).toString()
