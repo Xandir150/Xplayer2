@@ -37,8 +37,9 @@
         </com.google.android.material.appbar.AppBarLayout>
 
         <!-- The pages, and on phones the floating bar over their lower end. TVs have the tab
-             strip above instead. MainActivity decides at start. -->
-        <FrameLayout
+             strip above instead. MainActivity decides at start. A CoordinatorLayout so that the
+             "Deleted - Undo" bar stays inside what is drawn once for each eye. -->
+        <androidx.coordinatorlayout.widget.CoordinatorLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1">
@@ -80,7 +81,7 @@
                     app:labelVisibilityMode="labeled"
                     app:menu="@menu/bottom_nav_menu" />
             </com.teleteh.xplayer2.ui.nav.GlassBar>
-        </FrameLayout>
+        </androidx.coordinatorlayout.widget.CoordinatorLayout>
 
     </com.teleteh.xplayer2.ui.fold.FoldBrowserLayout>
 

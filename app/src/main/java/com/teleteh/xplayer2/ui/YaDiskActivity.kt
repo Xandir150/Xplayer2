@@ -78,7 +78,9 @@ class YaDiskActivity : AppCompatActivity() {
         adapter = EntryAdapter { onEntry(it) }
         rv.adapter = adapter
 
-        findViewById<EditText>(R.id.etSearch).doAfterTextChanged { adapter.filter(it?.toString().orEmpty()) }
+        val search = findViewById<EditText>(R.id.etSearch)
+        search.doAfterTextChanged { adapter.filter(it?.toString().orEmpty()) }
+        SbsFieldEntry.attach(search)
 
         publicKey = intent.getStringExtra(EXTRA_PUBLIC_KEY)?.takeIf { it.isNotBlank() }
             ?: run { finish(); return }

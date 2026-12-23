@@ -1,5 +1,6 @@
 package com.teleteh.xplayer2.ui.util
 
+import com.teleteh.xplayer2.ui.util.AppNotice
 import android.app.Activity
 import android.app.ActivityOptions
 import android.content.Context
@@ -155,17 +156,17 @@ object DisplayUtils {
                     removeFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 activity.startActivity(fallbackIntent)
-                android.widget.Toast.makeText(
+                AppNotice.show(
                     activity,
                     activity.getString(com.teleteh.xplayer2.R.string.file_unavailable),
                     android.widget.Toast.LENGTH_LONG
-                ).show()
+                )
             } catch (e2: Exception) {
-                android.widget.Toast.makeText(
+                AppNotice.show(
                     activity,
                     activity.getString(com.teleteh.xplayer2.R.string.file_open_failed, e.message),
                     android.widget.Toast.LENGTH_LONG
-                ).show()
+                )
             }
         }
     }

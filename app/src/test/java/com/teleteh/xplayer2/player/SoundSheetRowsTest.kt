@@ -5,34 +5,19 @@ import org.junit.Test
 
 class SoundSheetRowsTest {
 
-    private fun surround(spatial: Boolean, spatialActive: Boolean, sub: Boolean, subActive: Boolean) =
-        SoundSheetRows.Surround(spatial, spatialActive, sub, subActive)
-
     @Test
-    fun `switching spatial audio on leaves the subwoofer row in its place, inactive`() {
+    fun `the subwoofer row stays in its place, inactive while it cannot be used`() {
         val rows = SoundSheetRows()
-        assertEquals(surround(true, true, true, true), rows.surround(true, true, true))
-        assertEquals(surround(true, true, true, false), rows.surround(true, true, false))
-        assertEquals(surround(true, true, true, true), rows.surround(true, true, true))
-    }
-
-    @Test
-    fun `rows stay when the film turns stereo or the headphones go`() {
-        val rows = SoundSheetRows()
-        rows.surround(true, true, true)
-        assertEquals(surround(true, false, true, false), rows.surround(false, false, false))
+        assertEquals(SoundSheetRows.Row(shown = true, active = true), rows.subwoofer(true))
+        assertEquals(SoundSheetRows.Row(shown = true, active = false), rows.subwoofer(false))
+        assertEquals(SoundSheetRows.Row(shown = true, active = true), rows.subwoofer(true))
     }
 
     @Test
     fun `no row appears in a sheet that opened without it`() {
         val rows = SoundSheetRows()
-        assertEquals(surround(false, false, false, false), rows.surround(false, false, false))
-        assertEquals(surround(false, true, false, true), rows.surround(true, true, true))
-    }
-
-    @Test
-    fun `opened with spatial audio on, both rows are there`() {
-        assertEquals(surround(true, true, true, false), SoundSheetRows().surround(true, true, false))
+        assertEquals(SoundSheetRows.Row(shown = false, active = false), rows.subwoofer(false))
+        assertEquals(SoundSheetRows.Row(shown = false, active = true), rows.subwoofer(true))
     }
 
     private val two = listOf("Auto" to -1, "English" to 1, "Russian" to 2)

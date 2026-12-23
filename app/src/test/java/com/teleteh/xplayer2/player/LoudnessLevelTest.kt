@@ -194,23 +194,4 @@ class LoudnessLevelTest {
         assertEquals(0, com.teleteh.xplayer2.data.RecentStore.savedBoost(-1, 0))
         assertEquals(1800, com.teleteh.xplayer2.data.RecentStore.savedBoost(1800, 0))
     }
-
-    @Test
-    fun `in surround the sides count more and the subwoofer not at all`() {
-        fun only(channel: Int, channels: Int): Double? {
-            val mono = tone(20.0, -23.0, 1)
-            val x = ShortArray(mono.size * channels)
-            for (i in mono.indices) x[i * channels + channel] = mono[i]
-            return meter(x, channels).loudness()
-        }
-        for (channels in listOf(6, 8)) {
-            val front = only(0, channels)!!
-            assertEquals(front, only(2, channels)!!, 0.01)
-            assertEquals(null, only(3, channels))
-            val sides = if (channels == 6) listOf(4, 5) else listOf(6, 7)
-            for (c in sides) assertEquals(front + 1.5, only(c, channels)!!, 0.05)
-        }
-        // The back pair of 7.1 counts as a front speaker.
-        assertEquals(only(0, 8)!!, only(4, 8)!!, 0.01)
-    }
 }

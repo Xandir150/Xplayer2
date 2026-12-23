@@ -9,13 +9,10 @@ internal class SoundSheetRows {
 
     data class Tracks(val list: List<Pair<String, Int>>, val checked: Int)
 
-    data class Surround(
-        val spatial: Boolean, val spatialActive: Boolean,
-        val subwoofer: Boolean, val subwooferActive: Boolean,
-    )
+    data class Row(val shown: Boolean, val active: Boolean)
 
     private var tracks = Tracks(emptyList(), 0)
-    private var opened: Pair<Boolean, Boolean>? = null
+    private var subwooferShown: Boolean? = null
 
     /**
      * The player lists no tracks, or has none selected, for a moment while the sound is set up
@@ -39,13 +36,7 @@ internal class SoundSheetRows {
     /**
      * A row that was there at the opening only turns active or inactive afterwards.
      *
-     * @param canSwitchSpatial the phone can spatialise this film here
-     * @param surroundHere a surround film with no receiver to take it
-     * @param canAddSubwoofer it is made stereo here, so the subwoofer channel can be added
+     * @param canAdd the film has a subwoofer channel that can be added to the mix
      */
-    fun surround(canSwitchSpatial: Boolean, surroundHere: Boolean, canAddSubwoofer: Boolean): Surround {
-        val (spatial, subwoofer) = opened
-            ?: (canSwitchSpatial to surroundHere).also { opened = it }
-        return Surround(spatial, canSwitchSpatial, subwoofer, canAddSubwoofer)
-    }
+    fun subwoofer(canAdd: Boolean): Row = Row(subwooferShown ?: canAdd.also { subwooferShown = it }, canAdd)
 }

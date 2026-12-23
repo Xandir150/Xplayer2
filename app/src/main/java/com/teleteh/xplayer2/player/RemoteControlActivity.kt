@@ -1099,22 +1099,12 @@ class RemoteControlActivity : AppCompatActivity() {
             player.selectVolumeBoost(it)
             updateButtons()
         }
-        // What a surround film offers, as one group.
-        val rows = shown.surround(player.canSwitchSpatial(), player.hasSurroundHere(), player.canAddSubwoofer())
-        if (rows.spatial || rows.subwoofer) addGroup()
-        // Only where the phone can spatialise the film. Off unless chosen.
-        if (rows.spatial) {
+        // Only for a surround film that is made stereo here; the choice is kept meanwhile.
+        val subwoofer = shown.subwoofer(player.canAddSubwoofer())
+        if (subwoofer.shown) {
+            addGroup()
             addToggle(
-                getString(R.string.spatial_audio), player.isSpatialAudioEnabled(), enabled = rows.spatialActive
-            ) {
-                hapticClick()
-                player.setSpatialAudioEnabled(!player.isSpatialAudioEnabled())
-            }
-        }
-        // Active while the film is made stereo here; the choice is kept meanwhile.
-        if (rows.subwoofer) {
-            addToggle(
-                getString(R.string.subwoofer), player.isSubwooferEnabled(), enabled = rows.subwooferActive
+                getString(R.string.subwoofer), player.isSubwooferEnabled(), enabled = subwoofer.active
             ) {
                 hapticClick()
                 player.setSubwooferEnabled(!player.isSubwooferEnabled())

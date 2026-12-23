@@ -10,3 +10,10 @@ internal fun getTargetAspectRatio(mode: Int, fallbackAspect: Float): Float = whe
     6 -> 2.39f
     else -> fallbackAspect
 }
+
+/**
+ * The shape a decoded frame is meant to be shown at. [pixelRatio] is the width of one pixel over its
+ * height: discs and some broadcasts store a wide picture in narrow frames.
+ */
+internal fun frameShape(width: Int, height: Int, pixelRatio: Float): Float =
+    width * (if (pixelRatio > 0f) pixelRatio else 1f) / height
