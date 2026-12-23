@@ -65,6 +65,10 @@
         android:largeHeap="true"
         android:localeConfig="@xml/locales_config"
         tools:replace="android:theme">
+        <!-- The app never turns with the phone: every screen is "nosensor", or "portrait" for the
+             remotes, which only a phone shows. "nosensor" is portrait on a phone and still landscape
+             on a TV box, where a portrait lock would be wrong. Android 16 ignores this on screens of
+             600dp and more, so an unfolded foldable may still turn. PortraitOnlyTest watches over it. -->
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
@@ -94,7 +98,7 @@
             android:exported="true"
             android:grantUriPermissions="true"
             android:launchMode="singleTop"
-            android:screenOrientation="fullUser"
+            android:screenOrientation="nosensor"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|density"
             android:resizeableActivity="true"
             android:supportsPictureInPicture="true"
@@ -334,7 +338,7 @@
         <activity
             android:name=".ui.network.PcConnectActivity"
             android:screenOrientation="nosensor"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:configChanges="keyboard|navigation|orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:exported="false"
             android:theme="@style/Theme.XPlayer2" />
 
