@@ -1,6 +1,8 @@
 package com.teleteh.xplayer2.ui
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.Canvas
 import android.graphics.Rect
 import android.graphics.Region
@@ -10,6 +12,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewParent
 import android.widget.CheckBox
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.teleteh.xplayer2.R
 import com.teleteh.xplayer2.ui.util.DisplayUtils
 import com.teleteh.xplayer2.ui.util.TvFocus
@@ -94,6 +99,28 @@ class SbsMirrorLayout @JvmOverloads constructor(
             child.layout(paddingLeft, paddingTop, w - paddingRight, h - paddingBottom)
         }
         overlay?.layout(0, 0, w, h)
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (hasWindowFocus) putStatusBarAway()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (hasWindowFocus()) post(::putStatusBarAway)
+    }
+
+    /** The status bar is one across both eyes, so a screen drawn as a pair goes without it. */
+    private fun putStatusBarAway() {
+        if (width == 0 || !shouldMirror(width, height)) return
+        var c: Context? = context
+        while (c is ContextWrapper && c !is Activity) c = c.baseContext
+        val window = (c as? Activity)?.window ?: return
+        WindowCompat.getInsetsController(window, this).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.statusBars())
+        }
     }
 
     override fun dispatchDraw(canvas: Canvas) {

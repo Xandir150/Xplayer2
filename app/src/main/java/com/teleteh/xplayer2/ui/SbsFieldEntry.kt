@@ -2,6 +2,7 @@ package com.teleteh.xplayer2.ui
 
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import android.widget.LinearLayout
 
 /**
  * Typing into a text field of a page while the screen is the 3D pair of the glasses. The system
@@ -12,6 +13,11 @@ object SbsFieldEntry {
 
     /** OK or a tap on [field]: the question in 3D, the system keyboard otherwise. */
     fun attach(field: EditText) {
+        // A tap or a mouse click focuses the field, and focus alone brings the system keyboard up.
+        // Looked at on each layout: the glasses change between 2D and 3D under a living screen.
+        field.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            field.showSoftInputOnFocus = !Sbs3dDialog.isUltraWide(field.context)
+        }
         field.setOnClickListener {
             val context = field.context
             if (!Sbs3dDialog.isUltraWide(context)) {
@@ -23,12 +29,17 @@ object SbsFieldEntry {
             val entry = EditText(context).apply {
                 setSingleLine()
                 inputType = field.inputType
-                hint = field.hint
                 setText(field.text)
                 setSelection(text.length)
             }
+            // The keyboard's question gives the spare height to its view: one line stays one line in a box.
+            val box = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(entry, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            }
             Sbs3dDialog.builder(context)
-                .setView(entry)
+                .setTitle(field.hint)
+                .setView(box)
                 .setPositiveButton(android.R.string.ok) { _, _ -> field.setText(entry.text) }
                 .setNegativeButton(android.R.string.cancel, null)
                 .show()

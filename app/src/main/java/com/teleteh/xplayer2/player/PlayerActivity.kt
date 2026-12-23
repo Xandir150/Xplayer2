@@ -643,6 +643,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     private var pcStatusView: TextView? = null
     private var pcAudioButton: TextView? = null
     private var pcDebugView: TextView? = null
+    /** Holds the three above and draws them once for each eye when the glasses are the only screen. */
+    private var pcOverlay: View? = null
     private var pcDebugTicker: Runnable? = null
     /** pts of the last frame the decoder actually rendered, for the A/V skew readout. */
     @Volatile private var pcLastRenderedPtsUs = 0L
@@ -1257,6 +1259,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) hideSystemBars()
+        foldPlayerLayout?.setCovered(!hasFocus)
     }
 
     private fun closePlayerActions(): Boolean {
@@ -1278,7 +1281,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         // When the UI is hidden, swallow LEFT/RIGHT D-pad events at the dispatch stage
         // so PlayerView doesn't auto-show its controller before we get a chance to seek.
-        if (isPlaybackUiHidden() &&
+        if (!isPcLinkMode && isPlaybackUiHidden() &&
             (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)
         ) {
             if (event.action == KeyEvent.ACTION_DOWN) {
@@ -1304,12 +1307,12 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 true
             }
             KeyEvent.KEYCODE_DPAD_LEFT -> {
-                if (!isOverlayVisible && !isControllerVisible) {
+                if (!isPcLinkMode && !isOverlayVisible && !isControllerVisible) {
                     seekRelative(-10000L); true
                 } else super.onKeyDown(keyCode, event)
             }
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                if (!isOverlayVisible && !isControllerVisible) {
+                if (!isPcLinkMode && !isOverlayVisible && !isControllerVisible) {
                     seekRelative(10000L); true
                 } else super.onKeyDown(keyCode, event)
             }
@@ -4768,9 +4771,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         pcAudioOffered = false
         pcLastRenderedPtsUs = 0L
         stopPcLinkDebugTicker()
-        (pcStatusView?.parent as? ViewGroup)?.removeView(pcStatusView)
-        (pcAudioButton?.parent as? ViewGroup)?.removeView(pcAudioButton)
-        (pcDebugView?.parent as? ViewGroup)?.removeView(pcDebugView)
+        (pcOverlay?.parent as? ViewGroup)?.removeView(pcOverlay)
+        pcOverlay = null
         pcStatusView = null
         pcAudioButton = null
         pcDebugView = null
@@ -5032,7 +5034,13 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         button.text = getString(
             if (pcAudioMuted) R.string.pclink_audio_muted else R.string.pclink_audio_on
         )
-        button.alpha = if (pcAudioMuted) 1f else 0.35f
+        dimPcChip(button, !pcAudioMuted)
+    }
+
+    /** Faint over the picture while all is well, but never while the remote stands on it. */
+    private fun dimPcChip(chip: View, dim: Boolean) {
+        chip.tag = dim
+        chip.alpha = if (dim && !chip.isFocused) 0.35f else 1f
     }
 
     /**
@@ -5507,7 +5515,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         if (pcStatusView != null) return
         val root = findViewById<ViewGroup>(android.R.id.content) ?: return
         val pad = (12 * resources.displayMetrics.density).toInt()
+        val chips = android.widget.FrameLayout(this)
         val status = TextView(this).apply {
+            com.teleteh.xplayer2.ui.util.TvFocus.ring(this)
             setTextColor(Color.WHITE)
             setBackgroundColor("#B0000000".toColorInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
@@ -5528,7 +5538,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 true
             }
         }
-        root.addView(
+        chips.addView(
             status,
             android.widget.FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -5541,6 +5551,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // The mute control. Its own tap target opposite the status line: the status line is
         // already the debug toggle, and muting must never be one mis-tap away from that.
         val audio = TextView(this).apply {
+            com.teleteh.xplayer2.ui.util.TvFocus.ring(this)
             setTextColor(Color.WHITE)
             setBackgroundColor("#B0000000".toColorInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
@@ -5549,7 +5560,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             visibility = View.GONE
             setOnClickListener { togglePcLinkMute() }
         }
-        root.addView(
+        chips.addView(
             audio,
             android.widget.FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -5567,7 +5578,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             setPadding(pad, pad / 2, pad, pad / 2)
             visibility = View.GONE
         }
-        root.addView(
+        chips.addView(
             debug,
             android.widget.FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -5577,6 +5588,13 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 setMargins(pad, pad, pad, pad)
             }
         )
+        listOf(status, audio).forEach { chip -> chip.setOnFocusChangeListener { v, _ -> dimPcChip(v, v.tag == true) } }
+        val overlay = com.teleteh.xplayer2.ui.SbsMirrorLayout(this).apply {
+            addView(chips)
+            attachOverlay()
+        }
+        root.addView(overlay)
+        pcOverlay = overlay
         pcStatusView = status
         pcAudioButton = audio
         pcDebugView = debug
@@ -5618,7 +5636,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         view.text = text
         // Dimmed = "everything is fine": still there (and still tappable) but out of the way of
         // the picture. Anything else stays fully legible.
-        view.alpha = if (dim) 0.35f else 1f
+        dimPcChip(view, dim)
     }
 
     private fun togglePcLinkDebug() {
