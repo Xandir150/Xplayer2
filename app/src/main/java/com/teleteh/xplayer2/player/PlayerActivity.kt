@@ -1426,14 +1426,14 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         getSharedPreferences("youtube", MODE_PRIVATE)
             .getBoolean("enabled", BuildConfig.YOUTUBE_ENABLED_DEFAULT)
 
-    private fun mediaDataSourceFactory(): androidx.media3.datasource.DataSource.Factory {
+    private fun mediaDataSourceFactory(): HomeServerDataSourceFactory {
         val headers = extractedHeaders.orEmpty()
         val http = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
             .setDefaultRequestProperties(headers)
         headers["User-Agent"]?.let { http.setUserAgent(it) }
         // DefaultDataSource keeps file/content playback working as well as HTTP streams.
-        return SmbAwareDataSourceFactory(this, DefaultDataSource.Factory(this, http))
+        return HomeServerDataSourceFactory(SmbAwareDataSourceFactory(this, DefaultDataSource.Factory(this, http)))
     }
 
     private fun initializePlayer() {
@@ -1493,8 +1493,12 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             .setEnableDecoderFallback(true)
         val isLocalUri = uri.scheme?.lowercase() in setOf("file", "content")
         val partialFile = PartialFile()
+        val dataSources = mediaDataSourceFactory()
         val playerBuilder = ExoPlayer.Builder(this, renderersFactory)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(mediaDataSourceFactory(), partialFile))
+            .setMediaSourceFactory(
+                DefaultMediaSourceFactory(dataSources, partialFile)
+                    .setLoadErrorHandlingPolicy(HomeServerErrorPolicy())
+            )
             .setTrackSelector(selector)
             // ±10 s so the MediaSession (remote / lock-screen) and the default controller's rewind/
             // fast-forward match our own ±10 s seek.
@@ -1691,6 +1695,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 exo.addListener(object : Player.Listener {
                     override fun onPlayerError(error: PlaybackException) {
                         if (player !== exo || isFinishing || isDestroyed) return
+                        dataSources.askAgain()
                         if (!sourceOpened && !partialFile.withoutIndex && PartialFile.mayBeCut(error)) {
                             android.util.Log.w("XPlayer2", "The end of the file is missing, playing without the index")
                             partialFile.withoutIndex = true
@@ -1723,9 +1728,11 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                             return
                         }
                         val cause = if (cut) PlaybackFailure.INCOMPLETE
-                            else if (!isLocalUri && !sourceOpened &&
-                                PlaybackFailure.isPage(error.errorCode, unreadableType)) PlaybackFailure.PAGE
-                            else PlaybackFailure.classify(error.errorCode, isLocalUri, http?.responseCode)
+                            else PlaybackFailure.of(
+                                error.errorCode, error.cause, isLocalUri, http?.responseCode,
+                                atHome = NetworkBuffer.isHome(uri.scheme, uri.host),
+                                answerType = unreadableType.takeIf { !sourceOpened },
+                            )
                         saveProgress()
                         setPlaybackFailure(PendingPlaybackFailure(
                             cause, exo.currentPosition.coerceAtLeast(0L), reselect = isLocalUri && !cut

@@ -3,6 +3,8 @@
     <string name="recent_completed">Visto</string>
     <string name="playback_error_title">Reproducción detenida</string>
     <string name="playback_network_failure">No se pudo leer el vídeo. Comprueba la red y el servidor e inténtalo de nuevo.</string>
+    <string name="playback_server_unavailable">El servidor no está disponible ahora.</string>
+    <string name="playback_not_on_server">Esta película no está ahora en el servidor.</string>
     <string name="playback_incomplete_file">El archivo está incompleto y termina aquí. Ábrelo de nuevo cuando se descargue el resto.</string>
     <string name="playback_partial_file">El archivo está incompleto. Se reproduce hasta donde llega y no se puede avanzar ni retroceder.</string>
     <string name="playback_link_failure">Es posible que el enlace haya caducado o que se haya denegado el acceso.</string>
