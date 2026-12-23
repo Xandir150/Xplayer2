@@ -59,6 +59,9 @@ class ChoiceSheet(private val host: Context, private val title: CharSequence?) :
 
     private fun column() = LinearLayout(host).apply { orientation = LinearLayout.VERTICAL }
     private val frame = SheetFrame(host)
+    private var scroll: ScrollView? = null
+    /** The tag of the control last used: a rebuild keeps it where it is on the screen. */
+    private var used: Any? = null
     private var initialFocus: View? = null
     private var checkedRow: View? = null
     private var leaving = false
@@ -81,6 +84,11 @@ class ChoiceSheet(private val host: Context, private val title: CharSequence?) :
         val spoken = accessibilityFocused(shown)?.tag
         val oldInitial = initialFocus
         val oldChecked = checkedRow
+        val scroll = scroll
+        // Before a layout there is no place to keep; the rebuild that waits for it has it.
+        val top = if (shown.isLayoutRequested) null else topOfUsed()
+        val height = scroll?.height ?: 0
+        val scrolled = scroll?.scrollY ?: 0
         signature.clear()
         initialFocus = null
         checkedRow = null
@@ -101,10 +109,21 @@ class ChoiceSheet(private val host: Context, private val title: CharSequence?) :
             rebuilt.removeViewAt(0)
             shown.addView(child)
         }
+        if (scroll != null && top != null) shown.doOnPreDraw {
+            val now = topOfUsed() ?: return@doOnPreDraw
+            scroll.scrollTo(0, keptScroll(scrolled, top, now, height, scroll.height))
+        }
         if (focused != null) shown.findViewWithTag<View>(focused)?.requestFocus()
         if (spoken != null) shown.findViewWithTag<View>(spoken)?.performAccessibilityAction(
             android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null
         )
+    }
+
+    private fun topOfUsed(): Int? {
+        val view = used?.let { rows.findViewWithTag<View>(it) } ?: return null
+        val bounds = android.graphics.Rect()
+        rows.offsetDescendantRectToMyCoords(view, bounds)
+        return bounds.top
     }
 
     private fun accessibilityFocused(view: View): View? {
@@ -225,6 +244,7 @@ class ChoiceSheet(private val host: Context, private val title: CharSequence?) :
                 if (leaving) return@setOnClickListener
                 // The click has toggled it; what is in force decides, not the finger.
                 button.isChecked = i == checked
+                used = button.tag
                 onPick(i)
                 refresh()
             }
@@ -253,6 +273,7 @@ class ChoiceSheet(private val host: Context, private val title: CharSequence?) :
             button.foreground = ContextCompat.getDrawable(context, R.drawable.tv_focus_ring)
             button.setOnClickListener {
                 if (leaving || !enabled) return@setOnClickListener
+                used = button.tag
                 onStep(step)
                 refresh()
             }
@@ -261,29 +282,37 @@ class ChoiceSheet(private val host: Context, private val title: CharSequence?) :
         put(line, Above.CONTROL)
     }
 
-    /** An on/off row. The sheet stays. [key] keeps the focus on a row whose label changes. */
+    /**
+     * An on/off row. The sheet stays. [key] keeps the focus on a row whose label changes. A row
+     * that is not [enabled] keeps its place and its mark, is dimmed and does nothing.
+     */
     fun addToggle(
-        label: CharSequence, checked: Boolean, key: String = "$label", icon: Int = 0, onToggle: () -> Unit
+        label: CharSequence, checked: Boolean, key: String = "$label", icon: Int = 0,
+        enabled: Boolean = true, onToggle: () -> Unit
     ) = apply {
-        signature.append("toggle|$label|$checked\n")
+        signature.append("toggle|$label|$checked|$enabled\n")
         val row = row(label, icon)
         row.tag = "toggle:$key"
         if (checked) mark(row)
-        describe(row, android.widget.Switch::class.java.name, checked)
+        // Stays focusable, so the D-pad is not thrown elsewhere.
+        if (!enabled) row.alpha = 0.4f
+        describe(row, android.widget.Switch::class.java.name, checked, enabled)
         row.setOnClickListener {
-            if (leaving) return@setOnClickListener
+            if (leaving || !enabled) return@setOnClickListener
+            used = row.tag
             onToggle()
             refresh()
         }
     }
 
-    private fun describe(row: View, className: String, checked: Boolean) {
+    private fun describe(row: View, className: String, checked: Boolean, enabled: Boolean = true) {
         ViewCompat.setAccessibilityDelegate(row, object : AccessibilityDelegateCompat() {
             override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfoCompat) {
                 super.onInitializeAccessibilityNodeInfo(host, info)
                 info.className = className
                 info.isCheckable = true
                 info.isChecked = checked
+                info.isEnabled = enabled
             }
         })
     }
@@ -390,6 +419,7 @@ class ChoiceSheet(private val host: Context, private val title: CharSequence?) :
             setTitle(text)
         }
         val scroll = ScrollView(context).apply {
+            this@ChoiceSheet.scroll = this
             // Stays while there is more than fits: a list cut between two rows looks finished.
             isVerticalScrollBarEnabled = true
             isScrollbarFadingEnabled = false
@@ -482,7 +512,16 @@ class ChoiceSheet(private val host: Context, private val title: CharSequence?) :
         frame.exit { if (isShowing) end() }
     }
 
-    private companion object {
+    internal companion object {
+        /**
+         * The scroll that leaves a control at the same place on the screen after a rebuild. The
+         * list ends at the bottom of the screen: a list that grows [newHeight] moves its top edge.
+         *
+         * @param oldTop the control's place in the rows before, [newTop] after
+         */
+        fun keptScroll(scrolled: Int, oldTop: Int, newTop: Int, oldHeight: Int, newHeight: Int): Int =
+            (scrolled + (newTop - oldTop) - (newHeight - oldHeight)).coerceAtLeast(0)
+
         /** The panel and the list each keep this much free at the sides. */
         const val GUTTER = 6
         /** Text of rows, captions and the title starts this far inside a row. */
