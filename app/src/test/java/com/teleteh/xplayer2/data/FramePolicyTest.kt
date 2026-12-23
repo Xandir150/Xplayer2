@@ -47,6 +47,8 @@ class FramePolicyTest {
         assertEquals(FramePolicy.Look.WAIT, look(Kept.FIRST_FRAME, 20_000, known = false))
         assertEquals(FramePolicy.Look.TAKE_BETTER, look(Kept.FRAME, 900_000, known = true))
         assertEquals(FramePolicy.Look.WAIT, look(Kept.FRAME, 900_000, known = false))
+        // Watched again from the start: no logo in place of a frame from further in.
+        assertEquals(FramePolicy.Look.WAIT, look(Kept.FRAME, 20_000, known = true))
         assertEquals(FramePolicy.Look.DONE, look(Kept.POSTER, 20_000, known = true))
     }
 

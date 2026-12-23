@@ -6,7 +6,8 @@ import java.security.MessageDigest
 
 /**
  * The pictures of the history on disk: for each film at most a poster, a frame and, until there is
- * one of these, the first frame that would do. They are named after the film's history key. They stay over a restart, and go when the film leaves the history.
+ * one of these, the first frame that would do. They are named after the film's history key, stay
+ * over a restart, and go when the film leaves the history.
  */
 internal class PosterFiles(private val dir: File) {
     fun poster(key: String) = File(dir, "${hash(key)}.p.jpg")
@@ -14,6 +15,15 @@ internal class PosterFiles(private val dir: File) {
     fun frame(key: String) = File(dir, "${hash(key)}.f.jpg")
 
     fun firstFrame(key: String) = File(dir, "${hash(key)}.e.jpg")
+
+    /** There while the frame was taken before it was known whether the film is a pair. */
+    private fun unsure(key: String) = File(dir, "${hash(key)}.u")
+
+    fun isUnsure(key: String): Boolean = unsure(key).isFile
+
+    fun markUnsure(key: String, yes: Boolean) {
+        if (yes) runCatching { dir.mkdirs(); unsure(key).createNewFile() } else unsure(key).delete()
+    }
 
     fun kept(key: String): Kept = when {
         poster(key).isFile -> Kept.POSTER
@@ -47,6 +57,7 @@ internal class PosterFiles(private val dir: File) {
         poster(key).delete()
         frame(key).delete()
         firstFrame(key).delete()
+        unsure(key).delete()
     }
 
     /** Drops the pictures of films that are not in [keys]. */

@@ -24,6 +24,18 @@ class PosterFilesTest {
         assertEquals("frame", PosterFiles(dir()).find("content://a")?.readText())
     }
 
+    @Test fun aDoubtAboutAFrameOutlivesARestartAndGoesWithTheFilm() {
+        PosterFiles(dir()).markUnsure("a", true)
+        val files = PosterFiles(dir())
+        assertTrue(files.isUnsure("a"))
+        assertEquals(Kept.NOTHING, files.kept("a"))
+        files.markUnsure("a", false)
+        assertFalse(files.isUnsure("a"))
+        files.markUnsure("a", true)
+        files.delete("a")
+        assertFalse(files.isUnsure("a"))
+    }
+
     @Test fun aPosterBeatsAFrame() {
         val files = PosterFiles(dir())
         files.save(files.frame("a"), "frame")

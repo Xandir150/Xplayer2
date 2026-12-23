@@ -41,14 +41,13 @@ object PosterStore {
     /** A slow server must not hold up the files. */
     private val net = background("PosterFetch")
 
-    /** Films whose frame was taken before it was known whether they are a pair. */
-    private val unsure: MutableSet<String> = ConcurrentHashMap.newKeySet()
     /** Films looked through to the end without finding a poster. */
     private val without: MutableSet<String> = ConcurrentHashMap.newKeySet()
     /** The film opened last: a slow search for one before it is not worth waiting for. */
     @Volatile private var wanted: String? = null
 
-    internal fun isUnsure(key: String) = key in unsure
+    /** Its frame was taken before it was known whether the film is a pair. */
+    internal fun isUnsure(context: Context, key: String): Boolean = files(context).isUnsure(key)
 
     private fun files(context: Context) = PosterFiles(File(context.filesDir, DIR))
 
@@ -93,8 +92,8 @@ object PosterStore {
 
     /**
      * A frame of the film that is playing. [produce] makes the bitmap off the caller's thread; a
-     * black, almost black or plain one is refused. The [first] one only fills in until a better. [known]: whether the
-     * film is a pair, and [produce] gives one eye of it then.
+     * black, almost black or plain one is refused. The [first] one only fills in until a better.
+     * [known] says that it was clear whether the film is a pair, so that this is one eye of it.
      */
     fun offerFrame(context: Context, key: String, first: Boolean, known: Boolean, produce: () -> Bitmap?) {
         val files = files(context.applicationContext)
@@ -102,8 +101,9 @@ object PosterStore {
             if (first && files.kept(key).let { it == Kept.FRAME || it == Kept.POSTER }) return@execute
             val bitmap = runCatching(produce).getOrNull() ?: return@execute
             if (saysNothing(bitmap)) return@execute
+            if (!known) files.markUnsure(key, true)
             if (!write(files, if (first) files.firstFrame(key) else files.frame(key), withoutBars(bitmap))) return@execute
-            if (known) unsure -= key else unsure += key
+            if (known) files.markUnsure(key, false)
             if (!first) files.firstFrame(key).delete()
         }
     }
@@ -113,7 +113,6 @@ object PosterStore {
         val files = files(context.applicationContext)
         io.execute {
             files.delete(key)
-            unsure -= key
             without -= key
             changes.value++
         }

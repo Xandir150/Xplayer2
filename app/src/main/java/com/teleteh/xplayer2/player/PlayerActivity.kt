@@ -2853,12 +2853,12 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             val key = pictureKey() ?: return
             pictureWaitMs += PICTURE_CHECK_MS
             // The search for a pair in the picture takes some seconds. The phone's own view has none.
-            val known = manualStereoMode != null || seenStereoMode != null || detectedSourceStereoMode != null
+            val known = manualStereoMode != null || seenStereoMode != null || taggedPair()
             val settled = !drawnByGl() || known || pictureWaitMs >= PICTURE_SETTLE_MS
             // Sound alone has no picture, and the surface may still show an earlier film.
             val look = if (exo.videoFormat == null) FramePolicy.Look.WAIT else FramePolicy.look(
                 PosterStore.kept(this@PlayerActivity, key), exo.currentPosition,
-                exo.duration.takeIf { it > 0 } ?: 0L, settled, known, PosterStore.isUnsure(key),
+                exo.duration.takeIf { it > 0 } ?: 0L, settled, known, PosterStore.isUnsure(this@PlayerActivity, key),
             )
             when (look) {
                 FramePolicy.Look.DONE -> return
@@ -2869,6 +2869,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             uiHandler.postDelayed(this, PICTURE_CHECK_MS)
         }
     }
+
+    /** By the file's own mark. A mark for one picture is often wrong, so it settles nothing. */
+    private fun taggedPair() =
+        detectedSourceStereoMode.let { it == C.STEREO_MODE_LEFT_RIGHT || it == C.STEREO_MODE_TOP_BOTTOM }
 
     private fun drawnByGl() = activeGlView() != null && (presentation != null || currentPipeline == VideoPipeline.GL)
 
@@ -3172,7 +3176,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
      * depth conversion needs the same snapshots, and it is a choice of the user, so it goes first.
      */
     private fun updateStereoWatch() {
-        val tagged = detectedSourceStereoMode.let { it == C.STEREO_MODE_LEFT_RIGHT || it == C.STEREO_MODE_TOP_BOTTOM }
+        val tagged = taggedPair()
         val view = activeGlView()?.takeIf {
             !isPcLinkMode && !lazy3dEnabled && manualStereoMode == null && !tagged &&
                 lastVideoWidth > 0 && (presentation != null || activeDisplayIsUltrawide())

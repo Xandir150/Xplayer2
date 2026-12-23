@@ -17,7 +17,7 @@ internal object FramePolicy {
         kept: Kept, positionMs: Long, durationMs: Long, settled: Boolean, known: Boolean = true, unsure: Boolean = false,
     ): Look = when {
         kept == Kept.POSTER -> Look.DONE
-        kept == Kept.FRAME -> if (!unsure) Look.DONE else if (known) Look.TAKE_BETTER else Look.WAIT
+        kept == Kept.FRAME -> if (!unsure) Look.DONE else if (known && positionMs >= captureAfterMs(durationMs)) Look.TAKE_BETTER else Look.WAIT
         !settled -> Look.WAIT
         positionMs >= captureAfterMs(durationMs) -> Look.TAKE_BETTER
         kept == Kept.NOTHING || (unsure && known) -> Look.TAKE_FIRST
