@@ -1043,9 +1043,8 @@ class OuToSbsGlView @JvmOverloads constructor(
             // Per-eye letterbox at the picked ratio, or the film's own in Auto. The lazy3d
             // quad spans 0..1 UV, so drawing into a smaller rect just scales the whole source +
             // depth into it; the uncovered margin stays black from the per-frame clear.
-            val targetAspect = getTargetAspectRatio(resizeMode, videoAspectRatio)
-            val leftRect = calculateFitRect(viewport[0], viewport[1], eyeW, viewport[3], targetAspect)
-            val rightRect = calculateFitRect(viewport[0] + eyeW, viewport[1], eyeW, viewport[3], targetAspect)
+            val leftRect = pictureRect(viewport[0], viewport[1], eyeW, viewport[3], Packing.MONO)
+            val rightRect = pictureRect(viewport[0] + eyeW, viewport[1], eyeW, viewport[3], Packing.MONO)
 
             GLES20.glUseProgram(lazy3dProgram)
             activeMvpLoc = l3dMvpLoc
@@ -1331,8 +1330,7 @@ class OuToSbsGlView @JvmOverloads constructor(
                 // A cast: the frame is the desktop, fitted at its own shape.
                 castRect(viewport, sbs = false, eye = 0)
             } else {
-                val targetAspect = getTargetAspectRatio(resizeMode, videoAspectRatio)
-                calculateFitRect(viewport[0], viewport[1], viewport[2], viewport[3], targetAspect)
+                pictureRect(viewport[0], viewport[1], viewport[2], viewport[3], Packing.MONO)
             }
             placeEye(fit, viewport[0], viewport[1], viewport[2], viewport[3])
             drawTexture(1f, 1f, 0f, 0f)
@@ -1344,10 +1342,8 @@ class OuToSbsGlView @JvmOverloads constructor(
             val viewport = IntArray(4)
             GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, viewport, 0)
             val sbs = sourceIsSbs.get()
-            val shape = SourceLayoutRule.eyeAspect(videoAspectRatio, sbs)
-            val rect = calculateFitRect(
-                viewport[0], viewport[1], viewport[2], viewport[3],
-                if (resizeMode == 0) shape else getTargetAspectRatio(resizeMode, shape)
+            val rect = pictureRect(
+                viewport[0], viewport[1], viewport[2], viewport[3], if (sbs) Packing.SBS else Packing.OU
             )
             placeEye(rect, viewport[0], viewport[1], viewport[2], viewport[3])
             if (sbs) drawTexture(0.5f, 1f, 0f, 0f) else drawTexture(1f, 0.5f, 0f, 0.5f)
@@ -1368,9 +1364,8 @@ class OuToSbsGlView @JvmOverloads constructor(
                 l = eyes[0]
                 r = eyes[1]
             } else {
-                val targetAspect = getTargetAspectRatio(resizeMode, videoAspectRatio)
-                l = calculateFitRect(viewport[0], viewport[1], eyeWidth, viewport[3], targetAspect)
-                r = calculateFitRect(viewport[0] + eyeWidth, viewport[1], eyeWidth, viewport[3], targetAspect)
+                l = pictureRect(viewport[0], viewport[1], eyeWidth, viewport[3], Packing.MONO)
+                r = pictureRect(viewport[0] + eyeWidth, viewport[1], eyeWidth, viewport[3], Packing.MONO)
             }
             placeEye(l, viewport[0], viewport[1], eyeWidth, viewport[3])
             drawTexture(1f, 1f, 0f, 0f)
@@ -1388,9 +1383,7 @@ class OuToSbsGlView @JvmOverloads constructor(
             val eyeWidth = viewport[2] / 2
             val eyeX = if (left) viewport[0] else viewport[0] + eyeWidth
 
-            // The picked ratio, or in Auto the shape one eye's picture has: see [SourceLayoutRule.eyeAspect].
-            val targetAspect = getTargetAspectRatio(resizeMode, SourceLayoutRule.eyeAspect(videoAspectRatio, sbs = false))
-            val rect = calculateFitRect(eyeX, viewport[1], eyeWidth, viewport[3], targetAspect)
+            val rect = pictureRect(eyeX, viewport[1], eyeWidth, viewport[3], Packing.OU)
 
             val pad = (perEyePadFrac * rect.height).toInt().coerceAtMost(rect.height - 1)
             val yAdj = if (fromTopHalf) rect.y + pad else rect.y
@@ -1414,18 +1407,15 @@ class OuToSbsGlView @JvmOverloads constructor(
             val eyeWidth = viewport[2] / 2
             val eyeX = if (left) viewport[0] else viewport[0] + eyeWidth
 
-            val rect = when (resizeMode) {
-                // A cast: each half of the pair is one eye, fitted into its half of the panel at
-                // the desktop's shape — which is not sourceAspect / 2 when the server has
-                // squeezed both eyes into the desktop's own width, as it does as readily as
-                // doubling it, saying "sbs" for both. Fitting a half to its pixel aspect is what
-                // put a square-ish desktop in each eye (issue #13); see [PcLinkFrameLayout].
-                RESIZE_MODE_SOURCE_ASPECT -> castRect(viewport, sbs = true, eye = if (left) 0 else 1)
-                else -> {
-                    // Auto keeps the shape one eye's picture has.
-                    val targetAspect = getTargetAspectRatio(resizeMode, SourceLayoutRule.eyeAspect(videoAspectRatio, sbs = true))
-                    calculateFitRect(eyeX, viewport[1], eyeWidth, viewport[3], targetAspect)
-                }
+            // A cast: each half of the pair is one eye, fitted into its half of the panel at the
+            // desktop's shape — which is not sourceAspect / 2 when the server has squeezed both
+            // eyes into the desktop's own width, as it does as readily as doubling it, saying
+            // "sbs" for both. Fitting a half to its pixel aspect is what put a square-ish desktop
+            // in each eye (issue #13); see [PcLinkFrameLayout].
+            val rect = if (resizeMode == RESIZE_MODE_SOURCE_ASPECT) {
+                castRect(viewport, sbs = true, eye = if (left) 0 else 1)
+            } else {
+                pictureRect(eyeX, viewport[1], eyeWidth, viewport[3], Packing.SBS)
             }
 
             placeEye(rect, eyeX, viewport[1], eyeWidth, viewport[3])
@@ -1459,24 +1449,9 @@ class OuToSbsGlView @JvmOverloads constructor(
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, MESH_VERTS)
         }
 
-        private fun calculateFitRect(x: Int, y: Int, width: Int, height: Int, shownAspect: Float): FitRect {
-            // [shownAspect] is the shape the viewer should see; on a half-SBS panel an eye's
-            // pixels are twice as wide as tall, so the rect that shows it is half as wide.
-            val targetAspect = shownAspect / pixelAspectFor(width)
-            if (width <= 0 || height <= 0 || targetAspect <= 0f) {
-                return FitRect(x, y, width, height)
-            }
-            val viewAspect = width.toFloat() / height.toFloat()
-            return if (viewAspect > targetAspect) {
-                val newWidth = (height * targetAspect).toInt().coerceAtLeast(1)
-                val offsetX = (width - newWidth) / 2
-                FitRect(x + offsetX, y, newWidth, height)
-            } else {
-                val newHeight = (width / targetAspect).toInt().coerceAtLeast(1)
-                val offsetY = (height - newHeight) / 2
-                FitRect(x, y + offsetY, width, newHeight)
-            }
-        }
+        /** The film's picture in the area at [x], [y] that one eye has: see [PictureFit]. */
+        private fun pictureRect(x: Int, y: Int, width: Int, height: Int, packing: Packing): FitRect =
+            PictureFit.place(FitRect(x, y, width, height), resizeMode, videoAspectRatio, packing, pixelAspectFor(width))
 
         /**
          * [RESIZE_MODE_SOURCE_ASPECT]: where a cast lands, from [PcLinkFrameLayout], placed in
@@ -1560,8 +1535,6 @@ class OuToSbsGlView @JvmOverloads constructor(
 }
 
 private const val TONE_MAP_UNIT = 2
-
-private data class FitRect(val x: Int, val y: Int, val width: Int, val height: Int)
 
 private fun floatBufferOf(vararg floats: Float): FloatBuffer =
     ByteBuffer.allocateDirect(floats.size * 4)
@@ -1791,12 +1764,10 @@ private const val READBACK_INTERVAL_NANOS = 33_000_000L
  * same way, at the desktop's shape.
  *
  * Deliberately outside the 0..6 the player's aspect button cycles through: those are a viewer's
- * overrides for a film whose container lies about its shape, and 0 — what that button calls
- * "auto" — means stretch to the panel, which for a film is close enough to right.
+ * overrides for a film whose container lies about its shape, and 0 is "auto", the film's own shape.
  *
- * A cast is not a film. A desktop has one true shape and it is known exactly, so stretching it is
- * never right: a 16:10 Mac desktop on a 16:9 pair of glasses arrives visibly squashed, which is
- * what this exists to stop. iOS never had the fault because it never stretched.
+ * A cast has one true shape, the desktop's, and it is known exactly: a 16:10 Mac desktop on a 16:9
+ * pair of glasses must not arrive squashed.
  *
  * A *pair* is the one place the frame's shape is not the desktop's: the server packs the two eyes
  * at full width (32:9) or squeezed into the source's own width (16:9, two 8:9 halves) and calls
