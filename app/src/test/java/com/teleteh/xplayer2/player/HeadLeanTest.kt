@@ -18,7 +18,7 @@ class HeadLeanTest {
         return (1..steps).mapNotNull {
             now += 50
             angle = from + (to - from) * it / steps
-            lean.update(angle, now)
+            lean.update(angle, angle, now)
         }
     }
 
@@ -61,7 +61,7 @@ class HeadLeanTest {
     @Test
     fun `lying down on a side does nothing, and the lean works from there`() {
         stay(1_000)
-        assertTrue((move(80f, 400) + stay(6_000)).isEmpty())
+        assertTrue((move(80f, 400) + stay(40_000)).isEmpty())
         assertEquals(listOf(HeadLean.Side.RIGHT), move(105f, 300) + stay(1_000))
         assertTrue(move(80f, 300).isEmpty())
         stay(1_000)
@@ -71,7 +71,7 @@ class HeadLeanTest {
     @Test
     fun `coming back from a lean that became the usual place is not a gesture`() {
         stay(1_000)
-        assertEquals(listOf(HeadLean.Side.RIGHT), move(25f, 300) + stay(8_000))
+        assertEquals(listOf(HeadLean.Side.RIGHT), move(25f, 300) + stay(40_000))
         assertTrue((move(0f, 300) + stay(2_000)).isEmpty())
         assertEquals(listOf(HeadLean.Side.LEFT), move(-25f, 300) + stay(1_000))
     }
@@ -109,7 +109,7 @@ class HeadLeanTest {
             angle = 0f
             stay(1_000)
             move(30f, 300)
-            stay(6_000)
+            stay(40_000)
             assertTrue("to $end in $ms", (move(end, ms) + stay(3_000)).isEmpty())
         }
     }
@@ -118,7 +118,7 @@ class HeadLeanTest {
     fun `a visit to the old place and back is not a gesture`() {
         stay(1_000)
         move(24f, 300)
-        stay(6_000)
+        stay(40_000)
         assertTrue((move(0f, 300) + stay(1_000) + move(24f, 300) + stay(1_500)).isEmpty())
     }
 
@@ -126,7 +126,7 @@ class HeadLeanTest {
     fun `after a very long hold the next lean works again`() {
         stay(1_000)
         move(25f, 300)
-        stay(8_000)
+        stay(40_000)
         move(0f, 300)
         stay(11_000)
         assertEquals(listOf(HeadLean.Side.RIGHT), move(25f, 300) + stay(1_000))
@@ -136,7 +136,7 @@ class HeadLeanTest {
     fun `sitting up long after a visit is not a gesture`() {
         stay(1_000)
         move(25f, 300)
-        stay(6_000)
+        stay(40_000)
         assertTrue((move(0f, 300) + stay(1_000) + move(25f, 300) + stay(20_000)).isEmpty())
         assertTrue((move(0f, 300) + stay(3_000)).isEmpty())
     }
@@ -150,6 +150,67 @@ class HeadLeanTest {
             repeat(30) { seen += move(24f + random.nextFloat() * 5f - 2.5f, 50) }
             assertEquals(listOf(HeadLean.Side.RIGHT), seen)
             assertTrue((move(0f, 400) + stay(800)).isEmpty())
+        }
+    }
+
+    @Test
+    fun `leans held for long all count, whatever the pause`() {
+        for (pause in listOf(1_000L, 2_000L, 5_000L, 9_000L)) {
+            lean.reset()
+            angle = 0f
+            stay(1_000)
+            repeat(4) {
+                assertEquals("pause $pause", listOf(HeadLean.Side.RIGHT), move(25f, 300) + stay(5_500))
+                assertTrue((move(0f, 300) + stay(pause)).isEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun `after a tilted posture only one lean can be taken for going back to it`() {
+        stay(1_000)
+        move(25f, 300)
+        stay(40_000)
+        move(0f, 300)
+        stay(1_000)
+        val counted = (1..4).sumOf {
+            val seen = move(25f, 300) + stay(1_500)
+            assertTrue((move(0f, 300) + stay(1_000)).isEmpty())
+            seen.size
+        }
+        assertEquals(3, counted)
+    }
+
+    /** Both angles move to the given ones and stay there. */
+    private fun go(gyro: Float, gravity: Float): List<HeadLean.Side> {
+        val fromGyro = lastGyro
+        val fromGravity = lastGravity
+        lastGyro = gyro
+        lastGravity = gravity
+        return (1..26).mapNotNull {
+            now += 50
+            val part = (it / 6f).coerceAtMost(1f)
+            lean.update(fromGyro + (gyro - fromGyro) * part, fromGravity + (gravity - fromGravity) * part, now)
+        }
+    }
+
+    private var lastGyro = 0f
+    private var lastGravity = 0f
+
+    @Test
+    fun `what only one of gyro and gravity sees is not a lean, and leaves nothing behind`() {
+        assertTrue((go(0f, 0f) + go(25f, 0f) + go(0f, 0f) + go(0f, -25f) + go(0f, 0f)).isEmpty())
+        // Turned aside and tilted the other way, then undone one after the other.
+        assertTrue((go(0f, -20f) + go(-20f, -20f).drop(26) + go(0f, 0f)).isEmpty())
+    }
+
+    @Test
+    fun `leans count again without coming back all the way`() {
+        stay(1_000)
+        assertEquals(listOf(HeadLean.Side.RIGHT), move(25f, 300) + stay(1_000))
+        repeat(5) {
+            assertTrue((move(12f, 300) + stay(1_500)).isEmpty())
+            assertEquals(listOf(HeadLean.Side.RIGHT), move(30f, 300) + stay(1_000))
         }
     }
 }

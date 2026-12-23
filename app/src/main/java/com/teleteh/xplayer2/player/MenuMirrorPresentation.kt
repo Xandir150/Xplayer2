@@ -91,10 +91,15 @@ class MenuMirrorPresentation(
     }
     private val clearGesture = Runnable { gestureView?.text = "" }
 
-    // --- Hold progress: the highlighted row and the hint of the same gesture fill up ---
+    /** The gestures the hints explain. */
+    enum class Hint { START, BACK, SCROLL, TABS }
+
+    // --- The hints answer: the one of a held lean fills up together with the highlighted row, and
+    // the one of a gesture that was understood lights up like a pressed button ---
     private var rowFill: ClipDrawable? = null
-    private var startFill: ClipDrawable? = null
-    private var backFill: ClipDrawable? = null
+    private val hintFills = HashMap<Hint, ClipDrawable>()
+    private var litHint: Hint? = null
+    private val unlight = Runnable { litHint = null; applyHold() }
     private var holdSide: HeadLean.Side? = null
     private var holdProgress = 0f
 
@@ -192,7 +197,11 @@ class MenuMirrorPresentation(
     }
 
     /** Flash the gesture that was just understood, so a false one can be told from a missed one. */
-    fun showGesture(label: String) {
+    fun showGesture(hint: Hint, label: String) {
+        litHint = hint
+        applyHold()
+        handler.removeCallbacks(unlight)
+        handler.postDelayed(unlight, HINT_LIT_MS)
         gestureView?.text = label
         handler.removeCallbacks(clearGesture)
         handler.postDelayed(clearGesture, GESTURE_SHOWN_MS)
@@ -207,11 +216,16 @@ class MenuMirrorPresentation(
     }
 
     private fun applyHold() {
-        val level = (holdProgress * 10_000).toInt()
-        val right = if (holdSide == HeadLean.Side.RIGHT) level else 0
-        rowFill?.level = right
-        startFill?.level = right
-        backFill?.level = if (holdSide == HeadLean.Side.LEFT) level else 0
+        val level = (holdProgress * FULL).toInt()
+        val held = when (holdSide) {
+            HeadLean.Side.RIGHT -> Hint.START
+            HeadLean.Side.LEFT -> Hint.BACK
+            null -> null
+        }
+        rowFill?.level = if (held == Hint.START) level else 0
+        for ((hint, fill) in hintFills) {
+            fill.level = if (hint == litHint) FULL else if (hint == held) level else 0
+        }
     }
 
     // --- Status ---
@@ -309,22 +323,20 @@ class MenuMirrorPresentation(
             }
             rows.addView(line, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = u(12) })
         }
-        val start = hold()
-        val back = hold()
-        startFill = start.second
-        backFill = back.second
         row(
-            hint(R.drawable.ic_head, R.string.head_start, R.string.head_start_how, start.first, LEAN_DEG),
-            hint(R.drawable.ic_head_nod, R.string.head_scroll, R.string.head_scroll_how, panel(CARD)),
+            hint(Hint.START, R.drawable.ic_head, R.string.head_start, R.string.head_start_how, LEAN_DEG),
+            hint(Hint.SCROLL, R.drawable.ic_head_nod, R.string.head_scroll, R.string.head_scroll_how),
         )
         row(
-            hint(R.drawable.ic_head, R.string.head_back, R.string.head_back_how, back.first, -LEAN_DEG),
-            hint(R.drawable.ic_head_turn, R.string.head_tabs, R.string.head_tabs_how, panel(CARD)),
+            hint(Hint.BACK, R.drawable.ic_head, R.string.head_back, R.string.head_back_how, -LEAN_DEG),
+            hint(Hint.TABS, R.drawable.ic_head_turn, R.string.head_tabs, R.string.head_tabs_how),
         )
         return rows
     }
 
-    private fun hint(icon: Int, what: Int, how: Int, back: Drawable, lean: Float = 0f): View {
+    private fun hint(hint: Hint, icon: Int, what: Int, how: Int, lean: Float = 0f): View {
+        val (back, fill) = hold()
+        hintFills[hint] = fill
         val cell = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(u(20), u(12), u(20), u(12))
@@ -418,6 +430,9 @@ class MenuMirrorPresentation(
         const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
         const val STATUS_EVERY_MS = 1_000L
         const val GESTURE_SHOWN_MS = 1_200L
+        const val HINT_LIT_MS = 500L
+        /** The level of a [ClipDrawable] that shows all of it. */
+        const val FULL = 10_000
         const val LEAN_DEG = 28f
         const val LEAN_MS = 350L
         const val LEAN_REST_MS = 500L

@@ -171,17 +171,17 @@ class MainActivity : AppCompatActivity() {
 
     /** One look at the head, 20 times a second: rates in deg/s, see the thresholds above. */
     private fun readHead(imu: FloatArray, now: Long) {
-        val lean = glasses.leanTravelDegrees()
-        val held = if (lean != null) headLean.update(lean, now / 1_000_000L) else { headLean.reset(); null }
+        val lean = glasses.leanDegrees()
+        val held = if (lean != null) headLean.update(lean[0], lean[1], now / 1_000_000L) else { headLean.reset(); null }
         menuPresentation?.showHold(headLean.side, headLean.progress)
         when (held) {
             HeadLean.Side.RIGHT -> {
-                menuPresentation?.showGesture("✔")
+                menuPresentation?.showGesture(MenuMirrorPresentation.Hint.START, "✔")
                 selectFocused()
                 return
             }
             HeadLean.Side.LEFT -> {
-                menuPresentation?.showGesture("↩")
+                menuPresentation?.showGesture(MenuMirrorPresentation.Hint.BACK, "↩")
                 goBack()
                 return
             }
@@ -197,7 +197,7 @@ class MainActivity : AppCompatActivity() {
             !(pdir == -pitchDir && now - pitchFireNs < gestureReturnNs)
         ) {
             stepFocus(if (pdir > 0) View.FOCUS_DOWN else View.FOCUS_UP)
-            menuPresentation?.showGesture(if (pdir > 0) "▼" else "▲")
+            menuPresentation?.showGesture(MenuMirrorPresentation.Hint.SCROLL, if (pdir > 0) "▼" else "▲")
             pitchDir = pdir; pitchFireNs = now
         }
         // Yaw (turn) -> paging, only when yaw dominates roll (a head tilt often adds yaw).
@@ -207,7 +207,7 @@ class MainActivity : AppCompatActivity() {
             !(ydir == -yawDir && now - yawFireNs < gestureReturnNs)
         ) {
             switchTab(if (ydir > 0) -1 else 1) // turn left -> previous tab, right -> next
-            menuPresentation?.showGesture(if (ydir > 0) "◀" else "▶")
+            menuPresentation?.showGesture(MenuMirrorPresentation.Hint.TABS, if (ydir > 0) "◀" else "▶")
             yawDir = ydir; yawFireNs = now
         }
     }
@@ -882,7 +882,7 @@ class MainActivity : AppCompatActivity() {
                     finish()
                 } else {
                     lastBackAt = now
-                    menuPresentation?.showGesture("↩×2 exit")
+                    menuPresentation?.showGesture(MenuMirrorPresentation.Hint.BACK, "↩ ×2")
                     android.widget.Toast.makeText(
                         this@MainActivity, R.string.press_back_again_to_exit, android.widget.Toast.LENGTH_SHORT
                     ).show()

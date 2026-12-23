@@ -25,64 +25,80 @@ class HeadLean {
     val busy: Boolean get() = abs(lean) > BUSY_DEG
 
     private var lean = 0f
-    private var rest = 0f
-    private var lastRest = Float.NaN
-    private var lastRestUntilMs = 0L
+
+    // The last angles, and those of the usual place of the head: by the gyro and by gravity.
+    private var gyro = 0f
+    private var gravity = 0f
+    private var restGyro = 0f
+    private var restGravity = 0f
+
+    // The usual place before this one. It counts until a time, 0 when there is none.
+    private var oldGyro = 0f
+    private var oldGravity = 0f
+    private var oldUntilMs = 0L
+    private var visited = false
+
     private var started = false
     private var fired = false
+    private var firedLean = 0f
     private var lastMs = 0L
     private var heldSinceMs = 0L
     private var stillSinceMs = 0L
-    private var stillAt = 0f
+    private var stillGyro = 0f
+    private var stillGravity = 0f
 
     fun reset() {
         started = false
         clearHold()
         lean = 0f
-        lastRest = Float.NaN
+        oldUntilMs = 0L
         fired = false
     }
 
-    /** Takes the current angle (right is more) and returns the side once its hold is complete. */
-    fun update(angleDeg: Float, nowMs: Long): Side? {
+    /**
+     * Takes the current angles (right is more) and returns the side once its hold is complete. A
+     * lean is what both see: a turn with the head bowed looks like one to the gyro, a turn by
+     * somebody reclined looks like one to gravity.
+     */
+    fun update(gyroDeg: Float, gravityDeg: Float, nowMs: Long): Side? {
+        gyro = gyroDeg
+        gravity = gravityDeg
         if (!started) {
             started = true
-            rest = angleDeg
+            restHere()
             lastMs = nowMs
-            restStill(angleDeg, nowMs)
+            restStill(nowMs)
             return null
         }
         val dt = (nowMs - lastMs).coerceIn(0L, 200L)
         lastMs = nowMs
-        lean = angleDeg - rest
-        if (abs(angleDeg - stillAt) > STILL_DEG) restStill(angleDeg, nowMs)
+        lean = leanFrom(restGyro, restGravity)
+        if (abs(gyro - stillGyro) > STILL_DEG || abs(gravity - stillGravity) > STILL_DEG) restStill(nowMs)
 
-        // Back from a place that had become the usual one: the old one is usual again. The other one
-        // is remembered for a while, in case this was only a visit, and for good if it was.
-        if (nowMs > lastRestUntilMs) lastRest = Float.NaN
-        if (!lastRest.isNaN() && abs(lean) >= START_DEG && abs(angleDeg - lastRest) < START_DEG) {
-            val left = rest
-            rest = lastRest
-            lastRest = left
-            lastRestUntilMs = if (lastRestUntilMs == Long.MAX_VALUE) nowMs + VISIT_MS else Long.MAX_VALUE
-            lean = angleDeg - rest
+        if (nowMs < oldUntilMs && abs(lean) >= START_DEG && abs(leanFrom(oldGyro, oldGravity)) < START_DEG) {
+            returnToOldRest(nowMs)
         }
         if (abs(lean) < KEEP_DEG) {
             clearHold()
             fired = false
             // Follows the slow drift and a changing posture, too slowly to eat a lean.
-            rest += lean * dt / REST_FOLLOW_MS
+            restGyro += (gyro - restGyro) * dt / REST_FOLLOW_MS
+            restGravity += (gravity - restGravity) * dt / REST_FOLLOW_MS
             return null
         }
-        if (nowMs - stillSinceMs >= NEW_REST_MS) {
-            lastRest = rest
-            lastRestUntilMs = Long.MAX_VALUE
-            rest = angleDeg
+        if (nowMs - stillSinceMs >= if (fired) NEW_REST_AFTER_GESTURE_MS else NEW_REST_MS) {
+            oldGyro = restGyro
+            oldGravity = restGravity
+            oldUntilMs = Long.MAX_VALUE
+            visited = false
+            restHere()
             lean = 0f
             clearHold()
             fired = false
             return null
         }
+        // Coming back most of the way is enough to lean again.
+        if (fired && abs(lean) < minOf(START_DEG, firedLean - COME_BACK_DEG)) fired = false
         if (fired) return null
 
         val now = if (lean > 0) Side.RIGHT else Side.LEFT
@@ -102,7 +118,43 @@ class HeadLean {
         if (progress < 1f) return null
         clearHold()
         fired = true
+        firedLean = abs(lean)
         return now
+    }
+
+    /**
+     * Back from a place that had become the usual one: the old one is usual again. The place left
+     * behind counts for a while longer, in case this was only a visit; but only once, or somebody
+     * who leans again and again would never be understood.
+     */
+    private fun returnToOldRest(nowMs: Long) {
+        val leftGyro = restGyro
+        val leftGravity = restGravity
+        restGyro = oldGyro
+        restGravity = oldGravity
+        oldGyro = leftGyro
+        oldGravity = leftGravity
+        oldUntilMs = when {
+            oldUntilMs != Long.MAX_VALUE -> { visited = true; Long.MAX_VALUE }
+            visited -> 0L
+            else -> nowMs + VISIT_MS
+        }
+        lean = leanFrom(restGyro, restGravity)
+    }
+
+    private fun leanFrom(gyroRest: Float, gravityRest: Float): Float {
+        val byGyro = gyro - gyroRest
+        val byGravity = gravity - gravityRest
+        return when {
+            byGyro * byGravity <= 0f -> 0f
+            abs(byGyro) < abs(byGravity) -> byGyro
+            else -> byGravity
+        }
+    }
+
+    private fun restHere() {
+        restGyro = gyro
+        restGravity = gravity
     }
 
     private fun clearHold() {
@@ -110,8 +162,9 @@ class HeadLean {
         progress = 0f
     }
 
-    private fun restStill(angleDeg: Float, nowMs: Long) {
-        stillAt = angleDeg
+    private fun restStill(nowMs: Long) {
+        stillGyro = gyro
+        stillGravity = gravity
         stillSinceMs = nowMs
     }
 
@@ -126,7 +179,10 @@ class HeadLean {
         /** How long after coming back the place left behind still counts as usual. */
         const val VISIT_MS = 10_000L
         /** Leaned and still for this long is how the person sits now, not a gesture. */
+        const val COME_BACK_DEG = 10f
         const val NEW_REST_MS = 4_000L
+        /** After a gesture it may just be a long hold. */
+        const val NEW_REST_AFTER_GESTURE_MS = 10_000L
         const val REST_FOLLOW_MS = 5_000f
     }
 }

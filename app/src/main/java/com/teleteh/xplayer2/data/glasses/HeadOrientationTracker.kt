@@ -83,13 +83,17 @@ class HeadOrientationTracker(
         private set
 
     /**
-     * Degrees leaned to the right since the start, minus those to the left. Counts what the gyro and
-     * [rollDeg] agree on: a turn with the head bowed looks like a lean to the gyro, one by somebody
-     * reclined looks like it to gravity, a real lean to both. For someone lying on their back
-     * gravity says nothing, and the gyro alone is counted. Only its changes over seconds mean
-     * anything. [reset] leaves it alone.
+     * Degrees leaned to the right since the start, minus those to the left, by the gyro alone. Only
+     * changes over seconds mean anything, here and in [leanByGravityDeg]; [reset] leaves both alone.
      */
-    @Volatile var leanTravelDeg: Float = 0f
+    @Volatile var leanByGyroDeg: Float = 0f
+        private set
+
+    /**
+     * The same by [rollDeg]. For someone lying on their back gravity says nothing about a lean, and
+     * the gyro is counted here too.
+     */
+    @Volatile var leanByGravityDeg: Float = 0f
         private set
 
     /** What the gyro reads while nothing turns. Outlives [reset]: it belongs to the glasses. */
@@ -261,12 +265,11 @@ class HeadOrientationTracker(
         publishEuler()
         val rolled = rollDeg - rollBefore
         // A jump is the angle wrapping round, not a movement.
-        val lean = when {
-            abs(pitchDeg) >= LEAN_BY_GRAVITY_DEG || abs(rolled) >= 20f -> gyroLean
-            rolled * gyroLean <= 0f -> 0f
-            else -> if (abs(rolled) < abs(gyroLean)) rolled else gyroLean
+        val gravityLean = if (abs(pitchDeg) < LEAN_BY_GRAVITY_DEG && abs(rolled) < 20f) rolled else gyroLean
+        if (gyroLean.isFinite() && gravityLean.isFinite()) {
+            leanByGyroDeg += gyroLean
+            leanByGravityDeg += gravityLean
         }
-        if (lean.isFinite()) leanTravelDeg += lean
     }
 
     /**

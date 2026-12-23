@@ -43,19 +43,21 @@ class HeadOrientationTrackerTest {
         val pitch = 35f
         val g = gravityAt(pitch, 0f)
         repeat(3_000) { t += HZ_1K; tracker.accumulate(0f, 0f, 0f, g[0], g[1], g[2], t) }
-        val before = tracker.leanTravelDeg
+        val before = tracker.leanByGravityDeg
         // 45 degrees about the vertical, as the glasses feel it.
         repeat(1_000) {
             t += HZ_1K
             tracker.accumulate(0f, 45f * sin(pitch * DEG), 45f * cos(pitch * DEG), g[0], g[1], g[2], t)
         }
-        assertEquals(before, tracker.leanTravelDeg, 3f)
+        assertEquals(before, tracker.leanByGravityDeg, 3f)
+        val gyroBefore = tracker.leanByGyroDeg
         repeat(500) { i ->
             t += HZ_1K
             val a = gravityAt(pitch, 50f * (i + 1) / 1_000f)
             tracker.accumulate(0f, 50f, 0f, a[0], a[1], a[2], t)
         }
-        assertEquals(25f, tracker.leanTravelDeg - before, 4f)
+        assertEquals(25f, tracker.leanByGravityDeg - before, 4f)
+        assertEquals(25f, tracker.leanByGyroDeg - gyroBefore, 4f)
     }
 
     @Test
@@ -65,7 +67,7 @@ class HeadOrientationTrackerTest {
             var t = 0L
             val g = gravityAt(pitch, 0f)
             repeat(3_000) { t += HZ_1K; tracker.accumulate(0f, 0f, 0f, g[0], g[1], g[2], t) }
-            val before = tracker.leanTravelDeg
+            val before = tracker.leanByGyroDeg
             // 40 degrees about the head's own upright axis; gravity swings round it the other way.
             repeat(1_000) { i ->
                 t += HZ_1K
@@ -75,7 +77,7 @@ class HeadOrientationTrackerTest {
                     g[0] * cos(a) + g[1] * sin(a), -g[0] * sin(a) + g[1] * cos(a), g[2], t
                 )
             }
-            assertEquals("pitch $pitch", before, tracker.leanTravelDeg, 3f)
+            assertEquals("pitch $pitch", before, tracker.leanByGyroDeg, 3f)
         }
     }
 
@@ -85,9 +87,9 @@ class HeadOrientationTrackerTest {
         var t = 0L
         val g = gravityAt(85f, 0f)
         repeat(3_000) { t += HZ_1K; tracker.accumulate(0f, 0f, 0f, g[0], g[1], g[2], t) }
-        val before = tracker.leanTravelDeg
+        val before = tracker.leanByGravityDeg
         repeat(500) { t += HZ_1K; tracker.accumulate(0f, 50f, 0f, g[0], g[1], g[2], t) }
-        assertEquals(25f, tracker.leanTravelDeg - before, 4f)
+        assertEquals(25f, tracker.leanByGravityDeg - before, 4f)
     }
 
     // ---------------------------------------------------------------- (a) gyro alone
