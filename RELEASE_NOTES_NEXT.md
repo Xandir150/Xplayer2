@@ -40,6 +40,8 @@
 
 ## Films and links
 
+- Quiet films play as loud as the others. The app measures the sound and raises it by up to 15 dB,
+  without distorting loud scenes. Loud films stay as they are.
 - HDR films have their real colours in the glasses, in 2D→3D and on the picture in the history. They
   were grey and washed out.
 - A film stops when you take the glasses off, unplug them or go back to the library, and goes on
