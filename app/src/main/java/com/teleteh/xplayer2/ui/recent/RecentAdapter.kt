@@ -145,6 +145,8 @@ class RecentAdapter(
             return
         }
         holder.picture.load(file) {
+            // The file keeps its name when the picture in it is replaced.
+            memoryCacheKey("${file.path}:${file.lastModified()}")
             listener(onSuccess = { _, result ->
                 // An upright poster is shown whole; a frame fills the card.
                 holder.picture.scaleType = if (result.image.height > result.image.width) {

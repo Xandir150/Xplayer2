@@ -201,7 +201,12 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
         }
         // Auto-paste a clipboard URL into the empty field on focus — covers the "can't paste / no
         // keyboard" case some devices hit; the user can still edit or clear it.
-        etUrl.setOnFocusChangeListener { _, hasFocus ->
+        etUrl.setOnFocusChangeListener { v, hasFocus ->
+            // A tap on a row takes the focus and would leave the keyboard over the list.
+            if (!hasFocus) {
+                (v.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)
+                    ?.hideSoftInputFromWindow(v.windowToken, 0)
+            }
             if (hasFocus && etUrl.text.isNullOrEmpty()) {
                 clipboardUrl()?.let { etUrl.setText(it); etUrl.setSelection(it.length) }
             }

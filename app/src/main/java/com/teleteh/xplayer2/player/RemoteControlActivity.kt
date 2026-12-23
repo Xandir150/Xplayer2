@@ -25,13 +25,11 @@ import kotlin.math.abs
 import androidx.activity.addCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
-import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.graphics.toColorInt
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.util.UnstableApi
 import com.google.android.material.button.MaterialButton
-import com.google.android.material.card.MaterialCardView
 import com.teleteh.xplayer2.MainActivity
 import com.teleteh.xplayer2.R
 import com.teleteh.xplayer2.data.PosterStore
@@ -918,7 +916,7 @@ class RemoteControlActivity : AppCompatActivity() {
     private var backdropLoad: Job? = null
 
     /**
-     * Puts the film's picture behind the remote: its poster or a frame of it ([PosterStore]), and
+     * Puts the film's picture behind the touchpad: its poster or a frame of it ([PosterStore]), and
      * until there is one the drawn scene. Looked at twice a second, loaded only on a change.
      */
     private fun updateBackdrop() {
@@ -943,16 +941,15 @@ class RemoteControlActivity : AppCompatActivity() {
         image.setImageDrawable(picture)
         image.visibility = if (picture != null) View.VISIBLE else View.GONE
         findViewById<View>(R.id.backdropScrim).visibility = image.visibility
+        // Over a picture the gesture hints need more contrast than on the plain card.
+        val hint = if (picture != null) 0.95f else 0.65f
+        findViewById<View>(R.id.tvButtonPageHint).alpha = hint
+        findViewById<View>(R.id.tvTouchHint).alpha = hint
         if (changed) {
             // The frame or the poster comes in over the drawn scene without a jump.
             image.alpha = 0.3f
             image.animate().alpha(1f).setDuration(300).start()
         }
-        val card = ContextCompat.getColor(
-            this, if (picture != null) R.color.rc_card_over_picture else R.color.rc_card
-        )
-        findViewById<MaterialCardView>(R.id.cardTransport).setCardBackgroundColor(card)
-        findViewById<MaterialCardView>(R.id.cardControls).setCardBackgroundColor(card)
     }
 
     private fun updateProgress() {
