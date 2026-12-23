@@ -25,6 +25,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.view.children
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -178,7 +179,10 @@ class MenuMirrorPresentation(
     private fun showSelected() {
         val sv = scrollView ?: return
         val sel = selectedView ?: return
-        sv.scrollTo(0, (sel.top - sv.height / 3).coerceAtLeast(0))
+        // From a whole row on: half a line of text at the edge is hard on the eyes.
+        val above = sel.top - sv.height / 3
+        val first = listView?.children?.firstOrNull { it.top >= above } ?: sel
+        sv.scrollTo(0, first.top)
     }
 
     /** What to say instead of the menu while there are no head readings. */
