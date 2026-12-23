@@ -11,7 +11,6 @@ internal class ListMessage(activity: Activity, onRetry: () -> Unit) {
     private val box: View = activity.findViewById(R.id.listMessage)
     private val text: TextView = activity.findViewById(R.id.tvEmpty)
     private val retry: View = activity.findViewById(R.id.btnRetry)
-
     private val list: RecyclerView = activity.findViewById(R.id.rvVideos)
     private val search: TextView = activity.findViewById(R.id.etSearch)
 
@@ -19,6 +18,7 @@ internal class ListMessage(activity: Activity, onRetry: () -> Unit) {
         retry.setOnClickListener {
             // The button goes away now, and a remote control's focus would jump to the toolbar. The
             // list holds it instead, and hands it to its first row when there is one.
+            list.visibility = View.VISIBLE
             if (!retry.isInTouchMode) list.requestFocus()
             onRetry()
         }
@@ -26,6 +26,7 @@ internal class ListMessage(activity: Activity, onRetry: () -> Unit) {
 
     fun hide() {
         box.visibility = View.GONE
+        list.visibility = View.VISIBLE
     }
 
     fun show(message: Int, canRetry: Boolean = false) {
@@ -36,5 +37,7 @@ internal class ListMessage(activity: Activity, onRetry: () -> Unit) {
         // being typed.
         val typing = search.isFocused && search.text.isNotEmpty()
         if (canRetry && !retry.isInTouchMode && !typing) retry.requestFocus()
+        // The empty list lies behind the button and would catch the arrow keys on their way to it.
+        list.visibility = View.INVISIBLE
     }
 }
