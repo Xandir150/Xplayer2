@@ -30,7 +30,7 @@ sealed class NetworkItem {
     ) : NetworkItem()
 
     /** Row that goes one level up while browsing an SMB share. */
-    object SmbUp : NetworkItem()
+    data class SmbUp(val folder: String) : NetworkItem()
 
     data class DlnaDevice(
         val friendlyName: String,

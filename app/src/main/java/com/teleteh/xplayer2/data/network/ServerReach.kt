@@ -1,5 +1,6 @@
 package com.teleteh.xplayer2.data.network
 
+import android.net.Uri
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.InetAddress
@@ -30,6 +31,14 @@ internal object ServerReach {
     /** What is left for the connection when finding the address took nearly all the time. */
     private const val MIN_CONNECT_MS = 1_500L
     private const val SLOW_MS = 2_000L
+
+    /** Asks the server of [uri], an address of a network drive or of a media server. */
+    fun check(uri: Uri) {
+        val smb = uri.scheme.equals("smb", ignoreCase = true)
+        check(uri.host.orEmpty().trim('[', ']'), ports(uri.scheme, uri.port)) { host ->
+            if (smb) SmbClient.addressesOf(host) else InetAddress.getAllByName(host).toList()
+        }
+    }
 
     /**
      * Finds [host] with [lookup] and asks it, both within about [timeoutMs]. The lookup has a

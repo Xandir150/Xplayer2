@@ -66,6 +66,7 @@
         android:focusable="true"
         android:text="@string/network_hughey"
         android:textAllCaps="false"
+        android:letterSpacing="0"
         app:cornerRadius="24dp"
         app:icon="@drawable/ic_source_vk"
         app:iconGravity="textStart"

@@ -37,7 +37,7 @@
             android:textColor="@color/rc_on_surface"
             android:textSize="15sp"
             android:textStyle="bold"
-            android:maxLines="1"
+            android:maxLines="2"
             android:ellipsize="end"
             android:text="@string/remote_now_playing" />
 
@@ -163,9 +163,10 @@
                             android:layout_width="48dp"
                             android:layout_height="48dp"
                             android:background="?attr/selectableItemBackgroundBorderless"
-                            android:src="@android:drawable/ic_media_rew"
+                            android:src="@drawable/ic_rewind_24"
                             app:tint="@color/rc_on_surface"
-                            android:scaleType="centerInside"
+                            android:padding="8dp"
+                            android:scaleType="fitCenter"
                             android:contentDescription="@string/player_rewind" />
 
                         <ImageButton
@@ -173,9 +174,10 @@
                             android:layout_width="60dp"
                             android:layout_height="60dp"
                             android:background="@drawable/bg_play_fab"
-                            android:src="@android:drawable/ic_media_pause"
+                            android:src="@drawable/ic_pause_24"
                             app:tint="@color/on_brand_accent"
-                            android:scaleType="centerInside"
+                            android:padding="14dp"
+                            android:scaleType="fitCenter"
                             android:contentDescription="@string/player_play_pause" />
 
                         <ImageButton
@@ -183,9 +185,10 @@
                             android:layout_width="48dp"
                             android:layout_height="48dp"
                             android:background="?attr/selectableItemBackgroundBorderless"
-                            android:src="@android:drawable/ic_media_ff"
+                            android:src="@drawable/ic_forward_24"
                             app:tint="@color/rc_on_surface"
-                            android:scaleType="centerInside"
+                            android:padding="8dp"
+                            android:scaleType="fitCenter"
                             android:contentDescription="@string/player_forward" />
                     </com.teleteh.xplayer2.ui.fold.TransportLayout>
                 </FrameLayout>

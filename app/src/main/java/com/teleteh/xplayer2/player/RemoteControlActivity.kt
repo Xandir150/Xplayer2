@@ -920,8 +920,8 @@ class RemoteControlActivity : AppCompatActivity() {
     private fun updatePlayPauseButton() {
         val isPlaying = PlayerActivity.currentInstance?.isPlaying() ?: false
         btnPlayPause.setImageResource(
-            if (isPlaying) android.R.drawable.ic_media_pause
-            else android.R.drawable.ic_media_play
+            if (isPlaying) R.drawable.ic_pause_24
+            else R.drawable.ic_play_24
         )
         // React only on a play<->pause transition (this runs every 500 ms poll tick too, and
         // scheduleDim() would just keep resetting its own timer otherwise). Pausing wakes the

@@ -3,6 +3,7 @@ package com.teleteh.xplayer2.ui.network
 import androidx.annotation.StringRes
 import com.teleteh.xplayer2.R
 import com.teleteh.xplayer2.data.network.NetworkItem
+import com.teleteh.xplayer2.data.network.ServerUnreachableException
 import com.teleteh.xplayer2.ui.util.CardPosition
 
 /** How a source or a folder answers to being opened. */
@@ -69,9 +70,14 @@ internal fun folderRows(
     NetworkRow.Source(item, CardPosition.of(i, items.size), state(item))
 }
 
+/** The name of the folder at [address], as the "up" row of a network drive shows it. */
+internal fun folderName(address: String): String =
+    address.substringAfter("://").trimEnd('/').substringAfterLast('/')
+
 /** Whether nothing answered, as opposed to a server that answered and refused. */
 internal fun isUnreachable(error: Throwable): Boolean =
     generateSequence(error) { e -> e.cause?.takeIf { it !== e } }.take(8).any {
         it is java.net.SocketException || it is java.net.UnknownHostException ||
-            it is java.io.InterruptedIOException || it is jcifs.util.transport.TransportException
+            it is java.io.InterruptedIOException || it is jcifs.util.transport.TransportException ||
+            it is ServerUnreachableException
     }

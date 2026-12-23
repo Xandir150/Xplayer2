@@ -11,6 +11,7 @@ import androidx.annotation.ColorRes
 import androidx.annotation.DrawableRes
 import androidx.core.content.ContextCompat
 import coil3.load
+import coil3.size.Scale
 import com.teleteh.xplayer2.R
 
 /** The views of `item_card_row`, the row that the Network and PC-Mirror lists share. */
@@ -94,10 +95,14 @@ internal class CardRow(val view: View) {
      * A film's own picture filling the icon's tile. [otherwise] puts the icon back if the picture
      * does not load; until it does, the tile is empty.
      */
-    fun cover(url: String, otherwise: () -> Unit) {
+    fun cover(url: String, key: String, otherwise: () -> Unit) {
         val side = icon.layoutParams.width
         icon.load(url) {
             size(side)
+            // It is cut to fill the tile, so it must not be read in small enough to fit inside it.
+            scale(Scale.FILL)
+            memoryCacheKey(key)
+            diskCacheKey(key)
             listener(
                 onSuccess = { _, _ ->
                     icon.setPadding(0, 0, 0, 0)

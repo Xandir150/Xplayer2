@@ -14,6 +14,7 @@ import androidx.recyclerview.widget.RecyclerView
 import coil3.dispose
 import coil3.load
 import coil3.request.crossfade
+import com.google.android.material.button.MaterialButton
 import com.teleteh.xplayer2.R
 import com.teleteh.xplayer2.data.network.NetworkItem
 import com.teleteh.xplayer2.data.network.WebSourceType
@@ -36,6 +37,8 @@ internal class NetworkAdapter(
             is NetworkItem.SmbServer -> item.hasLogin
             else -> false
         }
+
+        private const val LARGE_FONT = 1.15f
 
         private val AUDIO_EXT = setOf("mp3", "flac", "m4a", "aac", "ogg", "opus", "wav")
 
@@ -128,6 +131,18 @@ internal class NetworkAdapter(
             row.remove.setOnClickListener { current?.takeIf(::isDeletable)?.let(onRemove) }
             // Trying again is what a click on the row does.
             row.retry.setOnClickListener { current?.let(onClick) }
+            val retry = row.retry as MaterialButton
+            retry.contentDescription = view.context.getString(R.string.network_retry)
+            // At a large font the word leaves no room for what is wrong: the arrow says it then.
+            if (view.resources.configuration.fontScale > LARGE_FONT) {
+                retry.text = null
+                retry.setIconResource(R.drawable.ic_refresh_24)
+                retry.iconTint = row.tintList(R.color.brand_accent)
+                retry.iconPadding = 0
+                retry.iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
+                val side = (12 * view.resources.displayMetrics.density).toInt()
+                retry.setPadding(side, retry.paddingTop, side, retry.paddingBottom)
+            }
         }
 
         fun bindAdd(place: CardPosition) {
@@ -164,7 +179,7 @@ internal class NetworkAdapter(
                 }
                 RowState.UNREACHABLE, RowState.FAILED -> {
                     row.subtitle.setText(
-                        if (source.state == RowState.UNREACHABLE) R.string.network_unreachable
+                        if (source.state == RowState.UNREACHABLE) R.string.playback_server_unavailable
                         else R.string.network_folder_failed
                     )
                     row.subtitle.setTextColor(row.color(R.color.rc_danger))
@@ -172,7 +187,12 @@ internal class NetworkAdapter(
             }
             // An address stays on one line, cut in the middle: wrapped, it breaks inside a word.
             val address = item is NetworkItem.SmbShare && source.state == RowState.IDLE
-            row.subtitle.maxLines = if (address) 1 else 2
+            // What is wrong with a source is never cut off.
+            row.subtitle.maxLines = when {
+                failed -> Int.MAX_VALUE
+                address -> 1
+                else -> 2
+            }
             row.subtitle.ellipsize = if (address) TextUtils.TruncateAt.MIDDLE else TextUtils.TruncateAt.END
             row.spinner.visibility = if (source.state == RowState.CONNECTING) View.VISIBLE else View.GONE
             // "Retry" takes the place of the remove button: both do not fit beside the text on a
@@ -238,7 +258,7 @@ internal class NetworkAdapter(
                 is NetworkItem.SmbUp, is NetworkItem.DlnaUp -> {
                     row.title.text = if (item is NetworkItem.DlnaUp) {
                         item.server.ifBlank { context.getString(R.string.dlna_device_fallback) }
-                    } else "…"
+                    } else (item as NetworkItem.SmbUp).folder
                     row.subtitle.setText(R.string.dlna_up_subtitle)
                     quiet(R.drawable.ic_arrow_up_24)
                 }
@@ -272,7 +292,11 @@ internal class NetworkAdapter(
                     val audio = item.mime.orEmpty().startsWith("audio")
                     val picture = if (audio) R.drawable.ic_audio_24 else R.drawable.ic_video_24
                     quiet(picture)
-                    item.artUrl?.let { row.cover(it, otherwise = { quiet(picture) }) }
+                    // A server that numbers its library anew gives an old address to another film: the
+                    // picture is remembered under the film as well.
+                    item.artUrl?.let {
+                        row.cover(it, key = "$it ${item.title} ${item.size}", otherwise = { quiet(picture) })
+                    }
                 }
 
                 is NetworkItem.WebSource -> {

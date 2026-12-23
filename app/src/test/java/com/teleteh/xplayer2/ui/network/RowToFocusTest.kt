@@ -11,29 +11,30 @@ class RowToFocusTest {
 
     @Test
     fun aFolderStartsAtItsFirstEntryAfterTheUpRow() {
-        assertEquals(1, rowToFocus(listOf(NetworkItem.SmbUp, folder("a"), folder("b")), null))
+        assertEquals(1, rowToFocus(listOf(NetworkItem.SmbUp("films"), folder("a"), folder("b")), null))
     }
 
     @Test
-    fun aMediaServerStartsBelowThePinnedShares() {
-        assertEquals(2, rowToFocus(listOf(NetworkItem.DlnaUp("Server"), share, container("1")), null))
+    fun aMediaServerFolderStartsAtItsFirstEntryAfterTheUpRow() {
+        assertEquals(1, rowToFocus(listOf(NetworkItem.DlnaUp("Server"), container("1"), container("2")), null))
+        assertEquals(0, rowToFocus(listOf(NetworkItem.DlnaUp("Server")), null))
     }
 
     @Test
     fun goingUpReturnsToTheFolderLeft() {
-        assertEquals(2, rowToFocus(listOf(NetworkItem.SmbUp, folder("a"), folder("b")), folder("b").uri))
+        assertEquals(2, rowToFocus(listOf(NetworkItem.SmbUp("films"), folder("a"), folder("b")), folder("b").uri))
         assertEquals(1, rowToFocus(listOf(container("1"), container("2")), "2"))
         assertEquals(1, rowToFocus(listOf(NetworkItem.DlnaDevice("Box", "http://box/", null, null), share), share.uri))
     }
 
     @Test
     fun aFolderThatIsGoneFallsBackToTheFirstEntry() {
-        assertEquals(1, rowToFocus(listOf(NetworkItem.SmbUp, folder("a")), "smb://nas/films/gone/"))
+        assertEquals(1, rowToFocus(listOf(NetworkItem.SmbUp("films"), folder("a")), "smb://nas/films/gone/"))
     }
 
     @Test
     fun anEmptyFolderStartsAtTheUpRowAndNoRowsAtNothing() {
-        assertEquals(0, rowToFocus(listOf(NetworkItem.SmbUp), null))
+        assertEquals(0, rowToFocus(listOf(NetworkItem.SmbUp("films")), null))
         assertEquals(-1, rowToFocus(emptyList(), null))
     }
 }

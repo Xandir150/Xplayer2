@@ -342,9 +342,9 @@
 
     <!-- Recent subtitle -->
     <string name="recent_position_prefix">"Position: "</string>
-    <string name="recent_left_min">%1$d min left</string>
-    <string name="recent_left_hours_min">%1$d h %2$d min left</string>
-    <string name="recent_left_hours">%1$d h left</string>
+    <string name="recent_left_min">%1$d\u00A0min left</string>
+    <string name="recent_left_hours_min">%1$d\u00A0h %2$d\u00A0min left</string>
+    <string name="recent_left_hours">%1$d\u00A0h left</string>
     <string name="recent_more">More recent</string>
 
     <!-- Hughey VK 3D-films shortcut (Network tab) -->
@@ -424,7 +424,6 @@
     <string name="network_searching_short">Searching</string>
     <string name="network_media_server">Media server</string>
     <string name="network_connecting">Connecting…</string>
-    <string name="network_unreachable">Not reachable. Is it switched on?</string>
     <string name="network_folder_failed">Cannot open this folder</string>
     <string name="network_retry">Retry</string>
     <string name="source_remove">Remove</string>

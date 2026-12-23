@@ -129,6 +129,8 @@
                 android:layout_height="wrap_content"
                 android:layout_gravity="bottom|center_horizontal"
                 android:layout_marginBottom="10dp"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
                 android:gravity="center"
                 android:text="@string/pclink_remote_surface_hint"
                 android:textColor="@color/rc_secondary"
@@ -179,7 +181,7 @@
             android:layout_width="wrap_content"
             android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
-            android:src="@android:drawable/ic_media_previous"
+            android:src="@drawable/ic_skip_previous_24"
             app:tint="@color/rc_on_surface"
             android:scaleType="centerInside"
             android:contentDescription="@string/pclink_media_previous" />
@@ -199,7 +201,7 @@
             android:layout_width="wrap_content"
             android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
-            android:src="@android:drawable/ic_media_next"
+            android:src="@drawable/ic_skip_next_24"
             app:tint="@color/rc_on_surface"
             android:scaleType="centerInside"
             android:contentDescription="@string/pclink_media_next" />

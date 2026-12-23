@@ -88,7 +88,9 @@ object UndoBar {
      */
     private fun keepClear(page: ScrollView, bar: Snackbar) {
         val params = page.layoutParams as ViewGroup.MarginLayoutParams
-        val margin = params.bottomMargin
+        // The layout's own margin: a second deletion finds the first bar's room still in it.
+        val margin = page.getTag(R.id.tag_undo_base) as? Int
+            ?: params.bottomMargin.also { page.setTag(R.id.tag_undo_base, it) }
         val gap = (GAP_DP * page.resources.displayMetrics.density).toInt()
         // The page may come only after the bar: the list shows the deletion a moment later.
         val showEnd = View.OnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->

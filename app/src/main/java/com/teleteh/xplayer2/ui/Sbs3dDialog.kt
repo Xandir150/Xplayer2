@@ -18,6 +18,7 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Space
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
@@ -256,7 +257,7 @@ object Sbs3dDialog {
             if (typing) {
                 card.addView(LinearLayout(context).apply {
                     gravity = Gravity.CENTER_VERTICAL
-                    addView(heading ?: View(context), LinearLayout.LayoutParams(0, -2, 1f))
+                    addView(heading ?: Space(context), LinearLayout.LayoutParams(0, -2, 1f))
                     addView(buttons, LinearLayout.LayoutParams(-2, -2))
                 }, LinearLayout.LayoutParams(-1, -2))
             } else {

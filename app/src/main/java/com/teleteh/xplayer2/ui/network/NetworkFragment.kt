@@ -11,6 +11,7 @@ import android.text.InputType
 import android.util.Log
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -30,6 +31,7 @@ import com.teleteh.xplayer2.data.network.DlnaDiscovery
 import com.teleteh.xplayer2.data.network.Lan
 import com.teleteh.xplayer2.data.network.LocalNetworkAccess
 import com.teleteh.xplayer2.data.network.NetworkItem
+import com.teleteh.xplayer2.data.network.ServerReach
 import com.teleteh.xplayer2.data.network.SmbClient
 import com.teleteh.xplayer2.data.network.SmbCredentials
 import com.teleteh.xplayer2.data.network.SmbDiscovery
@@ -47,6 +49,7 @@ import com.teleteh.xplayer2.ui.util.SwipeToDelete
 import com.teleteh.xplayer2.ui.util.TvFocus
 import com.teleteh.xplayer2.ui.util.UndoBar
 import com.teleteh.xplayer2.util.WebSourceClassifier
+import java.io.IOException
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -55,6 +58,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
@@ -112,6 +116,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
             // Rows change their second line in place; a cross-fade would only blink.
             (list.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
             list.descendantFocusability = android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS
+            keepFocus(list)
             // Not a found server: it stays in the list, only its login goes. That is the menu's work.
             fun swipeable(position: Int) = adapter.itemAt(position)
                 ?.takeIf { it is NetworkItem.SmbShare || it is NetworkItem.WebSource }
@@ -431,6 +436,24 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
         }
     }
 
+    /**
+     * A tapped row keeps the focus. Scrolled out of sight it would pass it to the link field, which
+     * pastes the clipboard as soon as it has it: the list takes the focus instead.
+     */
+    private fun keepFocus(list: RecyclerView) {
+        list.isFocusableInTouchMode = true
+        list.addOnChildAttachStateChangeListener(object : RecyclerView.OnChildAttachStateChangeListener {
+            override fun onChildViewAttachedToWindow(row: View) = Unit
+
+            override fun onChildViewDetachedFromWindow(row: View) {
+                if (!row.hasFocus() || !row.isInTouchMode) return
+                list.descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
+                list.requestFocus()
+                list.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+            }
+        })
+    }
+
     /** [show]: the address of a folder just added, for the remote to start at. */
     private fun reloadShares(show: String? = null) {
         val left = show ?: currentDlnaDeviceLocation
@@ -574,9 +597,10 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
         val left = if (up) navigation.smb?.uri else null
         navigate(up, key = target.uri.takeUnless { up }) {
             val rows = try {
+                reach(target.uri)
                 val loaded = navigation.loadSmb(target, ::promptSmbLogin) { uri ->
                     withContext(Dispatchers.IO) {
-                        val result = mutableListOf<NetworkItem>(NetworkItem.SmbUp)
+                        val result = mutableListOf<NetworkItem>(NetworkItem.SmbUp(folderName(uri)))
                         smbClient.list(uri).filter { it.isDirectory || SmbClient.isMedia(it.name) }
                             .mapTo(result) { NetworkItem.SmbEntryItem(it.name, it.uri, it.isDirectory, it.size) }
                         result
@@ -605,16 +629,27 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
     }
 
     /**
-     * The row says what went wrong and offers to try again. On the way up there is no row to say
-     * it: a message does, and the list goes back to the sources.
+     * Returns when the server of [address] takes a connection. If it does not, throws within a few
+     * seconds, where the reading itself would wait many times as long.
+     */
+    private suspend fun reach(address: String) =
+        runInterruptible(Dispatchers.IO) { ServerReach.check(address.toUri()) }
+
+    /**
+     * The row says what went wrong and offers to try again. On the way up the folder has no row: a
+     * message says it, the list goes back to the sources, and the server's row offers to try again.
      */
     private fun failed(key: String, state: RowState, goingUp: Boolean) {
         if (!goingUp) {
             failures[key] = state
             return
         }
-        val text = if (state == RowState.UNREACHABLE) R.string.network_unreachable else R.string.network_folder_failed
+        val text = if (state == RowState.UNREACHABLE) R.string.playback_server_unavailable
+        else R.string.network_folder_failed
         HeadMenu.tell(requireContext(), text, Toast.LENGTH_LONG)
+        val source = currentDlnaDeviceLocation
+            ?: generateSequence(navigation.smb) { it.parent }.lastOrNull()?.uri
+        source?.let { failures[it] = state }
         reloadShares()
     }
 
@@ -761,6 +796,15 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
     private fun browseDlnaDevice(device: NetworkItem.DlnaDevice) {
         // Resolve control URL then browse root ("0")
         navigate(key = device.location) {
+            // A server that is gone would otherwise be tried at one address after another.
+            try {
+                reach(device.location)
+            } catch (e: IOException) {
+                ensureActive()
+                Log.w(TAG, "A media server does not answer", e)
+                failed(device.location, RowState.UNREACHABLE, goingUp = false)
+                return@navigate
+            }
             var control = dlnaBrowser.resolveContentDirectoryControlUrl(device.location)
             if (control == null) {
                 // Fallbacks for common servers (e.g., MiniDLNA) when parsing fails
@@ -837,6 +881,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
     ) {
         run {
             val res = try {
+                reach(controlUrl)
                 dlnaBrowser.browse(controlUrl, objectId)
             } catch (e: CancellationException) {
                 throw e
