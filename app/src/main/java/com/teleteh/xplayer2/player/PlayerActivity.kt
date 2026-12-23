@@ -173,6 +173,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         const val IMU_OWNER = "player"
         const val IMU_KEEPALIVE_MS = 2000L
         const val SPATIAL_KEY = "spatial_audio"
+
+        /** The subwoofer channel of a surround film, mixed into both ears. */
+        const val SUBWOOFER_KEY = "subwoofer"
         const val EXTRA_START_POSITION_MS = "start_position_ms"
         const val EXTRA_TITLE = "title"
         /** A poster the source named for this film; read only from an intent of our own. */
@@ -367,6 +370,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     // the clip's RecentEntry), held here for the currently playing item.
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var loudnessLevel: LoudnessLevelAudioProcessor? = null
+    private var foldDown: StereoFolddownAudioProcessor? = null
+
+    // Asked by the sound for every piece it plays, so not from the settings each time.
+    @Volatile private var subwooferOn = false
     private var lastAudioSessionId: Int = C.AUDIO_SESSION_ID_UNSET
     private var volumeBoostMb: Int = 0
 
@@ -502,6 +509,17 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
 
     private fun isSpatialAudioEnabled(): Boolean =
         getSharedPreferences(SPATIAL_PREFS, MODE_PRIVATE).getBoolean(SPATIAL_KEY, false)
+
+    /** There is a subwoofer channel to add: a surround film that is made stereo here. */
+    fun canAddSubwoofer(): Boolean = foldDown?.foldsSurround == true
+
+    fun isSubwooferEnabled(): Boolean = subwooferOn
+
+    /** Heard at once, and kept for all films. */
+    fun setSubwooferEnabled(on: Boolean) {
+        subwooferOn = on
+        getSharedPreferences(SPATIAL_PREFS, MODE_PRIVATE).edit().putBoolean(SUBWOOFER_KEY, on).apply()
+    }
 
     private fun setSpatialAudioEnabled(on: Boolean) {
         getSharedPreferences(SPATIAL_PREFS, MODE_PRIVATE).edit().putBoolean(SPATIAL_KEY, on).apply()
@@ -1348,6 +1366,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // plain stereo AAC, which on some devices fights with the AudioTrack downmix path
         // and can produce no audio at all when the output is a USB-stereo sink (XREAL Air).
         val level = LoudnessLevelAudioProcessor { android.util.Log.i("XPlayer2", it) }
+        subwooferOn = getSharedPreferences(SPATIAL_PREFS, MODE_PRIVATE).getBoolean(SUBWOOFER_KEY, false)
         loudnessLevel = level
         val renderersFactory = object : DefaultRenderersFactory(this) {
             // Wire the in-app 5.1/7.1→stereo fold-down into the sink's processor chain. It
@@ -1371,7 +1390,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                                     StereoFolddownAudioProcessor.multichannelSinkAvailable(applicationContext)
                                 },
                                 { channels, rate -> spatialAudioWanted(channels, rate) },
-                            ),
+                                { subwooferOn },
+                            ).also { foldDown = it },
                             level,
                         )
                     )
@@ -2128,6 +2148,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         else getString(R.string.volume_boost_with_value, db)
     }
 
+    private fun subwooferLabel(on: Boolean): String =
+        getString(if (on) R.string.subwoofer_on else R.string.subwoofer_off)
+
     /** Current spatial-audio row label, e.g. "Объёмный звук: выкл." */
     private fun spatialLabel(on: Boolean): String = getString(
         if (on) R.string.spatial_audio_on else R.string.spatial_audio_off
@@ -2274,6 +2297,12 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // Under the tracks: they are what the sheet is opened for.
         if (audio) {
             sheet.addAction(boostLabel(getVolumeBoostMb())) { cycleVolumeBoost() }
+            if (canAddSubwoofer()) {
+                sheet.addAction(subwooferLabel(isSubwooferEnabled())) {
+                    setSubwooferEnabled(!isSubwooferEnabled())
+                    subwooferLabel(isSubwooferEnabled())
+                }
+            }
             if (StereoFolddownAudioProcessor.platformWillSpatialize(applicationContext, 6, 48_000)) {
                 sheet.addAction(spatialLabel(isSpatialAudioEnabled())) {
                     val on = !isSpatialAudioEnabled()
@@ -2356,6 +2385,23 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 com.teleteh.xplayer2.ui.util.TvFocus.makeFocusableItem(boostTv)
                 if (firstFocusable == null) firstFocusable = boostTv
                 inner.addView(boostTv)
+
+                if (canAddSubwoofer()) {
+                    val subwooferTv = TextView(this).apply {
+                        text = subwooferLabel(isSubwooferEnabled())
+                        setPadding(dp(16), dp(10), dp(16), dp(10))
+                        setTextColor(Color.WHITE)
+                        textSize = 14f
+                        isAllCaps = false
+                        alpha = 0.95f
+                        setOnClickListener {
+                            setSubwooferEnabled(!isSubwooferEnabled())
+                            text = subwooferLabel(isSubwooferEnabled())
+                        }
+                    }
+                    com.teleteh.xplayer2.ui.util.TvFocus.makeFocusableItem(subwooferTv)
+                    inner.addView(subwooferTv)
+                }
 
                 // Spatial audio, on the routes that can do it. The row is only drawn where it
                 // would do something: on a phone speaker or a plain stereo sink the platform

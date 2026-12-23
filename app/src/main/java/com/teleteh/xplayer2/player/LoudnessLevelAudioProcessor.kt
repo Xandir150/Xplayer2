@@ -216,7 +216,8 @@ internal class PeakLimiter(sampleRate: Int, private val channels: Int) {
         size++
 
         held = minOf(candidates[head], held + (1f - held) * release)
-        if (held > 0.99999f && candidates[head] == 1f) held = 1f
+        // The last thousandth is one step: added in ever smaller parts it would never be reached.
+        if (held > 0.999f && candidates[head] == 1f) held = 1f
         smoothSum += held - smooth[at]
         smooth[at] = held
         for (c in 0 until channels) delay[at * channels + c] = current[c]
