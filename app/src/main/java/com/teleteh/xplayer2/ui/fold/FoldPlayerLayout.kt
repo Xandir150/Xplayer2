@@ -23,6 +23,7 @@ class FoldPlayerLayout(
     private val normalTimeout = playerView.controllerShowTimeoutMs
     private val normalHideOnTouch = playerView.controllerHideOnTouch
     private var menuOpen = false
+    private var covered = false
     private val content = playerView.findViewById<View>(androidx.media3.ui.R.id.exo_content_frame)
     // Keep the original aspect-ratio layout centered inside a bounded pane. PlayerView retains
     // its references and all views stay in its subtree, including the custom control overlay.
@@ -71,8 +72,17 @@ class FoldPlayerLayout(
         updateControllerPolicy()
     }
 
+    /** A list or a question is over the controls: they wait, or its button is gone on return. */
+    fun setCovered(isCovered: Boolean) {
+        // Controls that were hidden stay hidden: a subtitles key must not bring them up.
+        val hold = isCovered && playerView.isControllerFullyVisible
+        if (covered == hold) return
+        covered = hold
+        updateControllerPolicy()
+    }
+
     private fun updateControllerPolicy() {
-        val pinned = wasSplit || menuOpen
+        val pinned = wasSplit || menuOpen || covered
         playerView.controllerShowTimeoutMs = if (pinned) 0 else normalTimeout
         playerView.controllerHideOnTouch = !pinned && normalHideOnTouch
         playerView.showController()

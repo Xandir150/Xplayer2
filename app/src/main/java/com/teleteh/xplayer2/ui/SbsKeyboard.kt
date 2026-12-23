@@ -10,6 +10,7 @@ import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.google.android.material.color.MaterialColors
 import com.teleteh.xplayer2.ui.util.TvFocus
 
 /**
@@ -19,6 +20,8 @@ import com.teleteh.xplayer2.ui.util.TvFocus
  * a 32:9 panel it spreads over both. This one is ordinary views, so the mirror copies it, and every
  * key is focusable, so a remote or the head-gesture D-pad can press it. Keys write into the last
  * [EditText] that had focus, which is why pressing a key (focus moves to it) does not lose the field.
+ * That field keeps an accent frame. OK on a field goes straight to the keys and up from the top row
+ * goes back: walking down through the fields instead would always end on the last of them.
  */
 class SbsKeyboard(context: Context) : LinearLayout(context) {
 
@@ -31,6 +34,9 @@ class SbsKeyboard(context: Context) : LinearLayout(context) {
     private var page = Page.EN
     private var shift = false
     private var target: EditText? = null
+    /** The field that wears the frame: the one typed into last. */
+    private var marked: EditText? = null
+    private val fields = ArrayList<EditText>()
     private val dm = context.resources.displayMetrics
 
     init {
@@ -43,13 +49,43 @@ class SbsKeyboard(context: Context) : LinearLayout(context) {
         fun walk(v: View) {
             if (v is EditText) {
                 v.showSoftInputOnFocus = false
-                v.setOnFocusChangeListener { _, has -> if (has) target = v }
+                v.setOnFocusChangeListener { _, has -> if (has) aim(v) }
+                v.setOnClickListener { aim(v); focusLetters() }
+                fields.add(v)
                 if (target == null) target = v
             } else if (v is ViewGroup) {
                 for (i in 0 until v.childCount) walk(v.getChildAt(i))
             }
         }
         walk(root)
+    }
+
+    private fun aim(field: EditText) {
+        target = field
+        if (marked === field) return
+        marked?.foreground = null
+        marked = field
+        field.foreground = GradientDrawable().apply {
+            setStroke(dp(2), MaterialColors.getColor(field, androidx.appcompat.R.attr.colorPrimary))
+            cornerRadius = dp(6).toFloat()
+        }
+    }
+
+    /** Where the keys write: the field typed into last, or the first one if a form has hidden that. */
+    private fun current(): EditText? {
+        val field = target
+        if (field == null || field.isShown) return field
+        return fields.firstOrNull { it.isShown }?.also(::aim)
+    }
+
+    private fun focusLetters() {
+        (getChildAt(1) as? ViewGroup)?.getChildAt(0)?.requestFocus()
+    }
+
+    override fun focusSearch(focused: View?, direction: Int): View? {
+        // Up from the digits leads back to the field being typed into, not to whichever is closest.
+        if (direction == View.FOCUS_UP && focused?.parent === getChildAt(0)) current()?.let { return it }
+        return super.focusSearch(focused, direction)
     }
 
     private fun dp(v: Int) = (v * dm.density).toInt()
@@ -87,7 +123,7 @@ class SbsKeyboard(context: Context) : LinearLayout(context) {
         if (focusRow >= 0 && focusCol >= 0) {
             (getChildAt(focusRow) as? ViewGroup)
                 ?.let { it.getChildAt(minOf(focusCol, it.childCount - 1)) }?.requestFocus()
-            target = field
+            field?.let(::aim)
         }
     }
 
@@ -116,7 +152,7 @@ class SbsKeyboard(context: Context) : LinearLayout(context) {
     }
 
     private fun type(s: String) {
-        val e = target ?: return
+        val e = current() ?: return
         val start = e.selectionStart.coerceAtLeast(0)
         val end = e.selectionEnd.coerceAtLeast(0)
         e.text.replace(minOf(start, end), maxOf(start, end), s)
@@ -125,7 +161,7 @@ class SbsKeyboard(context: Context) : LinearLayout(context) {
     }
 
     private fun backspace() {
-        val e = target ?: return
+        val e = current() ?: return
         val start = e.selectionStart.coerceAtLeast(0)
         val end = e.selectionEnd.coerceAtLeast(0)
         if (start != end) e.text.delete(minOf(start, end), maxOf(start, end))

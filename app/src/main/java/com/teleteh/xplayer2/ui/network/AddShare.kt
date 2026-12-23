@@ -1,8 +1,10 @@
 package com.teleteh.xplayer2.ui.network
 
 import android.content.Context
+import android.graphics.Rect
 import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.TextView
@@ -84,8 +86,14 @@ internal fun showAddShare(context: Context, storage: SmbStorage, added: (address
 
     fun refuse(message: Int, field: EditText) {
         error.setText(message)
+        // Under the field it speaks of: above the keyboard of the 3D screen there is room for little more.
+        val parent = field.parent as ViewGroup
+        (error.parent as ViewGroup).removeView(error)
+        parent.addView(error, parent.indexOfChild(field) + 1)
         error.visibility = View.VISIBLE
         field.requestFocus()
+        // The scroll shows the field by itself: ask for the line below it too.
+        error.post { field.requestRectangleOnScreen(Rect(0, 0, field.width, field.height + error.height)) }
     }
 
     fun submit() {

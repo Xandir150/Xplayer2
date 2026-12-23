@@ -1,5 +1,7 @@
 package com.teleteh.xplayer2.ui.network
 
+import com.teleteh.xplayer2.ui.SbsFieldEntry
+import com.teleteh.xplayer2.ui.util.AppNotice
 import android.app.Dialog
 import android.content.Intent
 import android.net.Uri
@@ -159,6 +161,7 @@ class PcConnectActivity : AppCompatActivity() {
         val etHost = findViewById<EditText>(R.id.etManualHost)
         etHost.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
         findViewById<View>(R.id.btnConnectManual).setOnClickListener { tryConnectManual(etHost) }
+        SbsFieldEntry.attach(etHost)
         etHost.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_DONE) {
                 tryConnectManual(etHost); true
@@ -405,11 +408,11 @@ class PcConnectActivity : AppCompatActivity() {
         val host = when (val input = PcServerListState.validateHost(etHost.text?.toString().orEmpty())) {
             is HostInput.Valid -> input.host
             HostInput.Ipv6Unsupported -> {
-                Toast.makeText(this, R.string.pclink_error_ipv6_unsupported, Toast.LENGTH_LONG).show()
+                AppNotice.show(this, R.string.pclink_error_ipv6_unsupported, Toast.LENGTH_LONG)
                 return
             }
             HostInput.Invalid -> {
-                Toast.makeText(this, R.string.pclink_invalid_host, Toast.LENGTH_SHORT).show()
+                AppNotice.show(this, R.string.pclink_invalid_host, Toast.LENGTH_SHORT)
                 return
             }
         }

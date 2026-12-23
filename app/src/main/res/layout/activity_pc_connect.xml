@@ -90,7 +90,8 @@
             app:iconGravity="textStart" />
     </LinearLayout>
 
-    <FrameLayout
+    <!-- A CoordinatorLayout so that the "Deleted - Undo" bar is mirrored with the list. -->
+    <androidx.coordinatorlayout.widget.CoordinatorLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1">
@@ -143,7 +144,7 @@
                 android:textSize="16sp"
                 android:text="@string/pclink_connecting" />
         </LinearLayout>
-    </FrameLayout>
+    </androidx.coordinatorlayout.widget.CoordinatorLayout>
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/tvGetDesktopApp"

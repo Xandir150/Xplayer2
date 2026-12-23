@@ -25,6 +25,7 @@ import com.google.android.material.button.MaterialButton
 import com.teleteh.xplayer2.ui.sheet.ChoiceSheet
 import com.google.android.material.color.MaterialColors
 import com.teleteh.xplayer2.ui.util.TvFocus
+import com.teleteh.xplayer2.ui.util.showKeepingBarsHidden
 import java.lang.ref.WeakReference
 
 /**
@@ -32,9 +33,9 @@ import java.lang.ref.WeakReference
  *
  * A system dialog is a window of its own. [SbsMirrorLayout] mirrors the activity's content, but it
  * cannot reach into another window, so on a 32:9 screen a stock dialog stretches across both eyes.
- * This builder has the same fluent calls as the ones the app uses on `AlertDialog.Builder`. On a
- * normal screen a list of choices is a [ChoiceSheet] and everything else a normal `AlertDialog`.
- * On an ultra-wide screen it builds its own dialog with the content inside a [SbsMirrorLayout], so
+ * This builder has the same fluent calls as the ones the app uses on `AlertDialog.Builder`. A list
+ * of choices is a [ChoiceSheet], which mirrors itself. Everything else is a normal `AlertDialog`,
+ * or on an ultra-wide screen a dialog of its own with the content inside a [SbsMirrorLayout], so
  * each eye gets a complete copy.
  */
 object Sbs3dDialog {
@@ -145,24 +146,24 @@ object Sbs3dDialog {
         }
 
         private fun showDialog(): Dialog = when {
+            // A sheet has no buttons: a swipe, Back and a tap outside are its "Cancel".
+            items != null && view == null && message == null && positive == null &&
+                negative?.second == null -> showSheet()
             mirrored -> {
                 // Above the keyboard drawn into the card, a long form has to scroll.
                 if (formSheet) {
                     view = ScrollView(context).apply { addView(view) }
-                    // The same rings as on the sheet: the default highlight is hard to see.
-                    view?.let { if (TvFocus.isTelevision(context)) TvFocus.applyToButtons(it) }
+                    // A remote works these glasses, on a phone too: the default highlight is hard to see.
+                    view?.let { TvFocus.applyToButtons(it) }
                 }
                 showMirrored()
             }
             formSheet -> showForm()
-            // A sheet has no buttons: a swipe, Back and a tap outside are its "Cancel".
-            items != null && view == null && message == null && positive == null &&
-                negative?.second == null -> showSheet()
             else -> showSystem()
         }
 
         private fun showSheet(): Dialog {
-            val sheet = ChoiceSheet(context, title)
+            val sheet = ChoiceSheet(context, title, mirrored)
             items?.forEachIndexed { i, label ->
                 sheet.addChoice(label, i == checkedItem) { itemListener?.onClick(sheet, i) }
             }
@@ -174,7 +175,7 @@ object Sbs3dDialog {
 
         private fun showForm(): Dialog {
             val form = checkNotNull(view)
-            val sheet = ChoiceSheet(context, title)
+            val sheet = ChoiceSheet(context, title, mirrored)
             sheet.addForm(form, firstEditText(form))
             sheet.setOnCancelListener(onCancel)
             sheet.setOnDismissListener(onDismiss)
@@ -256,6 +257,7 @@ object Sbs3dDialog {
             var keyboard: SbsKeyboard? = null
             view?.let { v ->
                 (v.parent as? ViewGroup)?.removeView(v)
+                TvFocus.prepareFields(v)
                 if (hasEditText(v)) {
                     keyboard = SbsKeyboard(context).also { it.attachTo(v) }
                     card.addView(v, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -280,7 +282,7 @@ object Sbs3dDialog {
                         }
                     }
                     TvFocus.makeFocusableItem(row)
-                    if (firstFocus == null) firstFocus = row
+                    if (firstFocus == null || i == checkedItem) firstFocus = row
                     list.addView(row)
                 }
                 val scroll = ScrollView(context).apply { addView(list) }
@@ -337,8 +339,9 @@ object Sbs3dDialog {
             dialog.setCanceledOnTouchOutside(true)
             dialog.setOnCancelListener(onCancel)
             dialog.setOnDismissListener(onDismiss)
-            dialog.show()
-            (firstFocus ?: view?.let { firstEditText(it) })?.requestFocus()
+            dialog.showKeepingBarsHidden(context) { dialog.show() }
+            // Posted: before the first layout a view has no size and refuses the focus.
+            (firstFocus ?: view?.let { firstEditText(it) })?.let { start -> start.post { start.requestFocus() } }
             return dialog
         }
     }

@@ -1,5 +1,6 @@
     package com.teleteh.xplayer2.player
 
+import com.teleteh.xplayer2.ui.util.AppNotice
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -30,7 +31,6 @@ import android.view.SurfaceView
 import android.view.WindowManager
 import android.widget.Toast
 import android.widget.ImageButton
-import android.widget.LinearLayout
 import android.widget.TextView
 import android.view.ViewGroup
 import android.view.Display
@@ -142,6 +142,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         /** One arrow press on the seek bar. Holding the key repeats it, about 20 times a second. */
         private const val SEEK_BAR_KEY_STEP_MS = 10_000L
         private const val RESIZE_MODES = 7
+        /** The controls leave a playing film after this long without a touch or a key. */
+        private const val CONTROLS_TIMEOUT_MS = 3000
         /** As wide as two 16:9 screens side by side, or nearly. */
         private const val ULTRAWIDE_ASPECT = 3.2f
         private val VOLUME_BOOST_STEPS_MB = intArrayOf(0, 600, 1200, 1800, 2400)
@@ -250,6 +252,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         private const val DEFAULT_VIDEO_PORT = 48632
         private const val PCLINK_DEBUG_INTERVAL_MS = 500L
         private const val PCLINK_NOTE_INTERVAL_MS = 1_000L
+        private const val PC_CHIPS_AWAKE_MS = 6000L
         // How long a client outlives its session so its farewell `set_audio` can leave. See
         // [disconnectPcLink].
         private const val PCLINK_FAREWELL_MS = 300L
@@ -364,6 +367,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     private var currentResolvedTitle: String? = null
     private var btnSbsRef: MaterialButton? = null
     private var btnShiftRef: MaterialButton? = null
+    private var btnDepthRef: MaterialButton? = null
     private var btnResizeModeRef: MaterialButton? = null
     // 0=Auto, 1=16:9, 2=4:3, 3=21:9, 4=32:9, 5=1:1, 6=2.39:1
     private var resizeMode: Int = 0
@@ -415,12 +419,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     /** Coarse Lazy-3D lifecycle for the remote UI: off / spinning up / live. */
     enum class Lazy3dStatus { Off, Starting, Active }
 
-    private var audioMenuRoot: android.widget.FrameLayout? = null
-    private var trackMenuOpener: View? = null
+    /** The sheet of tracks, qualities or depth that is open, if one is. */
     private var menuSheet: ChoiceSheet? = null
-    private var audioMenuCenter: LinearLayout? = null
-    private var audioMenuLeft: LinearLayout? = null
-    private var audioMenuRight: LinearLayout? = null
     // Debug flag: whether vertical SBS shift is enabled (not persisted)
     private var sbsShiftEnabled: Boolean = false
     // Swapped eyes — the phone-wide preference (see StereoEyeSwap), read on create and on every
@@ -433,6 +433,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     /** Rotation the container asked for — an upright camera recording has one; see [SourceLayoutRule]. */
     private var lastVideoRotation = 0
     private var lastVideoHeight: Int = 0
+    private var lastVideoPixelRatio = 1f
     // Source layout detected from container metadata (Media3 Format.stereoMode).
     // null means "no explicit metadata; fall back to aspect-ratio heuristic".
     private var detectedSourceStereoMode: Int? = null
@@ -643,6 +644,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     private var pcStatusView: TextView? = null
     private var pcAudioButton: TextView? = null
     private var pcDebugView: TextView? = null
+    /** Holds the three above and draws them once for each eye when the glasses are the only screen. */
+    private var pcOverlay: View? = null
     private var pcDebugTicker: Runnable? = null
     /** pts of the last frame the decoder actually rendered, for the A/V skew readout. */
     @Volatile private var pcLastRenderedPtsUs = 0L
@@ -724,11 +727,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
 
         // Handle system back via dispatcher to move app back to primary display
         onBackPressedDispatcher.addCallback(this) {
-            // Close the track menu / controller first. With predictive back (the default for
+            // Close the panel / controller first. With predictive back (the default for
             // targetSdk 36) the BACK key never reaches onKeyDown, so this has to live here.
             val overlay = playerView.findViewById<android.widget.FrameLayout>(androidx.media3.ui.R.id.exo_overlay)
             when {
-                audioMenuRoot?.visibility == View.VISIBLE -> hideTrackMenu()
                 closePlayerActions() -> Unit
                 overlay?.visibility == View.VISIBLE || playerView.isControllerFullyVisible ->
                     playerView.hideController()
@@ -762,6 +764,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         actions.setOnClickListener { closePlayerActions() }
         more.setOnClickListener {
             if (!closePlayerActions()) {
+                updateStereoControlButtons()
                 actions.visibility = View.VISIBLE
                 foldPlayerLayout?.setMenuOpen(true)
                 actions.findViewById<ScrollView>(R.id.actionScroll).scrollTo(0, 0)
@@ -774,20 +777,13 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         val btnAudio = overlay.findViewById<MaterialButton>(R.id.btnAudio)
         val btnSubtitle = overlay.findViewById<MaterialButton>(R.id.btnSubtitle)
         val btnQuality = overlay.findViewById<MaterialButton>(R.id.btnQuality)
+        val btnDepth = overlay.findViewById<MaterialButton>(R.id.btnDepth)
         btnSbsRef = btnSbs
         btnShiftRef = btnShift
         btnResizeModeRef = btnResizeMode
         btnQualityRef = btnQuality
+        btnDepthRef = btnDepth
         titleCenterView = overlay.findViewById(R.id.tvTitleCenter)
-        // Audio menu containers
-        audioMenuRoot = overlay.findViewById(R.id.audioMenuRoot)
-        audioMenuCenter = overlay.findViewById(R.id.audioMenuCenter)
-        audioMenuLeft = overlay.findViewById(R.id.audioMenuLeft)
-        audioMenuRight = overlay.findViewById(R.id.audioMenuRight)
-        // Tap-to-dismiss, but NOT focusable: on a D-pad/TV device a focusable full-screen layer
-        // would swallow focus so the menu items couldn't be reached.
-        audioMenuRoot?.isFocusable = false
-        audioMenuRoot?.setOnClickListener { hideAudioMenu() }
         // Make D-pad / TV focus visible on the overlay's top-bar controls.
         com.teleteh.xplayer2.ui.util.TvFocus.applyToButtons(overlay)
         playerView.findViewById<View>(androidx.media3.ui.R.id.exo_controller)
@@ -822,13 +818,13 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             // Persist per-item shift state
             saveProgress()
         }
-        btnAudio.setOnClickListener { trackMenuOpener = it; showAudioMenu() }
-        btnSubtitle.setOnClickListener { trackMenuOpener = it; showSubtitleMenu() }
-        btnQuality.setOnClickListener { trackMenuOpener = it; showQualityMenu() }
+        btnAudio.setOnClickListener { showAudioMenu() }
+        btnSubtitle.setOnClickListener { showSubtitleMenu() }
+        btnQuality.setOnClickListener { showQualityMenu() }
+        btnDepth.setOnClickListener { showDepthMenu() }
         updateQualityButtonVisibility()
         // Configure controllers with same behavior
-        val timeoutMs = 3000
-        playerView.controllerShowTimeoutMs = timeoutMs
+        playerView.controllerShowTimeoutMs = CONTROLS_TIMEOUT_MS
         playerView.controllerHideOnTouch = true
         playerView.controllerAutoShow = true
         // Mirror overlay visibility to controller visibility only
@@ -958,6 +954,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         if (presentation == null) glView?.visibility = View.VISIBLE
         lastVideoWidth = 0
         lastVideoHeight = 0
+        lastVideoPixelRatio = 1f
         lastVideoRotation = 0
         loadFromIntent(intent)
     }
@@ -1072,7 +1069,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
 
         val uri = sourceUri!!
         if (intent?.action == Intent.ACTION_SEND_MULTIPLE && sharedFiles(intent).size > 1) {
-            Toast.makeText(this, R.string.shared_one_of, Toast.LENGTH_SHORT).show()
+            AppNotice.show(this, R.string.shared_one_of, Toast.LENGTH_SHORT)
         }
         // A container link opened/shared into the player can't be played as a single file — a VK
         // playlist/group is a video LIST, and a Yandex Disk public link may be a folder (no single
@@ -1098,7 +1095,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         val handover = GlassesStage.claim(this)
         if (handover.endedPcLink || endedOwnPcLink) {
             // Unasked, but not unannounced — see GlassesStage.
-            Toast.makeText(this, R.string.pclink_ended_for_playback, Toast.LENGTH_SHORT).show()
+            AppNotice.show(this, R.string.pclink_ended_for_playback, Toast.LENGTH_SHORT)
         }
         // Ours only: from outside it would file one video in Recent under the address of another.
         // Saved state is ours too: nobody outside can supply it.
@@ -1263,6 +1260,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) hideSystemBars()
+        // In split screen the focus goes to the other app while the film plays on: nothing covers it.
+        foldPlayerLayout?.setCovered(!hasFocus && !isInMultiWindowMode)
     }
 
     private fun closePlayerActions(): Boolean {
@@ -1278,14 +1277,14 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         val overlay = playerView.findViewById<android.widget.FrameLayout>(androidx.media3.ui.R.id.exo_overlay)
         val isOverlayVisible = overlay?.visibility == View.VISIBLE
         val isControllerVisible = playerView.isControllerFullyVisible
-        val isAudioMenuVisible = audioMenuRoot?.visibility == View.VISIBLE
-        return !isOverlayVisible && !isControllerVisible && !isAudioMenuVisible
+        return !isOverlayVisible && !isControllerVisible
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (isPcLinkMode && event.action == KeyEvent.ACTION_DOWN && wakePcChips(event.keyCode)) return true
         // When the UI is hidden, swallow LEFT/RIGHT D-pad events at the dispatch stage
         // so PlayerView doesn't auto-show its controller before we get a chance to seek.
-        if (isPlaybackUiHidden() &&
+        if (!isPcLinkMode && isPlaybackUiHidden() &&
             (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)
         ) {
             if (event.action == KeyEvent.ACTION_DOWN) {
@@ -1301,7 +1300,6 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         val overlay = playerView.findViewById<android.widget.FrameLayout>(androidx.media3.ui.R.id.exo_overlay)
         val isOverlayVisible = overlay?.visibility == View.VISIBLE
         val isControllerVisible = playerView.isControllerFullyVisible
-        val isAudioMenuVisible = audioMenuRoot?.visibility == View.VISIBLE
         return when (keyCode) {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
                 if (isOverlayVisible || isControllerVisible) {
@@ -1312,12 +1310,12 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 true
             }
             KeyEvent.KEYCODE_DPAD_LEFT -> {
-                if (!isOverlayVisible && !isControllerVisible && !isAudioMenuVisible) {
+                if (!isPcLinkMode && !isOverlayVisible && !isControllerVisible) {
                     seekRelative(-10000L); true
                 } else super.onKeyDown(keyCode, event)
             }
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                if (!isOverlayVisible && !isControllerVisible && !isAudioMenuVisible) {
+                if (!isPcLinkMode && !isOverlayVisible && !isControllerVisible) {
                     seekRelative(10000L); true
                 } else super.onKeyDown(keyCode, event)
             }
@@ -1645,7 +1643,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                     override fun onPlaybackStateChanged(playbackState: Int) {
                         if (player === exo && playbackState == Player.STATE_READY) {
                             if (!sourceOpened && partialFile.withoutIndex && !exo.isCurrentMediaItemSeekable) {
-                                Toast.makeText(this@PlayerActivity, R.string.playback_partial_file, Toast.LENGTH_LONG).show()
+                                AppNotice.show(this@PlayerActivity, R.string.playback_partial_file, Toast.LENGTH_LONG)
                             }
                             // Once for a source, not after every seek.
                             if (!sourceOpened) fetchNamedPoster()
@@ -1685,8 +1683,11 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                     override fun onVideoSizeChanged(videoSize: VideoSize) {
                         lastVideoWidth = videoSize.width
                         lastVideoHeight = videoSize.height
+                        lastVideoPixelRatio = videoSize.pixelWidthHeightRatio
                         lastVideoRotation = player?.videoFormat?.rotationDegrees ?: 0
-                        activeGlView()?.updateVideoAspectRatio(videoSize.width, videoSize.height)
+                        activeGlView()?.updateVideoAspectRatio(
+                            videoSize.width, videoSize.height, videoSize.pixelWidthHeightRatio
+                        )
                         // Re-derive the whole render mode from the now-known frame size.
                         applyRenderMode()
                     }
@@ -2272,15 +2273,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     // Backward-compat alias used by remote control / public API
     private fun buildAudioMenuItems(): List<TrackMenuItem> = buildTrackMenuItems(C.TRACK_TYPE_AUDIO)
 
-    /** The overlay's menu is drawn per eye; with one picture on the screen it is a bottom sheet. */
-    private fun menusAsSheet(): Boolean = !getStereoSbs() && !Sbs3dDialog.isUltraWide(this)
-
-    private fun showTrackSheet(trackType: Int) {
+    private fun showTrackMenu(trackType: Int) {
         val audio = trackType != C.TRACK_TYPE_TEXT
-        val sheet = ChoiceSheet(
-            this,
-            getString(if (audio) R.string.select_audio_track else R.string.select_subtitle)
-        )
+        val sheet = playerSheet(getString(if (audio) R.string.select_audio_track else R.string.select_subtitle))
         val isTextDisabled = trackSelector?.parameters?.getRendererDisabled(C.TRACK_TYPE_TEXT) == true ||
             (trackSelector?.parameters?.disabledTrackTypes?.contains(C.TRACK_TYPE_TEXT) == true)
         buildTrackMenuItems(trackType).forEach { item ->
@@ -2315,185 +2310,24 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     }
 
     /** Kept so that it does not outlive the film it lists, or this activity. */
+    /**
+     * A list over the film. A box that feeds a side-by-side picture to an ordinary 16:9 screen needs
+     * it once per eye as well. A phone in the hand does not.
+     */
+    private fun playerSheet(title: String) = ChoiceSheet(
+        this, title,
+        mirrored = Sbs3dDialog.isUltraWide(this) ||
+            (getStereoSbs() && com.teleteh.xplayer2.ui.util.TvFocus.isTelevision(this)),
+    )
+
     private fun showMenuSheet(sheet: ChoiceSheet) {
         menuSheet = sheet
         sheet.setOnDismissListener { if (menuSheet === sheet) menuSheet = null }
         sheet.show()
     }
 
-    private fun showTrackMenu(trackType: Int) {
-        if (menusAsSheet()) {
-            showTrackSheet(trackType)
-            return
-        }
-        val root = audioMenuRoot ?: return
-        val center = audioMenuCenter ?: return
-        val left = audioMenuLeft ?: return
-        val right = audioMenuRight ?: return
-        center.removeAllViews()
-        left.removeAllViews()
-        right.removeAllViews()
-        val items = buildTrackMenuItems(trackType)
-        val sbs = getStereoSbs()
-        val titleStr = when (trackType) {
-            C.TRACK_TYPE_TEXT -> getString(R.string.select_subtitle)
-            else -> getString(R.string.select_audio_track)
-        }
-        val isTextDisabled = trackSelector?.parameters?.getRendererDisabled(C.TRACK_TYPE_TEXT) == true ||
-            (trackSelector?.parameters?.disabledTrackTypes?.contains(C.TRACK_TYPE_TEXT) == true)
-        // First D-pad-focusable row, so we can move focus into the menu when it opens (TV/box).
-        var firstFocusable: View? = null
-        fun addItemsTo(container: LinearLayout) {
-            container.removeAllViews()
-            fun dp(value: Int): Int =
-                TypedValue.applyDimension(
-                    TypedValue.COMPLEX_UNIT_DIP,
-                    value.toFloat(),
-                    resources.displayMetrics
-                ).toInt()
-            val title = TextView(this).apply {
-                text = titleStr
-                setPadding(dp(12), dp(8), dp(12), dp(8))
-                setTextColor(Color.WHITE)
-                textSize = 16f
-                typeface = Typeface.DEFAULT_BOLD
-            }
-            val scroll = ScrollView(this).apply {
-                val h = (audioMenuRoot?.height ?: 0)
-                layoutParams = ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    if (h > 0) (h * 0.6f).toInt() else ViewGroup.LayoutParams.WRAP_CONTENT
-                )
-            }
-            val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            inner.addView(title)
-            // Audio menu gets a first-row loudness boost control so the user can lift quiet sources.
-            if (trackType == C.TRACK_TYPE_AUDIO) {
-                val boostTv = TextView(this).apply {
-                    text = boostLabel(getVolumeBoostMb())
-                    setPadding(dp(16), dp(10), dp(16), dp(10))
-                    setTextColor(Color.WHITE)
-                    textSize = 14f
-                    isAllCaps = false
-                    alpha = 0.95f
-                    setOnClickListener {
-                        val label = cycleVolumeBoost()
-                        text = label
-                        Toast.makeText(this@PlayerActivity, label, Toast.LENGTH_SHORT).show()
-                    }
-                }
-                com.teleteh.xplayer2.ui.util.TvFocus.makeFocusableItem(boostTv)
-                if (firstFocusable == null) firstFocusable = boostTv
-                inner.addView(boostTv)
-
-                if (canAddSubwoofer()) {
-                    val subwooferTv = TextView(this).apply {
-                        text = subwooferLabel(isSubwooferEnabled())
-                        setPadding(dp(16), dp(10), dp(16), dp(10))
-                        setTextColor(Color.WHITE)
-                        textSize = 14f
-                        isAllCaps = false
-                        alpha = 0.95f
-                        setOnClickListener {
-                            setSubwooferEnabled(!isSubwooferEnabled())
-                            text = subwooferLabel(isSubwooferEnabled())
-                        }
-                    }
-                    com.teleteh.xplayer2.ui.util.TvFocus.makeFocusableItem(subwooferTv)
-                    inner.addView(subwooferTv)
-                }
-
-                // Spatial audio, on the routes that can do it. The row is only drawn where it
-                // would do something: on a phone speaker or a plain stereo sink the platform
-                // answers no, and a switch that visibly does nothing is worse than no switch.
-                if (StereoFolddownAudioProcessor.platformWillSpatialize(applicationContext, 6, 48_000)) {
-                    val spatialTv = TextView(this).apply {
-                        text = spatialLabel(isSpatialAudioEnabled())
-                        setPadding(dp(16), dp(10), dp(16), dp(10))
-                        setTextColor(Color.WHITE)
-                        textSize = 14f
-                        isAllCaps = false
-                        alpha = 0.95f
-                        setOnClickListener {
-                            val on = !isSpatialAudioEnabled()
-                            setSpatialAudioEnabled(on)
-                            text = spatialLabel(on)
-                            Toast.makeText(this@PlayerActivity, spatialLabel(on), Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                    com.teleteh.xplayer2.ui.util.TvFocus.makeFocusableItem(spatialTv)
-                    inner.addView(spatialTv)
-                }
-            }
-            items.forEach { item ->
-                val isSelected = when {
-                    item.isOff -> trackType == C.TRACK_TYPE_TEXT && isTextDisabled
-                    item.isAuto -> false
-                    item.group != null && item.trackIndexInGroup != null -> {
-                        try { item.group.isTrackSelected(item.trackIndexInGroup) } catch (_: Exception) { false }
-                    }
-                    else -> false
-                }
-                val tv = TextView(this).apply {
-                    text = item.label
-                    setPadding(dp(16), dp(10), dp(16), dp(10))
-                    setTextColor(Color.WHITE)
-                    textSize = 14f
-                    isAllCaps = false
-                    if (isSelected) {
-                        setTextColor(themeColor(com.google.android.material.R.attr.colorOnPrimary))
-                        setTypeface(typeface, Typeface.BOLD)
-                        // Mark the active track with a filled accent pill. The old bold+alpha-only
-                        // cue is invisible on a TV / external panel from across the room, so the
-                        // current audio track / subtitle wasn't readable there (main-screen menu).
-                        background = android.graphics.drawable.GradientDrawable().apply {
-                            cornerRadius = dp(6).toFloat()
-                            setColor(themeColor(androidx.appcompat.R.attr.colorPrimary))
-                        }
-                    }
-                    alpha = if (isSelected) 1.0f else 0.85f
-                    setOnClickListener {
-                        applyTrackSelection(item, trackType)
-                        hideTrackMenu()
-                    }
-                }
-                com.teleteh.xplayer2.ui.util.TvFocus.makeFocusableItem(tv)
-                if (firstFocusable == null) firstFocusable = tv
-                inner.addView(tv)
-            }
-            scroll.addView(inner)
-            container.addView(scroll)
-        }
-        if (sbs) {
-            center.visibility = View.GONE
-            left.visibility = View.GONE
-            right.visibility = View.VISIBLE
-            addItemsTo(right)
-        } else {
-            center.visibility = View.VISIBLE
-            left.visibility = View.GONE
-            right.visibility = View.GONE
-            addItemsTo(center)
-        }
-        root.visibility = View.VISIBLE
-        // Move focus into the menu so D-pad works immediately (no-op on touch devices).
-        firstFocusable?.let { fv -> root.post { fv.requestFocus() } }
-    }
-
     private fun showAudioMenu() = showTrackMenu(C.TRACK_TYPE_AUDIO)
     private fun showSubtitleMenu() = showTrackMenu(C.TRACK_TYPE_TEXT)
-
-    private fun hideTrackMenu() {
-        val root = audioMenuRoot ?: return
-        if (root.visibility != View.VISIBLE) return
-        // Back to the row that opened it, or the focus ends up on the seek bar.
-        val opener = trackMenuOpener?.takeIf { root.hasFocus() && it.isShown }
-        trackMenuOpener = null
-        root.visibility = View.GONE
-        opener?.requestFocus()
-    }
-
-    private fun hideAudioMenu() = hideTrackMenu()
 
     // --- Stream quality picker (sources that offer several qualities) ---
 
@@ -2507,94 +2341,16 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     }
 
     /**
-     * Quality chooser, rendered into the same SBS-aware container the audio/subtitle menu uses so
-     * it sits correctly per-eye when the picture is split. Lists every variant in its order,
-     * marks the active one, and switches the ExoPlayer source on tap. Shown only when there are
-     * ≥2 qualities.
+     * Quality chooser: every variant in its order, the one in force marked. Shown only when there
+     * are two or more.
      */
     private fun showQualityMenu() {
         if (streamVariants.size <= 1) return
-        if (menusAsSheet()) {
-            val sheet = ChoiceSheet(this, getString(R.string.quality))
-            streamVariants.forEachIndexed { index, variant ->
-                sheet.addChoice(qualityName(variant), index == selectedVariantIndex) { selectQuality(index) }
-            }
-            showMenuSheet(sheet)
-            return
+        val sheet = playerSheet(getString(R.string.quality))
+        streamVariants.forEachIndexed { index, variant ->
+            sheet.addChoice(qualityName(variant), index == selectedVariantIndex) { selectQuality(index) }
         }
-        val root = audioMenuRoot ?: return
-        val center = audioMenuCenter ?: return
-        val left = audioMenuLeft ?: return
-        val right = audioMenuRight ?: return
-        center.removeAllViews()
-        left.removeAllViews()
-        right.removeAllViews()
-        val sbs = getStereoSbs()
-        var firstFocusable: View? = null
-        fun dp(value: Int): Int =
-            TypedValue.applyDimension(
-                TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), resources.displayMetrics
-            ).toInt()
-        fun addItemsTo(container: LinearLayout) {
-            container.removeAllViews()
-            val title = TextView(this).apply {
-                text = getString(R.string.quality)
-                setPadding(dp(12), dp(8), dp(12), dp(8))
-                setTextColor(Color.WHITE)
-                textSize = 16f
-                typeface = Typeface.DEFAULT_BOLD
-            }
-            val scroll = ScrollView(this).apply {
-                val h = (audioMenuRoot?.height ?: 0)
-                layoutParams = ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    if (h > 0) (h * 0.6f).toInt() else ViewGroup.LayoutParams.WRAP_CONTENT
-                )
-            }
-            val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            inner.addView(title)
-            streamVariants.forEachIndexed { index, variant ->
-                val isSelected = index == selectedVariantIndex
-                val tv = TextView(this).apply {
-                    text = qualityName(variant)
-                    setPadding(dp(16), dp(10), dp(16), dp(10))
-                    setTextColor(Color.WHITE)
-                    textSize = 14f
-                    isAllCaps = false
-                    if (isSelected) {
-                        setTextColor(themeColor(com.google.android.material.R.attr.colorOnPrimary))
-                        setTypeface(typeface, Typeface.BOLD)
-                        background = android.graphics.drawable.GradientDrawable().apply {
-                            cornerRadius = dp(6).toFloat()
-                            setColor(themeColor(androidx.appcompat.R.attr.colorPrimary))
-                        }
-                    }
-                    alpha = if (isSelected) 1.0f else 0.85f
-                    setOnClickListener {
-                        selectQuality(index)
-                        hideTrackMenu()
-                    }
-                }
-                com.teleteh.xplayer2.ui.util.TvFocus.makeFocusableItem(tv)
-                if (firstFocusable == null) firstFocusable = tv
-                inner.addView(tv)
-            }
-            scroll.addView(inner)
-            container.addView(scroll)
-        }
-        if (sbs) {
-            center.visibility = View.GONE
-            left.visibility = View.GONE
-            right.visibility = View.VISIBLE
-            addItemsTo(right)
-        } else {
-            center.visibility = View.VISIBLE
-            left.visibility = View.GONE
-            right.visibility = View.GONE
-            addItemsTo(center)
-        }
-        root.visibility = View.VISIBLE
-        firstFocusable?.let { fv -> root.post { fv.requestFocus() } }
+        showMenuSheet(sheet)
     }
 
     /**
@@ -2624,7 +2380,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         exo.prepare()
         exo.playWhenReady = wasPlaying
         android.util.Log.i("XPlayer2", "Quality switched to ${variant.label} @${pos}ms (playing=$wasPlaying)")
-        Toast.makeText(this, qualityName(variant), Toast.LENGTH_SHORT).show()
+        AppNotice.show(this, qualityName(variant), Toast.LENGTH_SHORT)
     }
 
     /** The app's language, then the phone's others — see [PreferredAudio]. */
@@ -2659,7 +2415,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             item.isAuto -> getString(R.string.player_auto)
             else -> item.label
         }
-        Toast.makeText(this, toastText, Toast.LENGTH_SHORT).show()
+        AppNotice.show(this, toastText, Toast.LENGTH_SHORT)
     }
 
     // Backward-compat alias used by getSelectedAudioTrackIndex/selectAudioTrack remote control API
@@ -3005,7 +2761,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // had a panel"), and hanging it off which callback fired meant the same ending was silent
         // when a display event got there before the deadline.
         if (isPcLinkMode && !pcLinkSawPanel) {
-            Toast.makeText(this, R.string.pclink_needs_glasses_title, Toast.LENGTH_LONG).show()
+            AppNotice.show(this, R.string.pclink_needs_glasses_title, Toast.LENGTH_LONG)
         }
         saveProgress()
         // The glasses are the whole point of a cast: with them gone there is nobody to show the
@@ -3215,7 +2971,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         v.setColorSource(filmColors)
         v.updateResizeMode(resizeMode)
         if (lastVideoWidth > 0 && lastVideoHeight > 0) {
-            v.updateVideoAspectRatio(lastVideoWidth, lastVideoHeight)
+            v.updateVideoAspectRatio(lastVideoWidth, lastVideoHeight, lastVideoPixelRatio)
         }
     }
 
@@ -3553,7 +3309,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         if (panelLostAtMs != 0L) return // nothing to look at, and the reconcile decides
         modeRequestedAtMs = 0L
         if (wantedPanel3d == true) explainGlassesNot3d()
-        else Toast.makeText(this, R.string.glasses_send_failed, Toast.LENGTH_SHORT).show()
+        else AppNotice.show(this, R.string.glasses_send_failed, Toast.LENGTH_SHORT)
     }
 
     /** Counts the commands: the outcome of an earlier one must not undo a later one. */
@@ -3995,7 +3751,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         autoSwitchedFor3d = false
         setLazy3dEnabled(choice.depth, allowMetered)
         applyRenderMode()
-        Toast.makeText(this, getStereoModeLabel(), Toast.LENGTH_SHORT).show()
+        AppNotice.show(this, getStereoModeLabel(), Toast.LENGTH_SHORT)
         saveProgress()
     }
 
@@ -4090,6 +3846,26 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     private fun updateStereoControlButtons() {
         // Vertical padding is meaningful only for OU→SBS.
         btnShiftRef?.visibility = if (isOuSbsMode()) View.VISIBLE else View.GONE
+        // With the glasses as the only screen there is no phone remote to set the depth from.
+        btnDepthRef?.visibility = if (lazy3dEnabled) View.VISIBLE else View.GONE
+        btnDepthRef?.text = getString(R.string.remote_depth, lazy3dStrength())
+    }
+
+    /** How deep a converted 2D film looks. */
+    private fun showDepthMenu() {
+        val sheet = playerSheet("2D→3D")
+        sheet.content {
+            val depth = lazy3dStrength()
+            addStepper(
+                getString(R.string.remote_depth, depth),
+                getString(R.string.remote_depth_less), getString(R.string.remote_depth_more),
+                depth > Lazy3dStrength.MIN, depth < Lazy3dStrength.MAX
+            ) {
+                stepLazy3dStrength(it)
+                updateStereoControlButtons()
+            }
+        }
+        showMenuSheet(sheet)
     }
 
     // syncSbsButtons no longer needed with single toolbar
@@ -4254,7 +4030,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             } else {
                 // Fetch the depth model in the background and light up depth synthesis once it lands.
                 // Show progress while keeping the direct mode menu available.
-                Toast.makeText(this, R.string.lazy3d_downloading, Toast.LENGTH_SHORT).show()
+                AppNotice.show(this, R.string.lazy3d_downloading, Toast.LENGTH_SHORT)
                 lazy3dDownloadPct = 0
                 btnSbsRef?.let { applySbsButtonVisual(it) }
                 RemoteControlActivity.currentInstance?.syncControls()
@@ -4280,12 +4056,12 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                     lazy3dDownloadPct = -1
                     session.download = null
                     if (ok) {
-                        Toast.makeText(this@PlayerActivity, R.string.lazy3d_downloaded, Toast.LENGTH_SHORT).show()
+                        AppNotice.show(this@PlayerActivity, R.string.lazy3d_downloaded, Toast.LENGTH_SHORT)
                         startLazy3dDepth(session)
                     } else {
                         // Download failed — drop the toggle so the button/status don't claim an
                         // "active" Lazy 3D that will never come, and so the user can simply retry.
-                        Toast.makeText(this@PlayerActivity, getString(R.string.lazy3d_download_failed_host, mgr.downloadHost()), Toast.LENGTH_LONG).show()
+                        AppNotice.show(this@PlayerActivity, getString(R.string.lazy3d_download_failed_host, mgr.downloadHost()), Toast.LENGTH_LONG)
                         stopLazy3d()
                         applyVideoPipeline()
                         btnSbsRef?.let { applySbsButtonVisual(it) }
@@ -4360,7 +4136,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 applyVideoPipeline()
                 btnSbsRef?.let { applySbsButtonVisual(it) }
                 RemoteControlActivity.currentInstance?.syncControls()
-                Toast.makeText(this@PlayerActivity, R.string.lazy3d_unsupported, Toast.LENGTH_LONG).show()
+                AppNotice.show(this@PlayerActivity, R.string.lazy3d_unsupported, Toast.LENGTH_LONG)
                 return@launch
             }
             depthEstimator = estimator
@@ -4381,7 +4157,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             android.util.Log.i("XPlayer2", "Lazy 3D: depth synthesis started on ${estimator.backend} (avg inference will appear in logs)")
             // No GPU/NNAPI here → depth runs on CPU; warn that it may be heavy on this device.
             if (estimator.backend?.startsWith("CPU") == true) {
-                Toast.makeText(this@PlayerActivity, R.string.lazy3d_slow_cpu, Toast.LENGTH_LONG).show()
+                AppNotice.show(this@PlayerActivity, R.string.lazy3d_slow_cpu, Toast.LENGTH_LONG)
             }
           } catch (e: Throwable) {
             startingWorker?.requestStop()
@@ -4398,7 +4174,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 btnSbsRef?.let { applySbsButtonVisual(it) }
                 RemoteControlActivity.currentInstance?.syncControls()
                 val msg = if (e is OutOfMemoryError) R.string.lazy3d_low_memory else R.string.lazy3d_failed
-                Toast.makeText(this@PlayerActivity, msg, Toast.LENGTH_LONG).show()
+                AppNotice.show(this@PlayerActivity, msg, Toast.LENGTH_LONG)
             }
           }
         }
@@ -4468,7 +4244,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         depthThermalToastMs = now
         val msg = if (level == DepthThermalGovernor.Level.PAUSED) R.string.lazy3d_thermal_paused
         else R.string.lazy3d_thermal_reduced
-        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+        AppNotice.show(this, msg, Toast.LENGTH_LONG)
     }
 
     private fun stopLazy3d() {
@@ -4998,9 +4774,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         pcAudioOffered = false
         pcLastRenderedPtsUs = 0L
         stopPcLinkDebugTicker()
-        (pcStatusView?.parent as? ViewGroup)?.removeView(pcStatusView)
-        (pcAudioButton?.parent as? ViewGroup)?.removeView(pcAudioButton)
-        (pcDebugView?.parent as? ViewGroup)?.removeView(pcDebugView)
+        uiHandler.removeCallbacks(restPcChips)
+        (pcOverlay?.parent as? ViewGroup)?.removeView(pcOverlay)
+        pcOverlay = null
         pcStatusView = null
         pcAudioButton = null
         pcDebugView = null
@@ -5262,7 +5038,35 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         button.text = getString(
             if (pcAudioMuted) R.string.pclink_audio_muted else R.string.pclink_audio_on
         )
-        button.alpha = if (pcAudioMuted) 1f else 0.35f
+        dimPcChip(button, !pcAudioMuted)
+    }
+
+    /**
+     * The remote's way to the two buttons over the PC's picture: the first press only shows where it
+     * stands, and after a few quiet seconds the buttons go back to their faint selves.
+     * True when the press was spent on that.
+     */
+    private fun wakePcChips(keyCode: Int): Boolean {
+        val arrow = keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_CENTER
+        if (!arrow && keyCode != KeyEvent.KEYCODE_ENTER) return false
+        val chips = listOfNotNull(pcAudioButton, pcStatusView).filter { it.visibility == View.VISIBLE }
+        if (chips.isEmpty()) return false
+        uiHandler.removeCallbacks(restPcChips)
+        uiHandler.postDelayed(restPcChips, PC_CHIPS_AWAKE_MS)
+        if (chips.any { it.isFocused }) return false
+        chips.forEach { it.isFocusable = true }
+        chips.first().requestFocus()
+        return true
+    }
+
+    private val restPcChips = Runnable {
+        listOfNotNull(pcAudioButton, pcStatusView).forEach { it.isFocusable = false }
+    }
+
+    /** Faint over the picture while all is well, but never while the remote stands on it. */
+    private fun dimPcChip(chip: View, dim: Boolean) {
+        chip.tag = dim
+        chip.alpha = if (dim && !chip.isFocused) 0.35f else 1f
     }
 
     /**
@@ -5533,7 +5337,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                     pcLinkLink = PcLinkSession.Link.STREAMING
                     if (pcLinkClient?.mediaDowngraded == true && !pcDowngradeShown) {
                         pcDowngradeShown = true
-                        Toast.makeText(this@PlayerActivity, R.string.pclink_media_downgraded, Toast.LENGTH_LONG).show()
+                        AppNotice.show(this@PlayerActivity, R.string.pclink_media_downgraded, Toast.LENGTH_LONG)
                     }
                     setPcLinkStatus(pcLinkStreamingStatus(), dim = true)
                 }
@@ -5737,7 +5541,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         if (pcStatusView != null) return
         val root = findViewById<ViewGroup>(android.R.id.content) ?: return
         val pad = (12 * resources.displayMetrics.density).toInt()
+        val chips = android.widget.FrameLayout(this)
         val status = TextView(this).apply {
+            com.teleteh.xplayer2.ui.util.TvFocus.ring(this)
             setTextColor(Color.WHITE)
             setBackgroundColor("#B0000000".toColorInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
@@ -5758,7 +5564,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 true
             }
         }
-        root.addView(
+        chips.addView(
             status,
             android.widget.FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -5771,6 +5577,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // The mute control. Its own tap target opposite the status line: the status line is
         // already the debug toggle, and muting must never be one mis-tap away from that.
         val audio = TextView(this).apply {
+            com.teleteh.xplayer2.ui.util.TvFocus.ring(this)
             setTextColor(Color.WHITE)
             setBackgroundColor("#B0000000".toColorInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
@@ -5779,7 +5586,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             visibility = View.GONE
             setOnClickListener { togglePcLinkMute() }
         }
-        root.addView(
+        chips.addView(
             audio,
             android.widget.FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -5797,7 +5604,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             setPadding(pad, pad / 2, pad, pad / 2)
             visibility = View.GONE
         }
-        root.addView(
+        chips.addView(
             debug,
             android.widget.FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -5807,6 +5614,18 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 setMargins(pad, pad, pad, pad)
             }
         )
+        // Out of reach of the focus until a remote asks: the first view able to take it would get it at
+        // once and stand bright, ringed, over the desktop for the whole session.
+        listOf(status, audio).forEach { chip ->
+            chip.isFocusable = false
+            chip.setOnFocusChangeListener { v, _ -> dimPcChip(v, v.tag == true) }
+        }
+        val overlay = com.teleteh.xplayer2.ui.SbsMirrorLayout(this).apply {
+            addView(chips)
+            attachOverlay()
+        }
+        root.addView(overlay)
+        pcOverlay = overlay
         pcStatusView = status
         pcAudioButton = audio
         pcDebugView = debug
@@ -5848,7 +5667,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         view.text = text
         // Dimmed = "everything is fine": still there (and still tappable) but out of the way of
         // the picture. Anything else stays fully legible.
-        view.alpha = if (dim) 0.35f else 1f
+        dimPcChip(view, dim)
     }
 
     private fun togglePcLinkDebug() {

@@ -1,0 +1,66 @@
+package com.teleteh.xplayer2.ui
+
+import android.view.View
+import android.view.ViewTreeObserver
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import android.widget.LinearLayout
+
+/**
+ * Typing into a text field of a page while the screen is the 3D pair of the glasses. The system
+ * keyboard is one window over both eyes, so there the field opens a question of its own, which is
+ * shown to each eye and has [SbsKeyboard] in it. On any other screen the field works as usual.
+ */
+object SbsFieldEntry {
+
+    /** OK or a tap on [field]: the question in 3D, the system keyboard otherwise. */
+    fun attach(field: EditText) {
+        followScreen(field)
+        field.setOnClickListener {
+            val context = field.context
+            if (!Sbs3dDialog.isUltraWide(context)) {
+                // With a click listener on it, OK no longer brings the keyboard up by itself.
+                // Asked for by the person, as the field itself would: a box remote counts as a keyboard,
+                // and an implicit request is refused then.
+                context.getSystemService(InputMethodManager::class.java)?.showSoftInput(field, 0)
+                return@setOnClickListener
+            }
+            val entry = EditText(context).apply {
+                setSingleLine()
+                inputType = field.inputType
+                setText(field.text)
+                setSelection(text.length)
+            }
+            // The keyboard's question gives the spare height to its view: one line stays one line in a box.
+            val box = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(entry, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            }
+            Sbs3dDialog.builder(context)
+                .setTitle(field.hint)
+                .setView(box)
+                .setPositiveButton(android.R.string.ok) { _, _ -> field.setText(entry.text) }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+        }
+    }
+
+    /**
+     * In 3D a tap must be a click at once: a field that takes the focus by touch spends the first tap
+     * on that, and the focus alone would bring the system keyboard up. Looked at on each layout of the
+     * window, since the glasses change between 2D and 3D under a living screen and the field, drawn
+     * into one half of the pair, keeps its own bounds.
+     */
+    private fun followScreen(field: EditText) {
+        val follow = ViewTreeObserver.OnGlobalLayoutListener {
+            val pair = Sbs3dDialog.isUltraWide(field.context)
+            if (field.isFocusableInTouchMode == pair) field.isFocusableInTouchMode = !pair
+            field.showSoftInputOnFocus = !pair
+        }
+        field.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = v.viewTreeObserver.addOnGlobalLayoutListener(follow)
+            override fun onViewDetachedFromWindow(v: View) = v.viewTreeObserver.removeOnGlobalLayoutListener(follow)
+        })
+        if (field.isAttachedToWindow) field.viewTreeObserver.addOnGlobalLayoutListener(follow)
+    }
+}

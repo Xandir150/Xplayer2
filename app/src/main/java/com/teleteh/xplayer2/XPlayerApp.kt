@@ -5,10 +5,13 @@ import androidx.appcompat.app.AppCompatDelegate
 import com.teleteh.xplayer2.data.PosterStore
 import com.teleteh.xplayer2.data.RecentStore
 import com.teleteh.xplayer2.data.glasses.XrealOneController
+import com.teleteh.xplayer2.ui.util.AppNotice
 
 class XPlayerApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        // Notices follow the user from screen to screen where a toast cannot be used.
+        registerActivityLifecycleCallbacks(AppNotice)
         // Always dark, with the brand lavender and not the wallpaper's colours.
         AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
         // Watches for XREAL One-series glasses and, when they answer on their control port,
