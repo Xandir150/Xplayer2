@@ -7,6 +7,7 @@ import android.content.pm.ActivityInfo
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.media.audiofx.LoudnessEnhancer
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.media.MediaMetadataRetriever
 import android.net.Uri
@@ -23,7 +24,9 @@ import android.view.LayoutInflater
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
+import android.view.PixelCopy
 import android.view.Surface
+import android.view.SurfaceView
 import android.view.WindowManager
 import android.widget.Toast
 import android.widget.ImageButton
@@ -82,7 +85,9 @@ import android.util.TypedValue
 import com.google.android.material.button.MaterialButton
 import com.teleteh.xplayer2.MainActivity
 import com.teleteh.xplayer2.R
+import com.teleteh.xplayer2.data.FramePolicy
 import com.teleteh.xplayer2.data.PlaybackProgress
+import com.teleteh.xplayer2.data.PosterStore
 import com.teleteh.xplayer2.data.RecentEntry
 import com.teleteh.xplayer2.data.RecentStore
 import com.teleteh.xplayer2.data.TitleProbe
@@ -165,6 +170,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         const val SPATIAL_KEY = "spatial_audio"
         const val EXTRA_START_POSITION_MS = "start_position_ms"
         const val EXTRA_TITLE = "title"
+        /** A poster the source named for this film; read only from an intent of our own. */
+        const val EXTRA_POSTER_URL = "poster_url"
         /** Set by a list of films that stays open below the player: Back returns to it. */
         const val EXTRA_FROM_LIST = "from_list"
 
@@ -175,6 +182,12 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // signed download href that expires). Recents are keyed/restored by this instead.
         const val EXTRA_RECENT_URI = "recent_uri"
         private const val PROGRESS_AUTOSAVE_MS = 20_000L
+        /** How often a film that still has no picture is looked at for one. */
+        private const val PICTURE_CHECK_MS = 15_000L
+        /** How long after a frame that was not kept (a black one) before the next is taken. */
+        private const val PICTURE_RETRY_MS = 60_000L
+        /** The long side of the frame kept as a film's picture. */
+        private const val PICTURE_LONG_SIDE = 640
         // Pre-resolved selectable qualities (parallel String[] arrays, highest first) — Yandex Disk
         // hands its per-quality HLS renditions straight to the quality menu (no in-player extraction).
         const val EXTRA_STREAM_LABELS = "stream_labels"
@@ -857,6 +870,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // the USB audio device on XREAL Air goggles (no audio in any app until uninstall).
         saveProgress()
         sourceOpened = false
+        // A frame asked for and not yet read belongs to the film that is going.
+        activeGlView()?.forgetStill()
         // Detach depth from both render targets before either can receive the next movie.
         stopLazy3d()
         sourceGeneration++
@@ -1364,6 +1379,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         }
         // Until this one has opened the film it knows no length, and must not save that.
         sourceOpened = false
+        activeGlView()?.forgetStill()
         player = playerBuilder.build().also { exo ->
                 // YouTube must adapt to bandwidth on Wi-Fi too; the glasses need at most 1080p.
                 val ffmpegAvailableForPrefs = try { FfmpegLibrary.isAvailable() } catch (_: Throwable) { false }
@@ -1555,6 +1571,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                             if (!sourceOpened && partialFile.withoutIndex && !exo.isCurrentMediaItemSeekable) {
                                 Toast.makeText(this@PlayerActivity, R.string.playback_partial_file, Toast.LENGTH_LONG).show()
                             }
+                            // Once for a source, not after every seek.
+                            if (!sourceOpened) fetchNamedPoster()
                             sourceOpened = true
                             if (playbackFailure != null) setPlaybackFailure(null)
                         }
@@ -1577,6 +1595,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
                         if (player === exo) {
                             uiHandler.removeCallbacks(progressAutosave)
+                            uiHandler.removeCallbacks(pictureCheck)
+                            if (isPlaying) uiHandler.postDelayed(pictureCheck, PICTURE_CHECK_MS)
                             if (isPlaying) uiHandler.postDelayed(progressAutosave, PROGRESS_AUTOSAVE_MS)
                             else saveProgress()
                         }
@@ -1668,6 +1688,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
 
                     override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
                         if (player !== exo) return
+                        // A cover inside the file comes with the film itself: nothing more is read.
+                        val cover = mediaMetadata.artworkData
+                        val key = pictureKey()
+                        if (cover != null && key != null) PosterStore.offerEmbedded(this@PlayerActivity, key, cover)
                         // Log all media metadata
                         android.util.Log.i("XPlayer2", "MediaMetadata changed:")
                         android.util.Log.i("XPlayer2", "  title=${mediaMetadata.title}")
@@ -1914,6 +1938,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // Strictly the same instance onCreate registered on — see the comment there.
         uiHandler.removeCallbacks(presentationRetry)
         uiHandler.removeCallbacks(progressAutosave)
+        uiHandler.removeCallbacks(pictureCheck)
         uiHandler.removeCallbacks(imuKeepAlive)
         acquiredGlasses?.setImuStreaming(false, IMU_OWNER)
         pcImuStreaming = false
@@ -2255,6 +2280,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                     textSize = 14f
                     isAllCaps = false
                     if (isSelected) {
+                        setTextColor(themeColor(com.google.android.material.R.attr.colorOnPrimary))
                         setTypeface(typeface, Typeface.BOLD)
                         // Mark the active track with a filled accent pill. The old bold+alpha-only
                         // cue is invisible on a TV / external panel from across the room, so the
@@ -2357,6 +2383,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                     textSize = 14f
                     isAllCaps = false
                     if (isSelected) {
+                        setTextColor(themeColor(com.google.android.material.R.attr.colorOnPrimary))
                         setTypeface(typeface, Typeface.BOLD)
                         background = android.graphics.drawable.GradientDrawable().apply {
                             cornerRadius = dp(6).toFloat()
@@ -2804,6 +2831,60 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             if (player?.isPlaying != true) return
             saveProgress()
             uiHandler.postDelayed(this, PROGRESS_AUTOSAVE_MS)
+        }
+    }
+
+    /** Under what the film's picture is kept: the key of its history entry. Null for a cast. */
+    fun pictureKey(): String? = if (isPcLinkMode) null else (recentKeyUri ?: sourceUri)?.toString()
+
+    /** The poster the network source named, if the file has none yet. One small request. */
+    private fun fetchNamedPoster() {
+        val from = intent?.takeIf { InternalLaunch.isInternal(it) } ?: return
+        val url = from.getStringExtra(EXTRA_POSTER_URL) ?: return
+        PosterStore.fetchPoster(this, pictureKey() ?: return, url)
+    }
+
+    /**
+     * Gives a film without a poster a frame of what is playing, from about its tenth minute
+     * ([FramePolicy]). Nothing is read for it: the frame is the one on the screen. A black one is
+     * refused and the next look takes another.
+     */
+    private val pictureCheck = object : Runnable {
+        override fun run() {
+            val exo = player ?: return
+            if (!exo.isPlaying) return
+            val key = pictureKey() ?: return
+            if (PosterStore.find(this@PlayerActivity, key) != null) return
+            val after = FramePolicy.captureAfterMs(exo.duration.takeIf { it > 0 } ?: 0L)
+            // Sound alone has no picture, and the surface may still show an earlier film.
+            val due = exo.videoFormat != null && exo.currentPosition >= after
+            if (due) capturePicture(key)
+            uiHandler.postDelayed(this, if (due) PICTURE_RETRY_MS else PICTURE_CHECK_MS)
+        }
+    }
+
+    private fun capturePicture(key: String) {
+        val app = applicationContext
+        val gl = activeGlView()
+        if (gl != null && (presentation != null || currentPipeline == VideoPipeline.GL)) {
+            gl.requestStill(PICTURE_LONG_SIDE) { produce -> PosterStore.offerFrame(app, key, produce) }
+            return
+        }
+        val surfaceView = playerView.videoSurfaceView as? SurfaceView ?: return
+        val width = surfaceView.width
+        val height = surfaceView.height
+        if (width <= 0 || height <= 0 || !surfaceView.holder.surface.isValid) return
+        val shrink = PICTURE_LONG_SIDE.toFloat() / maxOf(width, height)
+        val bitmap = Bitmap.createBitmap(
+            (width * shrink).toInt().coerceAtLeast(1), (height * shrink).toInt().coerceAtLeast(1),
+            Bitmap.Config.ARGB_8888
+        )
+        runCatching {
+            PixelCopy.request(surfaceView, bitmap, { result ->
+                if (result == PixelCopy.SUCCESS && key == pictureKey()) {
+                    PosterStore.offerFrame(app, key) { bitmap }
+                }
+            }, uiHandler)
         }
     }
 

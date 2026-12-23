@@ -17,6 +17,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
+import androidx.core.content.ContextCompat
+import com.teleteh.xplayer2.R
 import com.google.android.material.color.MaterialColors
 import com.teleteh.xplayer2.ui.util.TvFocus
 
@@ -98,7 +100,8 @@ object Sbs3dDialog {
             dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
             val dm = context.resources.displayMetrics
             fun dp(v: Int) = (v * dm.density).toInt()
-            val surface = MaterialColors.getColor(context, com.google.android.material.R.attr.colorSurface, Color.rgb(32, 32, 36))
+            // A step lighter than the pages, or a card on black is hard to make out.
+            val surface = ContextCompat.getColor(context, R.color.rc_row)
             val onSurface = MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurface, Color.WHITE)
             val accent = MaterialColors.getColor(context, androidx.appcompat.R.attr.colorPrimary, Color.rgb(120, 170, 255))
 

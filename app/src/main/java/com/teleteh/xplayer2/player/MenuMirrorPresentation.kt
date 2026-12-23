@@ -235,7 +235,7 @@ class MenuMirrorPresentation(
         if (!row.chip.isNullOrBlank()) {
             rootRow.addView(TextView(ctx).apply {
                 text = row.chip
-                setTextColor(Color.WHITE)
+                setTextColor(ctx.getColor(R.color.on_brand_accent))
                 textSize = 13f
                 setTypeface(typeface, Typeface.BOLD)
                 setPadding(dp(ctx, 10), dp(ctx, 3), dp(ctx, 10), dp(ctx, 3))
@@ -250,13 +250,13 @@ class MenuMirrorPresentation(
 
     private fun selectedBackground(ctx: Context): GradientDrawable = GradientDrawable().apply {
         cornerRadius = dp(ctx, 10).toFloat()
-        setColor(0x33FFEB3B)
-        setStroke(dp(ctx, 2), 0xFFFFEB3B.toInt())
+        setColor(0x33BB86FC)
+        setStroke(dp(ctx, 2), ctx.getColor(R.color.focus_ring))
     }
 
     private fun chipBackground(ctx: Context): GradientDrawable = GradientDrawable().apply {
         cornerRadius = dp(ctx, 12).toFloat()
-        setColor(0xFF2196F3.toInt()) // Material blue, matching the phone's stereo chip
+        setColor(ctx.getColor(R.color.brand_accent)) // matching the phone's stereo chip
     }
 
     private companion object {

@@ -354,6 +354,8 @@
 
     <!-- Recent subtitle -->
     <string name="recent_position_prefix">"Position: "</string>
+    <string name="recent_left_min">%1$d min left</string>
+    <string name="recent_more">More recent</string>
 
     <!-- Hughey VK 3D-films shortcut (Network tab) -->
     <string name="network_hughey">Hughey</string>

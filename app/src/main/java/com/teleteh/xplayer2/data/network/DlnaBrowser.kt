@@ -171,7 +171,7 @@ class DlnaBrowser(
     class DlnaBrowseException(message: String, cause: Throwable? = null) : java.io.IOException(message, cause)
 
     data class Container(val id: String, val parentId: String?, val title: String)
-    data class Item(val title: String, val resUrl: String, val mime: String?)
+    data class Item(val title: String, val resUrl: String, val mime: String?, val artUrl: String? = null)
 
     /** [escaped] is the content of `Result`: DIDL as escaped text. */
     private fun parseDidl(escaped: String): BrowseResult {
@@ -199,7 +199,9 @@ class DlnaBrowser(
                 val parts = proto.split(":")
                 if (parts.size >= 3) parts[2] else null
             }
-            items.add(Item(title, url, mime))
+            val art = tagText(item.text, "albumArtURI")
+                ?.let { NetLimits.httpUrl(xmlUnescape(it).replace("#", "%23")) }
+            items.add(Item(title, url, mime, art))
         }
         return BrowseResult(containers, items)
     }

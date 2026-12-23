@@ -6,4 +6,6 @@
     <exclude domain="sharedpref" path="smb_credentials.xml" />
     <exclude domain="sharedpref" path="pc_link_identity.xml" />
     <exclude domain="sharedpref" path="pc_link_pairings.xml" />
+    <!-- Film pictures: made again by watching, and frames of the user's videos stay on the device. -->
+    <exclude domain="file" path="posters/" />
 </full-backup-content>

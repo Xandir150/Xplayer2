@@ -1,6 +1,7 @@
 package com.teleteh.xplayer2.player
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.SurfaceTexture
 import android.opengl.EGL14
 import android.opengl.EGLExt
@@ -334,6 +335,26 @@ class OuToSbsGlView @JvmOverloads constructor(
     }
 
     /**
+     * One small upright copy of the film's current picture, one eye of a pair. It is read once on
+     * the GL thread; [ready] gets, on that thread, the work that makes the bitmap, to be run
+     * elsewhere. Nothing is called when no frame has arrived yet.
+     */
+    fun requestStill(longSide: Int, ready: (() -> Bitmap?) -> Unit) {
+        // Answered with the next picture the film draws: no extra frame is put on the screen.
+        queueEvent { renderer.stillRequest = StillRequest(longSide, ready) }
+    }
+
+    /** The source changes: what was asked of the old film, and its last picture, are dropped. */
+    fun forgetStill() {
+        queueEvent {
+            renderer.stillRequest = null
+            renderer.hasFrame = false
+        }
+    }
+
+    private class StillRequest(val longSide: Int, val ready: (() -> Bitmap?) -> Unit)
+
+    /**
      * Toggle the depth-based stereo synthesis path. When enabled and a depth map has been
      * pushed via [setDepthMap], the renderer draws the source twice (one per eye) with a
      * per-pixel UV shift derived from depth — synthesising a stereo pair from a flat
@@ -414,6 +435,9 @@ class OuToSbsGlView @JvmOverloads constructor(
     private inner class OuToSbsRenderer : Renderer, SurfaceTexture.OnFrameAvailableListener {
         private var textureId: Int = 0
         private var surfaceTexture: SurfaceTexture? = null
+        /** GL thread. */
+        var stillRequest: StillRequest? = null
+        var hasFrame = false
         @Volatile var surface: Surface? = null
             private set
 
@@ -635,6 +659,7 @@ class OuToSbsGlView @JvmOverloads constructor(
             framesWaiting.set(0)
             moments.clear()
             depthReadbackGate.reset()
+            hasFrame = false
             textureId = createOesTexture()
             // A new EGL context means the previous texture is gone, so the old pair is dead; free
             // its BufferQueue instead of waiting for GC (this runs on every pause/resume).
@@ -878,6 +903,83 @@ class OuToSbsGlView @JvmOverloads constructor(
         }
 
         /**
+         * Draws one eye of the current frame into a small buffer of its own and reads it back.
+         * Once for a film: the buffer is made and dropped here.
+         */
+        private fun readStill(request: StillRequest) {
+            val pair = sbsEnabled.get()
+            val sbs = sourceIsSbs.get()
+            val aspect = if (pair) SourceLayoutRule.eyeAspect(videoAspectRatio, sbs) else videoAspectRatio
+            if (!(aspect > 0f)) return
+            val long = request.longSide
+            val width = if (aspect >= 1f) long else (long * aspect).toInt().coerceAtLeast(1)
+            val height = if (aspect >= 1f) (long / aspect).toInt().coerceAtLeast(1) else long
+
+            val viewport = IntArray(4)
+            GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, viewport, 0)
+            val tex = IntArray(1)
+            val fbo = IntArray(1)
+            GLES20.glGenTextures(1, tex, 0)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex[0])
+            GLES20.glTexImage2D(
+                GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, width, height, 0,
+                GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null
+            )
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+            GLES20.glGenFramebuffers(1, fbo, 0)
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fbo[0])
+            GLES20.glFramebufferTexture2D(
+                GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, tex[0], 0
+            )
+            var bytes: ByteBuffer? = null
+            if (GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER) == GLES20.GL_FRAMEBUFFER_COMPLETE) {
+                GLES20.glViewport(0, 0, width, height)
+                GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
+                GLES20.glUseProgram(program)
+                GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, textureId)
+                GLES20.glUniform1i(uTexLoc, 0)
+                GLES20.glUniformMatrix4fv(uTexMatrixLoc, 1, false, texMatrix, 0)
+                // Of a pair: the left half, or the upper one (the top is v = 1).
+                val scaleX = if (pair && sbs) 0.5f else 1f
+                val scaleY = if (pair && !sbs) 0.5f else 1f
+                val offsetY = if (pair && !sbs) 0.5f else 0f
+                GLES20.glUniform2f(
+                    uScaleLoc,
+                    FrameSplit.scale(texMatrix, 0, videoWidth, scaleX),
+                    FrameSplit.scale(texMatrix, 1, videoHeight, scaleY)
+                )
+                GLES20.glUniform2f(
+                    uOffsetLoc,
+                    FrameSplit.offset(texMatrix, 0, videoWidth, scaleX, 0f),
+                    FrameSplit.offset(texMatrix, 1, videoHeight, scaleY, offsetY)
+                )
+                GLES20.glUniformMatrix4fv(uMvpLoc, 1, false, identityMvp, 0)
+                GLES20.glUniformMatrix4fv(uModelLoc, 1, false, identityMvp, 0)
+                GLES20.glUniform1f(uCurveLoc, 0f)
+                vertexData.position(0)
+                GLES20.glEnableVertexAttribArray(aPosLoc)
+                GLES20.glVertexAttribPointer(aPosLoc, 2, GLES20.GL_FLOAT, false, 16, vertexData)
+                vertexData.position(2)
+                GLES20.glEnableVertexAttribArray(aTexLoc)
+                GLES20.glVertexAttribPointer(aTexLoc, 2, GLES20.GL_FLOAT, false, 16, vertexData)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+                bytes = ByteBuffer.allocateDirect(width * height * 4).order(ByteOrder.LITTLE_ENDIAN)
+                GLES20.glReadPixels(0, 0, width, height, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, bytes)
+            }
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+            GLES20.glDeleteFramebuffers(1, fbo, 0)
+            GLES20.glDeleteTextures(1, tex, 0)
+            GLES20.glViewport(viewport[0], viewport[1], viewport[2], viewport[3])
+            val read = bytes ?: return
+            request.ready {
+                val pixels = IntArray(width * height)
+                ReadbackPixels.rgbaToArgb(read.asIntBuffer(), pixels, width)
+                Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+            }
+        }
+
+        /**
          * Stereo from depth: split the viewport, draw each eye via the lazy3d shader, which
          * shifts source UVs by `(depth - convergence) * divergence * eyeSign`. The depth
          * texture must have been uploaded via [queueDepthUpdate] at least once.
@@ -967,6 +1069,7 @@ class OuToSbsGlView @JvmOverloads constructor(
                 } while (framesWaiting.decrementAndGet() > 0 &&
                     !FrameTiming.isAhead(moments.peek()?.nanos ?: 0L, System.nanoTime()))
                 it.getTransformMatrix(texMatrix)
+                hasFrame = true
                 shown.mark()
                 if (next != null) {
                     drawn++
@@ -977,6 +1080,11 @@ class OuToSbsGlView @JvmOverloads constructor(
                         lastAhead = ahead
                     }
                 }
+            }
+
+            stillRequest?.takeIf { hasFrame }?.let {
+                stillRequest = null
+                readStill(it)
             }
 
             // Pick up any new depth map pushed from the depth worker since the last frame,

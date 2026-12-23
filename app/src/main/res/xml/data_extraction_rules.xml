@@ -5,10 +5,12 @@
         <exclude domain="sharedpref" path="smb_credentials.xml" />
         <exclude domain="sharedpref" path="pc_link_identity.xml" />
         <exclude domain="sharedpref" path="pc_link_pairings.xml" />
+        <exclude domain="file" path="posters/" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="smb_credentials.xml" />
         <exclude domain="sharedpref" path="pc_link_identity.xml" />
         <exclude domain="sharedpref" path="pc_link_pairings.xml" />
+        <exclude domain="file" path="posters/" />
     </device-transfer>
 </data-extraction-rules>

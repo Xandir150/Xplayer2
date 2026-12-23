@@ -1,20 +1,57 @@
 <resources>
-    <!-- Base application theme with edge-to-edge support -->
-    <style name="Theme.XPlayer2" parent="Theme.MaterialComponents.DayNight.NoActionBar">
-        <!-- Primary brand color (fallback; Material You overrides it on Android 12+). -->
+    <!-- Base application theme: always dark, brand lavender on true black. -->
+    <style name="Base.Theme.XPlayer2" parent="Theme.MaterialComponents.NoActionBar">
         <item name="colorPrimary">@color/brand_accent</item>
         <item name="colorPrimaryVariant">@color/brand_accent_dark</item>
-        <item name="colorOnPrimary">@color/white</item>
-        <!-- Secondary brand color. -->
-        <item name="colorSecondary">@color/teal_200</item>
-        <item name="colorSecondaryVariant">@color/teal_700</item>
-        <item name="colorOnSecondary">@color/black</item>
+        <item name="colorOnPrimary">@color/on_brand_accent</item>
+        <item name="colorSecondary">@color/brand_accent</item>
+        <item name="colorSecondaryVariant">@color/brand_accent_dark</item>
+        <item name="colorOnSecondary">@color/on_brand_accent</item>
+        <item name="colorSurface">@color/rc_card</item>
+        <item name="colorOnSurface">@color/rc_on_surface</item>
+        <item name="colorOnBackground">@color/rc_on_surface</item>
+        <item name="android:colorBackground">@color/rc_bg</item>
+        <item name="android:windowBackground">@color/rc_bg</item>
+        <!-- Material's dark theme lightens raised surfaces; here black and the card colour stay. -->
+        <item name="elevationOverlayEnabled">false</item>
+        <!-- What floats over a page is a step lighter than the page, or it melts into the black. -->
+        <item name="android:colorBackgroundFloating">@color/rc_row</item>
+        <item name="colorBackgroundFloating">@color/rc_row</item>
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.XPlayer2.Dialog</item>
+        <item name="popupMenuStyle">@style/Widget.XPlayer.PopupMenu</item>
+        <item name="actionOverflowMenuStyle">@style/Widget.XPlayer.PopupMenu.Overflow</item>
+        <!-- Material's snackbar is a light slab, on which a lavender "Undo" cannot be read. -->
+        <item name="snackbarStyle">@style/Widget.XPlayer.Snackbar</item>
+        <item name="snackbarTextViewStyle">@style/Widget.XPlayer.Snackbar.Text</item>
         <!-- Edge-to-edge: transparent status bar, content draws behind -->
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 
-    <!-- Fullscreen, no action bar theme for PlayerActivity (inherits the brand/dynamic accent). -->
+    <style name="Theme.XPlayer2" parent="Base.Theme.XPlayer2" />
+
+    <style name="ThemeOverlay.XPlayer2.Dialog" parent="ThemeOverlay.MaterialComponents.MaterialAlertDialog">
+        <item name="colorSurface">@color/rc_row</item>
+    </style>
+
+    <style name="Widget.XPlayer.PopupMenu" parent="Widget.MaterialComponents.PopupMenu">
+        <item name="android:popupBackground">@drawable/popup_background</item>
+    </style>
+
+    <style name="Widget.XPlayer.PopupMenu.Overflow" parent="Widget.MaterialComponents.PopupMenu.Overflow">
+        <item name="android:popupBackground">@drawable/popup_background</item>
+    </style>
+
+    <style name="Widget.XPlayer.Snackbar" parent="Widget.MaterialComponents.Snackbar">
+        <item name="backgroundTint">@color/rc_row</item>
+        <item name="actionTextColorAlpha">1</item>
+    </style>
+
+    <style name="Widget.XPlayer.Snackbar.Text" parent="Widget.MaterialComponents.Snackbar.TextView">
+        <item name="android:textColor">@color/rc_on_surface</item>
+    </style>
+
+    <!-- Fullscreen, no action bar theme for PlayerActivity (inherits the brand accent). -->
     <style name="Theme.XPlayer2.Fullscreen" parent="Theme.XPlayer2">
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>

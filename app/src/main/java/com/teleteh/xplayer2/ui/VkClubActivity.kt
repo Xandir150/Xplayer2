@@ -23,6 +23,7 @@ import com.google.android.material.appbar.MaterialToolbar
 import com.teleteh.xplayer2.R
 import com.teleteh.xplayer2.data.network.WebSourceStore
 import com.teleteh.xplayer2.data.network.WebSourceType
+import com.teleteh.xplayer2.player.InternalLaunch
 import com.teleteh.xplayer2.player.PlayerActivity
 import com.teleteh.xplayer2.util.VideoStreamExtractor
 import kotlinx.coroutines.launch
@@ -139,6 +140,10 @@ class VkClubActivity : AppCompatActivity() {
             data = Uri.parse(item.url)
             putExtra(PlayerActivity.EXTRA_TITLE, item.title)
             putExtra(PlayerActivity.EXTRA_FROM_LIST, true)
+            item.thumbnailUrl?.let {
+                InternalLaunch.mark(this)   // the player fetches a poster only when we ask
+                putExtra(PlayerActivity.EXTRA_POSTER_URL, it)
+            }
         })
     }
 

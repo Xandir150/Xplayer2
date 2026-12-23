@@ -1,15 +1,35 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Behind the remote: the film's picture, darkened; plain black while it has none. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/rc_bg">
+
+<ImageView
+    android:id="@+id/ivBackdrop"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:scaleType="centerCrop"
+    android:visibility="gone"
+    android:importantForAccessibility="no" />
+
+<View
+    android:id="@+id/backdropScrim"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/backdrop_scrim"
+    android:visibility="gone" />
+
 <!-- Remote layout: a fixed touchpad zone on top (eyes-free control while wearing the goggles —
      tap/swipe gestures with haptic feedback), and the button rows below it (sighted control /
      D-pad on a TV box driving the glasses as a second screen). Sized to fit one phone screen
      with no scrolling on typical devices; the ScrollView is a safety net for small/old phones. -->
-<com.teleteh.xplayer2.ui.fold.FoldRemoteLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
+<com.teleteh.xplayer2.ui.fold.FoldRemoteLayout
     android:id="@+id/foldRemoteRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="@color/rc_bg"
     android:fitsSystemWindows="true">
 
     <!-- Header: app mark + now-playing title (fixed, compact) -->
@@ -48,6 +68,7 @@
          put. Switched by swiping or tapping the pill handle at the bottom of the card, never by
          a gesture over the pages themselves (the touchpad's own swipes already mean seek/volume). -->
     <com.google.android.material.card.MaterialCardView
+        android:id="@+id/cardTransport"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
@@ -135,7 +156,7 @@
                             android:layout_height="60dp"
                             android:background="@drawable/bg_play_fab"
                             android:src="@android:drawable/ic_media_pause"
-                            app:tint="@android:color/white"
+                            app:tint="@color/on_brand_accent"
                             android:scaleType="centerInside"
                             android:contentDescription="@string/player_play_pause" />
 
@@ -300,6 +321,7 @@
             <!-- Controls card: display/3D settings + audio/subtitles, merged into one card to
                  save the per-card padding/title overhead the two-card layout used to cost. -->
             <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardControls"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="10dp"
@@ -629,3 +651,4 @@
         </LinearLayout>
     </ScrollView>
 </com.teleteh.xplayer2.ui.fold.FoldRemoteLayout>
+</FrameLayout>

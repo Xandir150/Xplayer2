@@ -60,7 +60,9 @@ sealed class NetworkItem {
         val url: String,
         val mime: String?,
         val deviceLocation: String,
-        val controlUrl: String
+        val controlUrl: String,
+        /** The server's own poster or thumbnail, when it names one. */
+        val artUrl: String? = null
     ) : NetworkItem()
 
     /**

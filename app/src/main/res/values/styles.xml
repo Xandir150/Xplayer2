@@ -7,6 +7,20 @@
         <item name="cornerSize">22%</item>
     </style>
 
+    <!-- The small label of a film's 3D format in the history; hidden until it has a text. -->
+    <style name="Widget.XPlayer.Badge" parent="">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginStart">8dp</item>
+        <item name="android:paddingStart">6dp</item>
+        <item name="android:paddingEnd">6dp</item>
+        <item name="android:paddingTop">2dp</item>
+        <item name="android:paddingBottom">2dp</item>
+        <item name="android:textSize">11sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:visibility">gone</item>
+    </style>
+
     <!-- Outlined card of the Glasses tab (same look as the PC-Mirror tab's). -->
     <style name="Widget.XPlayer.GlassesCard" parent="Widget.MaterialComponents.CardView">
         <item name="android:layout_width">match_parent</item>

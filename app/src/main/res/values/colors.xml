@@ -8,20 +8,24 @@
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
 
-    <!-- Brand accent (fallback when Material You dynamic colour isn't available, i.e. below
-         Android 12). Purple, derived from the launcher (glasses) icon. -->
-    <color name="brand_accent">#7C4DFF</color>
-    <color name="brand_accent_dark">#5E35F1</color>
+    <!-- The brand lavender, the launcher icon's colour, and the text that goes on it. The app is
+         always dark: true black behind, so that an OLED screen beside the glasses stays off. -->
+    <color name="brand_accent">#BB86FC</color>
+    <color name="brand_accent_dark">#8B5CFF</color>
+    <color name="on_brand_accent">#14042B</color>
+    <color name="focus_ring">#E9DDFF</color>
 
     <!-- Remote-control / player surface palette (dark; accent now comes from ?attr/colorPrimary). -->
-    <color name="rc_bg">#0E0F13</color>          <!-- screen background -->
-    <color name="rc_card">#16181E</color>        <!-- grouped card surface -->
-    <color name="rc_row">#20232C</color>         <!-- tonal action row -->
-    <color name="rc_row_pressed">#2A2E39</color> <!-- the same row, under a finger -->
-    <color name="rc_on_surface">#ECEDF1</color>  <!-- primary text/icon -->
-    <color name="rc_secondary">#9AA0AE</color>   <!-- secondary text -->
-    <color name="rc_danger">#FF6B72</color>      <!-- stop -->
-    <color name="rc_outline">#2A2E38</color>     <!-- card stroke -->
+    <color name="rc_bg">#000000</color>          <!-- screen background -->
+    <color name="rc_card">#100E17</color>        <!-- grouped card surface -->
+    <color name="rc_row">#1C1926</color>         <!-- tonal action row -->
+    <color name="rc_row_pressed">#2D2940</color> <!-- the same row, under a finger -->
+    <color name="rc_on_surface">#F3F1FB</color>  <!-- primary text/icon -->
+    <color name="rc_secondary">#A7A2C9</color>   <!-- secondary text -->
+    <color name="rc_danger">#FF8A8F</color>      <!-- stop -->
+    <color name="rc_outline">#262336</color>
+    <!-- The same card with the film's picture showing through it. -->
+    <color name="rc_card_over_picture">#99100E17</color>     <!-- card stroke -->
 
     <!-- The swap-eyes glyph's lenses (see StereoEyeSwap): which image each eye is given, left red
          and right blue until swapped. Bright enough for the dark remote, and neither is the accent. -->

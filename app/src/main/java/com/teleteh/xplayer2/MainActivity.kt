@@ -770,14 +770,14 @@ class MainActivity : AppCompatActivity() {
         val rv = currentFragmentView()?.let {
             val open = it.findViewById<View>(R.id.btnRecentOpen)
             if (open?.isShown == true) {
-                open.requestFocus()
+                open.requestFocusFromTouch()
                 return
             }
             it.findViewById<RecyclerView?>(R.id.rvRecent) ?: it.findViewById<RecyclerView?>(R.id.rvNetwork)
         } ?: return
         rv.post {
             if (!pageHasFocusedControl()) {
-                (rv.findViewHolderForAdapterPosition(0)?.itemView ?: rv.getChildAt(0))?.requestFocus()
+                (rv.findViewHolderForAdapterPosition(0)?.itemView ?: rv.getChildAt(0))?.requestFocusFromTouch()
             }
         }
     }
@@ -788,9 +788,27 @@ class MainActivity : AppCompatActivity() {
      * reaches the focused view but does NOT run focus navigation, so it left focus unmoved.
      */
     private fun stepFocus(direction: Int) {
-        val cur = currentFocus ?: return
+        val cur = currentFocus ?: return ensureGlassesRowFocused()
+        if (stepHistory(cur, direction)) return
         val next = cur.focusSearch(direction)
         next?.requestFocus(direction)
+    }
+
+    /**
+     * The history is a grid on the phone and a list in the glasses: a nod goes to the next film of
+     * the list, whichever column it is in. False at the top, where the move leads out of the list.
+     */
+    private fun stepHistory(focused: View, direction: Int): Boolean {
+        val rv = currentFragmentView()?.findViewById<RecyclerView?>(R.id.rvRecent) ?: return false
+        val row = rv.findContainingItemView(focused) ?: return false
+        val from = rv.getChildAdapterPosition(row)
+        if (from < 0) return false
+        val to = if (direction == View.FOCUS_DOWN) from + 1 else from - 1
+        if (to < 0) return false
+        if (to >= (rv.adapter?.itemCount ?: 0)) return true
+        rv.scrollToPosition(to)
+        rv.post { rv.findViewHolderForAdapterPosition(to)?.itemView?.requestFocusFromTouch() }
+        return true
     }
 
     /** Flip the ViewPager tab (head-turn "листание"). */

@@ -333,6 +333,8 @@
 
     <!-- Recent subtitle -->
     <string name="recent_position_prefix">"Позиция: "</string>
+    <string name="recent_left_min">Осталось %1$d мин</string>
+    <string name="recent_more">Ещё из недавних</string>
     <string name="recent_deleted">Удалено</string>
     <string name="recent_delete_confirm">Убрать из недавних?</string>
     <string name="undo">Отменить</string>

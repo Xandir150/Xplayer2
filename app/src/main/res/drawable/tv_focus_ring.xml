@@ -1,18 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- D-pad / TV focus highlight: a bright ring drawn (as a foreground) over focusable controls so
-     it's obvious which one is selected. The platform's default focus highlight is too subtle. -->
+<!-- D-pad / TV focus highlight: a pale lavender ring drawn (as a foreground) over focusable
+     controls. The dark line inside it keeps it visible on a button that is itself filled with
+     the accent. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_focused="true">
-        <shape android:shape="rectangle">
-            <solid android:color="#33FFEB3B" />
-            <stroke android:width="4dp" android:color="#FFEB3B" />
-            <corners android:radius="10dp" />
-        </shape>
+        <layer-list>
+            <item>
+                <shape android:shape="rectangle">
+                    <solid android:color="#22BB86FC" />
+                    <stroke android:width="3dp" android:color="@color/focus_ring" />
+                    <corners android:radius="12dp" />
+                </shape>
+            </item>
+            <item
+                android:bottom="3dp"
+                android:left="3dp"
+                android:right="3dp"
+                android:top="3dp">
+                <shape android:shape="rectangle">
+                    <stroke android:width="2dp" android:color="@color/black" />
+                    <corners android:radius="9dp" />
+                </shape>
+            </item>
+        </layer-list>
     </item>
     <item android:state_selected="true">
         <shape android:shape="rectangle">
-            <stroke android:width="3dp" android:color="#FFEB3B" />
-            <corners android:radius="10dp" />
+            <stroke android:width="3dp" android:color="@color/focus_ring" />
+            <corners android:radius="12dp" />
         </shape>
     </item>
     <item>
