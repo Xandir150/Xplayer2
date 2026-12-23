@@ -1,6 +1,5 @@
 package com.teleteh.xplayer2.ui.recent
 
-import android.content.Context
 import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.view.LayoutInflater
@@ -13,14 +12,9 @@ import android.widget.TextView
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
-import coil3.dispose
-import coil3.load
 import com.teleteh.xplayer2.R
-import com.teleteh.xplayer2.data.PosterStore
 import com.teleteh.xplayer2.data.RecentEntry
 import com.teleteh.xplayer2.data.SourceType
-import com.teleteh.xplayer2.ui.util.SceneryDrawable
-import java.util.concurrent.TimeUnit
 
 class RecentAdapter(
     private val onClick: (RecentEntry) -> Unit,
@@ -106,7 +100,7 @@ class RecentAdapter(
             SourceType.UNKNOWN -> R.drawable.ic_source_unknown
         }
         holder.sourceIcon.setImageResource(iconRes)
-        bindPicture(holder, item)
+        holder.picture.showFilmPicture(item)
 
         val watched = RecentCards.watched(item.lastPositionMs, item.durationMs, item.completed)
         holder.progress.visibility = if (watched != null) View.VISIBLE else View.INVISIBLE
@@ -127,7 +121,7 @@ class RecentAdapter(
         showBadge(holder.sbsState, playedAs)
         showBadge(holder.badge, hinted.takeIf { playedAs == null })
 
-        holder.subtitle?.text = subtitle(context, item)
+        holder.subtitle?.text = recentSubtitle(context, item)
         holder.moreLabel?.visibility = if (itemCount > 1) View.VISIBLE else View.GONE
     }
 
@@ -135,55 +129,8 @@ class RecentAdapter(
         view.visibility = if (label != null) View.VISIBLE else View.GONE
         if (label != null) view.setText(label)
     }
-
-    private fun bindPicture(holder: VH, item: RecentEntry) {
-        val file = PosterStore.find(holder.itemView.context, item.uri)
-        if (file == null) {
-            holder.picture.dispose()
-            holder.picture.scaleType = ImageView.ScaleType.CENTER_CROP
-            holder.picture.setImageDrawable(SceneryDrawable(item.uri))
-            return
-        }
-        holder.picture.load(file) {
-            // The file keeps its name when the picture in it is replaced.
-            memoryCacheKey("${file.path}:${file.lastModified()}")
-            listener(onSuccess = { _, result ->
-                // An upright poster is shown whole; a frame fills the card.
-                holder.picture.scaleType = if (result.image.height > result.image.width) {
-                    ImageView.ScaleType.FIT_CENTER
-                } else {
-                    ImageView.ScaleType.CENTER_CROP
-                }
-            })
-        }
-    }
-
-    private fun subtitle(context: Context, item: RecentEntry): String {
-        if (item.completed) return context.getString(R.string.recent_completed)
-        RecentCards.minutesLeft(item.lastPositionMs, item.durationMs)?.let {
-            val hours = it / 60
-            return when {
-                hours == 0L -> context.getString(R.string.recent_left_min, it)
-                it % 60 == 0L -> context.getString(R.string.recent_left_hours, hours)
-                else -> context.getString(R.string.recent_left_hours_min, hours, it % 60)
-            }
-        }
-        return context.getString(R.string.recent_position_prefix) + formatMs(item.lastPositionMs)
-    }
-
-    private fun formatMs(ms: Long): String {
-        val totalSec = TimeUnit.MILLISECONDS.toSeconds(ms)
-        val h = totalSec / 3600
-        val m = (totalSec % 3600) / 60
-        val s = totalSec % 60
-        return if (h > 0) String.format("%d:%02d:%02d", h, m, s) else String.format(
-            "%02d:%02d",
-            m,
-            s
-        )
-    }
 }
 
-private fun hasSecondScreen(context: Context): Boolean =
+internal fun hasSecondScreen(context: android.content.Context): Boolean =
     context.getSystemService(DisplayManager::class.java)
         ?.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)?.isNotEmpty() == true

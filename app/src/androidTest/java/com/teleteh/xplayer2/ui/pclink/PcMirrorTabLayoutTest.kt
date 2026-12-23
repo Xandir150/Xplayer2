@@ -35,7 +35,7 @@ class PcMirrorTabLayoutTest {
     }
 
     @Test
-    fun upFromAddVisitsTheListBeforeTheTab() {
+    fun upLeadsToTheTabFromTheFirstRowAndTheAddButton() {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             val list = root.findViewById<RecyclerView>(R.id.rvPairedPcs)
             val add = root.findViewById<View>(R.id.btnFindPc)
@@ -54,11 +54,11 @@ class PcMirrorTabLayoutTest {
             list.measure(spec, spec)
             list.layout(0, 0, 1024, 1024)
             assertEquals(2, list.childCount)
-            assertSame(list.getChildAt(1), TvFocus.upTarget(root, add, tab))
+            // The button is shown only while there is no list, so nothing lies between.
+            assertSame(tab, TvFocus.upTarget(root, add, tab))
             assertNull(TvFocus.upTarget(root, list.getChildAt(1), tab))
             assertSame(tab, TvFocus.upTarget(root, list.getChildAt(0), tab))
             list.adapter = null
-            assertSame(tab, TvFocus.upTarget(root, add, tab))
         }
     }
 
@@ -69,10 +69,11 @@ class PcMirrorTabLayoutTest {
             R.id.boxIdle,
             R.id.tvServerName,
             R.id.tvLinkState,
-            R.id.tvPairedLabel,
-            R.id.tvEmpty,
+            R.id.scrollSession,
+            R.id.emptyPcs,
             R.id.rvPairedPcs,
             R.id.btnFindPc,
+            R.id.btnGetLink,
             R.id.btnOpenRemote,
             R.id.btnDisconnect
         )) {
@@ -87,9 +88,9 @@ class PcMirrorTabLayoutTest {
     fun itOpensOnTheWayInNotOnAClaimThatSomethingIsStreaming() {
         assertEquals(View.GONE, root.findViewById<View>(R.id.cardSession).visibility)
         assertEquals(View.VISIBLE, root.findViewById<View>(R.id.boxIdle).visibility)
-        // "No computers yet" is the answer to a question the store has not been asked yet:
+        // The view for no computers answers a question the store has not been asked yet:
         // showPairings() turns it on once the read comes back, so nobody with paired PCs sees it
         // flash over their list.
-        assertEquals(View.GONE, root.findViewById<View>(R.id.tvEmpty).visibility)
+        assertEquals(View.GONE, root.findViewById<View>(R.id.emptyPcs).visibility)
     }
 }

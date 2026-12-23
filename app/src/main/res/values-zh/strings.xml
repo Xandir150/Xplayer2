@@ -112,10 +112,6 @@
 
     <!-- Network -->
     <string name="network_enter_url">视频链接</string>
-    <string name="network_open">打开</string>
-    <string name="network_add_share">添加共享</string>
-    <string name="network_smb_name">名称</string>
-    <string name="network_smb_uri">smb://服务器/共享</string>
     <string name="network_smb_user">用户名（可选）</string>
     <string name="network_smb_password">密码</string>
     <string name="network_smb_domain">域（可选）</string>
@@ -124,22 +120,17 @@
     <string name="shared_one_of">正在打开其中一个共享文件</string>
     <string name="shared_nothing">分享的内容中没有视频或链接</string>
     <string name="playback_page_failure">此链接中没有视频。请复制视频本身的链接。</string>
-    <string name="network_searching">正在网络中查找媒体服务器和共享文件夹…</string>
-    <string name="network_nothing_found">网络中未找到任何内容。请确认服务器已开启并处于同一网络，或点按 + 添加共享。</string>
+    <string name="network_nothing_found">未找到任何内容。请确认服务器已开启并处于同一网络。</string>
     <string name="network_not_allowed">XPlayer2 无权访问本地网络。请在手机设置中允许：应用、XPlayer2、权限。</string>
     <string name="smb_login_forgotten">已删除保存的登录信息</string>
-    <string name="smb_open_failed">无法打开共享：%s</string>
     <string name="network_enter_url_error">请先输入链接</string>
     <string name="network_url_invalid">链接无效</string>
     <string name="network_open_failed">无法打开：%1$s</string>
-    <string name="dlna_not_found">DLNA：未找到ContentDirectory</string>
-    <string name="dlna_browse_failed">DLNA浏览失败：%1$s</string>
     <string name="dlna_list_truncated">文件夹过大，仅显示前面的条目</string>
     <string name="list_incomplete">文件夹部分内容加载失败，列表不完整</string>
 
     <!-- PC Link（将电脑投放到眼镜上） -->
     <string name="pclink_title">PC Link</string>
-    <string name="pclink_row_subtitle">串流您 PC 的屏幕</string>
     <string name="pclink_manual_ip_hint">PC IP 地址</string>
     <string name="pclink_connect">连接</string>
     <string name="pclink_discovered_label">已在您的网络中发现</string>
@@ -198,9 +189,7 @@
     <string name="pclink_audio_none">这台 PC 没有发送任何声音</string>
 
     <!-- PC-Mirror 标签页：此手机已经配对过的电脑 -->
-    <string name="pclink_paired_label">您的 PC</string>
     <string name="pclink_paired_no_address">尚未记录地址</string>
-    <string name="pclink_paired_empty">暂无电脑 — 点按 + 添加</string>
     <string name="pclink_paired_unreachable">无法连接到那台 PC。请确认它正在运行 XPlayer Link。</string>
     <string name="pclink_open_remote">打开遥控器</string>
 
@@ -278,13 +267,10 @@
     <string name="recent_deleted">已删除</string>
     <string name="recent_delete_confirm">从最近记录中移除？</string>
     <string name="recent_hold_hint">在影片上长按 OK 键可将其从列表中移除</string>
-    <string name="source_delete_confirm">删除“%1$s”？</string>
-    <string name="smb_login_delete_confirm">删除 %1$s 的已保存登录信息？</string>
     <string name="undo">撤销</string>
     <string name="stop">停止</string>
 
     <!-- Errors / status -->
-    <string name="error_invalid_input">请检查输入</string>
     <string name="loading_stream">正在加载视频…</string>
     <string name="stream_extraction_failed">提取视频流失败</string>
     <string name="file_unavailable">文件不可用，请重新选择。</string>
@@ -397,4 +383,35 @@
     <string name="remote_screen_3dof">3DoF 屏幕</string>
     <string name="remote_boost">音量增强（dB）</string>
     <string name="remote_more">更多</string>
+    <string name="files_on_this_phone">本机视频</string>
+    <string name="files_on_this_device">本机视频</string>
+    <string name="network_open_link">打开链接</string>
+    <string name="network_my_folders">我的文件夹</string>
+    <string name="network_add_folder">添加网络文件夹</string>
+    <string name="network_found_nearby">附近发现</string>
+    <string name="network_links">链接</string>
+    <string name="network_searching_short">搜索中</string>
+    <string name="network_media_server">媒体服务器</string>
+    <string name="network_connecting">正在连接…</string>
+    <string name="network_unreachable">无法连接，设备开机了吗？</string>
+    <string name="network_folder_failed">无法打开此文件夹</string>
+    <string name="network_retry">重试</string>
+    <string name="network_options">%1$s 的选项</string>
+    <string name="source_remove">移除</string>
+    <string name="smb_login_remove">移除已保存的登录信息</string>
+    <string name="smb_name_optional">名称（可选）</string>
+    <string name="smb_guest">访客</string>
+    <string name="smb_with_password">使用密码</string>
+    <string name="smb_username">用户名</string>
+    <string name="smb_address_error">请输入类似 smb://server/share 的地址</string>
+    <string name="smb_username_error">请输入用户名</string>
+    <string name="pclink_online">在线</string>
+    <string name="pclink_looking">搜索中…</string>
+    <string name="pclink_other_computers">其他电脑</string>
+    <string name="pclink_get_link">电脑版 XPlayer Link</string>
+    <string name="source_yadisk">Yandex 网盘</string>
+    <string name="source_mailru">Mail.ru 云盘</string>
+    <string name="source_removed">已移除</string>
+    <string name="pclink_last_connected">上次连接：%s</string>
+    <string name="pclink_just_now">刚刚</string>
 </resources>

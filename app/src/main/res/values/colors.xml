@@ -34,4 +34,11 @@
          and right blue until swapped. Bright enough for the dark remote, and neither is the accent. -->
     <color name="swap_eyes_red">#FF5252</color>
     <color name="swap_eyes_blue">#448AFF</color>
+    <!-- Lists of sources and computers: icon tiles and states. -->
+    <color name="source_network">#8FD3FF</color>
+    <color name="pc_online">#6FE3A0</color>
+    <color name="tile_accent">#29BB86FC</color>
+    <color name="tile_network">#248FD3FF</color>
+    <color name="tile_muted">#1FA7A2C9</color>
+    <color name="tile_danger">#24FF8A8F</color>
 </resources>

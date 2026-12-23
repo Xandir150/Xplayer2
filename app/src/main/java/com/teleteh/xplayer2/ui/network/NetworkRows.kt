@@ -1,0 +1,77 @@
+package com.teleteh.xplayer2.ui.network
+
+import androidx.annotation.StringRes
+import com.teleteh.xplayer2.R
+import com.teleteh.xplayer2.data.network.NetworkItem
+import com.teleteh.xplayer2.ui.util.CardPosition
+
+/** How a source or a folder answers to being opened. */
+internal enum class RowState { IDLE, CONNECTING, UNREACHABLE, FAILED }
+
+/** A line of the Network list. */
+internal sealed class NetworkRow {
+    data class Header(@StringRes val title: Int, val searching: Boolean = false) : NetworkRow()
+    /** Why a section is empty. */
+    data class Note(@StringRes val text: Int) : NetworkRow()
+    data class Source(
+        val item: NetworkItem,
+        val place: CardPosition,
+        val state: RowState = RowState.IDLE,
+    ) : NetworkRow()
+    data class AddFolder(val place: CardPosition) : NetworkRow()
+}
+
+/** The first screen: what the user saved, and what else there is (found nearby, links). */
+internal data class NetworkSections(val mine: List<NetworkRow>, val others: List<NetworkRow>)
+
+/**
+ * Sorts the sources into their sections. [items] are the saved shares, the servers found on the
+ * network and the saved links; [searching] is whether the search for servers still goes on, and
+ * [allowed] whether the system lets us search at all.
+ */
+internal fun sourceSections(
+    items: List<NetworkItem>,
+    searching: Boolean,
+    allowed: Boolean,
+    state: (NetworkItem) -> RowState = { RowState.IDLE },
+): NetworkSections {
+    fun card(sources: List<NetworkItem>, extra: Int = 0) = sources.mapIndexed { i, item ->
+        NetworkRow.Source(item, CardPosition.of(i, sources.size + extra), state(item))
+    }
+
+    val shares = items.filterIsInstance<NetworkItem.SmbShare>()
+    val mine = buildList {
+        add(NetworkRow.Header(R.string.network_my_folders))
+        addAll(card(shares, extra = 1))
+        add(NetworkRow.AddFolder(CardPosition.of(shares.size, shares.size + 1)))
+    }
+
+    val found = items.filter { it is NetworkItem.SmbServer || it is NetworkItem.DlnaDevice }
+    val links = items.filterIsInstance<NetworkItem.WebSource>()
+    val others = buildList {
+        add(NetworkRow.Header(R.string.network_found_nearby, searching = searching && allowed))
+        addAll(card(found))
+        if (found.isEmpty() && !searching && allowed) add(NetworkRow.Note(R.string.network_nothing_found))
+        if (!allowed) add(NetworkRow.Note(R.string.network_not_allowed))
+        if (links.isNotEmpty()) {
+            add(NetworkRow.Header(R.string.network_links))
+            addAll(card(links))
+        }
+    }
+    return NetworkSections(mine, others)
+}
+
+/** A folder of a share or of a media server: one card. */
+internal fun folderRows(
+    items: List<NetworkItem>,
+    state: (NetworkItem) -> RowState = { RowState.IDLE },
+): List<NetworkRow> = items.mapIndexed { i, item ->
+    NetworkRow.Source(item, CardPosition.of(i, items.size), state(item))
+}
+
+/** Whether nothing answered, as opposed to a server that answered and refused. */
+internal fun isUnreachable(error: Throwable): Boolean =
+    generateSequence(error) { e -> e.cause?.takeIf { it !== e } }.take(8).any {
+        it is java.net.SocketException || it is java.net.UnknownHostException ||
+            it is java.io.InterruptedIOException || it is jcifs.util.transport.TransportException
+    }

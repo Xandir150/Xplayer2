@@ -9,6 +9,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.view.FocusFinder
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -79,6 +80,7 @@ object Sbs3dDialog {
         private var title: CharSequence? = null
         private var message: CharSequence? = null
         private var view: View? = null
+        private var formSheet = false
         private var items: Array<out CharSequence>? = null
         private var itemListener: DialogInterface.OnClickListener? = null
         private var checkedItem = -1
@@ -92,6 +94,11 @@ object Sbs3dDialog {
         fun setMessage(m: CharSequence?) = apply { message = m }
         fun setMessage(resId: Int) = apply { message = context.getString(resId) }
         fun setView(v: View?) = apply { view = v }
+        /**
+         * A form with its own button to send it: a sheet on a normal screen, without the dialog's
+         * buttons; a mirrored dialog with them on an ultra-wide one.
+         */
+        fun setFormSheet(v: View) = apply { view = v; formSheet = true }
         fun setItems(labels: Array<out CharSequence>, l: DialogInterface.OnClickListener) =
             apply { items = labels; itemListener = l }
         /** As [setItems], with the choice in force at [checked]. */
@@ -143,7 +150,16 @@ object Sbs3dDialog {
             // A sheet has no buttons: a swipe, Back and a tap outside are its "Cancel".
             items != null && view == null && message == null && positive == null &&
                 negative?.second == null -> showSheet()
-            mirrored -> showMirrored()
+            mirrored -> {
+                // Above the keyboard drawn into the card, a long form has to scroll.
+                if (formSheet) {
+                    view = FormScrollView(context).apply { addView(view) }
+                    // A remote works these glasses, on a phone too: the default highlight is hard to see.
+                    view?.let { TvFocus.applyToButtons(it) }
+                }
+                showMirrored()
+            }
+            formSheet -> showForm()
             else -> showSystem()
         }
 
@@ -154,6 +170,18 @@ object Sbs3dDialog {
             }
             sheet.setOnCancelListener(onCancel)
             sheet.setOnDismissListener(onDismiss)
+            sheet.show()
+            return sheet
+        }
+
+        private fun showForm(): Dialog {
+            val form = checkNotNull(view)
+            val sheet = ChoiceSheet(context, title, mirrored)
+            sheet.addForm(form, firstEditText(form))
+            sheet.setOnCancelListener(onCancel)
+            sheet.setOnDismissListener(onDismiss)
+            TvFocus.prepareFields(form)
+            if (TvFocus.isTelevision(context)) TvFocus.applyToButtons(form)
             sheet.show()
             return sheet
         }
@@ -317,5 +345,19 @@ object Sbs3dDialog {
             (firstFocus ?: view?.let { firstEditText(it) })?.let { start -> start.post { start.requestFocus() } }
             return dialog
         }
+    }
+}
+
+/**
+ * A form above the drawn keyboard. Up and down stay in it while it has somewhere to go: the arrows
+ * are measured from the cursor of a field, so the keys under the form would win over its buttons,
+ * and a remote would never get to them.
+ */
+private class FormScrollView(context: Context) : ScrollView(context) {
+    override fun focusSearch(focused: View?, direction: Int): View? {
+        if (focused != null && focused !== this && (direction == View.FOCUS_UP || direction == View.FOCUS_DOWN)) {
+            FocusFinder.getInstance().findNextFocus(this, focused, direction)?.let { return it }
+        }
+        return super.focusSearch(focused, direction)
     }
 }

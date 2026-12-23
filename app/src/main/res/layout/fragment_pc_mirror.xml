@@ -4,7 +4,7 @@
      Two states, exactly one visible at a time:
        * a session running — a short card saying so, with the way back to its remote;
        * nothing running — the computers this phone is already paired with, one tap each, and
-         a floating add button for a new one.
+         the way to add a new one.
 
      What a session *is* — frames, bitrate, sound, the debugging door — is not here. That belongs to
      the remote (PcLinkRemoteActivity), which is what the user is holding while it runs; keeping a
@@ -13,8 +13,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:padding="12dp">
+    android:orientation="vertical">
 
     <!-- ============================ a session is running ============================ -->
     <!-- It scrolls: in a low window the floating bar would cover the lower button. -->
@@ -25,6 +24,9 @@
         android:layout_weight="1"
         android:clipToPadding="false"
         android:focusable="false"
+        android:paddingStart="16dp"
+        android:paddingTop="12dp"
+        android:paddingEnd="16dp"
         android:tag="barPadding"
         android:visibility="gone">
 
@@ -33,10 +35,11 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:visibility="gone"
-            app:cardCornerRadius="14dp"
+            app:cardBackgroundColor="@color/rc_row"
+            app:cardCornerRadius="20dp"
             app:cardElevation="0dp"
             app:strokeWidth="1dp"
-            app:strokeColor="?attr/colorControlHighlight">
+            app:strokeColor="@color/rc_outline">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -87,128 +90,81 @@
     </ScrollView>
 
     <!-- ============================ nothing running: the way in ============================ -->
-    <LinearLayout
+    <FrameLayout
         android:id="@+id/boxIdle"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1"
-        android:orientation="vertical">
+        android:layout_weight="1">
 
-        <!-- Same construction as item_pc_server.xml (circle + two lines), so it must sit on the
-             same column as the rows below it: 12dp here, inside the root's 12dp, puts its circle
-             at 24dp — where an unpadded RecyclerView puts every row's own 12dp padding. -->
-        <LinearLayout
-            android:id="@+id/boxIdleHeader"
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/rvPairedPcs"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:paddingStart="12dp"
-            android:paddingEnd="12dp"
-            android:paddingBottom="8dp">
+            android:layout_height="match_parent"
+            android:clipToPadding="false"
+            android:paddingStart="16dp"
+            android:paddingTop="4dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="16dp"
+            android:tag="barPadding" />
 
-            <FrameLayout
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:layout_marginEnd="12dp">
-
-                <ImageView
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:scaleType="centerInside"
-                    android:importantForAccessibility="no"
-                    android:src="@drawable/bg_circle_pclink" />
-
-                <ImageView
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:padding="8dp"
-                    android:scaleType="centerInside"
-                    android:importantForAccessibility="no"
-                    android:src="@drawable/ic_pclink_24" />
-            </FrameLayout>
+        <!-- No computer yet. Starts gone so that it does not flash at everyone while the store is
+             read off the main thread. -->
+        <ScrollView
+            android:id="@+id/emptyPcs"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipToPadding="false"
+            android:fillViewport="true"
+            android:focusable="false"
+            android:tag="barPadding"
+            android:visibility="gone">
 
             <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:orientation="vertical">
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/pclink_title"
-                    android:textSize="16sp"
-                    android:textColor="?android:attr/textColorPrimary" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/pclink_row_subtitle"
-                    android:textSize="12sp"
-                    android:textColor="?android:attr/textColorSecondary" />
-            </LinearLayout>
-        </LinearLayout>
-
-        <TextView
-            android:id="@+id/tvPairedLabel"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingStart="12dp"
-            android:paddingEnd="12dp"
-            android:paddingTop="4dp"
-            android:paddingBottom="4dp"
-            android:text="@string/pclink_paired_label"
-            android:textSize="12sp"
-            android:textColor="?android:attr/textColorSecondary" />
-
-        <FrameLayout
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1">
-
-            <androidx.recyclerview.widget.RecyclerView
-                android:id="@+id/rvPairedPcs"
-                android:tag="barPadding"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:clipToPadding="false"
-                android:paddingBottom="88dp" />
-
-            <!-- Not @string/pclink_empty: that one tells the user to start XPlayer Link on the PC
-                 and wait, which is true on the connect screen (a discovery list) and impossible
-                 here — this list is the pairing store, and only the ceremony writes to it.
-                 Starts gone so it doesn't flash that line at everyone while loadPairings() reads
-                 the store off the IO dispatcher; showPairings() turns it on when the store is
-                 really empty. -->
-            <TextView
-                android:id="@+id/tvEmpty"
-                android:tag="barPadding"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_gravity="center_vertical"
                 android:gravity="center"
-                android:padding="24dp"
-                android:visibility="gone"
-                android:text="@string/pclink_paired_empty"
-                android:textSize="13sp"
-                android:textColor="?android:attr/textColorSecondary" />
-            <com.google.android.material.floatingactionbutton.FloatingActionButton
-                android:id="@+id/btnFindPc"
-                android:tag="barMargin"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="bottom|end"
-                android:layout_margin="4dp"
-                android:contentDescription="@string/pclink_add_pc"
-                android:tooltipText="@string/pclink_add_pc"
-                android:focusable="true"
-                android:focusableInTouchMode="false"
-                app:srcCompat="@drawable/ic_add_24"
-                app:tint="?attr/colorOnPrimary"
-                app:backgroundTint="?attr/colorPrimary" />
-        </FrameLayout>
+                android:orientation="vertical"
+                android:padding="24dp">
 
+                <ImageView
+                    android:layout_width="112dp"
+                    android:layout_height="112dp"
+                    android:background="@drawable/bg_empty_tile"
+                    android:importantForAccessibility="no"
+                    android:padding="28dp"
+                    android:src="@drawable/ic_computer_24"
+                    app:tint="@color/brand_accent" />
 
-    </LinearLayout>
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnFindPc"
+                    style="@style/Widget.XPlayer.PillButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minHeight="56dp"
+                    android:layout_marginTop="28dp"
+                    android:focusable="true"
+                    android:focusableInTouchMode="false"
+                    android:paddingStart="32dp"
+                    android:paddingEnd="32dp"
+                    android:tag="pill"
+                    android:text="@string/pclink_add_pc"
+                    app:icon="@drawable/ic_add_24" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnGetLink"
+                    style="@style/Widget.MaterialComponents.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="28dp"
+                    android:focusable="true"
+                    android:focusableInTouchMode="false"
+                    android:letterSpacing="0"
+                    android:minHeight="48dp"
+                    android:text="@string/pclink_get_link"
+                    android:textAllCaps="false"
+                    app:icon="@drawable/ic_open_in_new_24"
+                    app:iconGravity="textEnd" />
+            </LinearLayout>
+        </ScrollView>
+    </FrameLayout>
 </LinearLayout>

@@ -112,10 +112,6 @@
 
     <!-- Network -->
     <string name="network_enter_url">Enlace</string>
-    <string name="network_open">Abrir</string>
-    <string name="network_add_share">Agregar recurso compartido</string>
-    <string name="network_smb_name">Nombre</string>
-    <string name="network_smb_uri">smb://servidor/recurso</string>
     <string name="network_smb_user">Usuario (opcional)</string>
     <string name="network_smb_password">Contraseña</string>
     <string name="network_smb_domain">Dominio (opcional)</string>
@@ -124,22 +120,17 @@
     <string name="shared_one_of">Abriendo uno de los archivos compartidos</string>
     <string name="shared_nothing">No hay ningún video ni enlace en lo que compartió</string>
     <string name="playback_page_failure">No hay ningún video en este enlace. Copie el enlace del propio video.</string>
-    <string name="network_searching">Buscando servidores multimedia y carpetas compartidas en la red…</string>
-    <string name="network_nothing_found">No se encontró nada en la red. Compruebe que el servidor está encendido y en la misma red, o toque + para agregar un recurso compartido.</string>
+    <string name="network_nothing_found">No se encontró nada. Compruebe que el servidor está encendido y en la misma red.</string>
     <string name="network_not_allowed">XPlayer2 no tiene permiso para usar la red local. Concédalo en los ajustes del teléfono: Aplicaciones, XPlayer2, Permisos.</string>
     <string name="smb_login_forgotten">Acceso guardado eliminado</string>
-    <string name="smb_open_failed">No se puede abrir el recurso compartido: %s</string>
     <string name="network_enter_url_error">Introduzca una URL primero</string>
     <string name="network_url_invalid">URL no válida</string>
     <string name="network_open_failed">No se pudo abrir: %1$s</string>
-    <string name="dlna_not_found">DLNA: ContentDirectory no encontrado</string>
-    <string name="dlna_browse_failed">Error DLNA browse: %1$s</string>
     <string name="dlna_list_truncated">La carpeta es demasiado grande; se muestran solo las primeras entradas</string>
     <string name="list_incomplete">No se pudo cargar parte de la carpeta; la lista está incompleta</string>
 
     <!-- PC Link (transmisión del escritorio del PC a las gafas) -->
     <string name="pclink_title">PC Link</string>
-    <string name="pclink_row_subtitle">Transmita la pantalla de su PC</string>
     <string name="pclink_manual_ip_hint">IP del PC</string>
     <string name="pclink_connect">Conectar</string>
     <string name="pclink_discovered_label">Detectado en su red</string>
@@ -198,9 +189,7 @@
     <string name="pclink_audio_none">Este PC no está enviando sonido</string>
 
     <!-- La pestaña PC-Mirror: los equipos con los que este teléfono ya está emparejado. -->
-    <string name="pclink_paired_label">Sus equipos</string>
     <string name="pclink_paired_no_address">Dirección aún no registrada</string>
-    <string name="pclink_paired_empty">Aún no hay equipos — toca + para añadir uno</string>
     <string name="pclink_paired_unreachable">No se pudo conectar con ese equipo. Compruebe que XPlayer Link esté en ejecución en él.</string>
     <string name="pclink_open_remote">Abrir el control remoto</string>
 
@@ -273,19 +262,16 @@
     <string name="pclink_forgotten">Se olvidó «%1$s»</string>
 
     <!-- Common -->
-    <string name="common_add">Agregar</string>
+    <string name="common_add">Añadir</string>
     <string name="common_cancel">Cancelar</string>
     <string name="delete">Eliminar</string>
     <string name="recent_deleted">Eliminado</string>
     <string name="recent_delete_confirm">¿Quitar de recientes?</string>
     <string name="recent_hold_hint">Mantén pulsado OK sobre una película para quitarla de la lista</string>
-    <string name="source_delete_confirm">¿Eliminar «%1$s»?</string>
-    <string name="smb_login_delete_confirm">¿Eliminar el acceso guardado de %1$s?</string>
     <string name="undo">Deshacer</string>
     <string name="stop">Detener</string>
 
     <!-- Errors / status -->
-    <string name="error_invalid_input">Verifique los datos</string>
     <string name="loading_stream">Cargando video…</string>
     <string name="stream_extraction_failed">Error al extraer el flujo de video</string>
     <string name="file_unavailable">Archivo no disponible. Selecciónelo de nuevo.</string>
@@ -398,4 +384,35 @@
     <string name="remote_screen_3dof">Pantalla en 3DoF</string>
     <string name="remote_boost">Aumento de volumen, dB</string>
     <string name="remote_more">Más</string>
+    <string name="files_on_this_phone">En este teléfono</string>
+    <string name="files_on_this_device">En este dispositivo</string>
+    <string name="network_open_link">Abrir enlace</string>
+    <string name="network_my_folders">Mis carpetas</string>
+    <string name="network_add_folder">Añadir carpeta de red</string>
+    <string name="network_found_nearby">Cerca de ti</string>
+    <string name="network_links">Enlaces</string>
+    <string name="network_searching_short">Buscando</string>
+    <string name="network_media_server">Servidor multimedia</string>
+    <string name="network_connecting">Conectando…</string>
+    <string name="network_unreachable">No responde. ¿Está encendido?</string>
+    <string name="network_folder_failed">No se puede abrir esta carpeta</string>
+    <string name="network_retry">Reintentar</string>
+    <string name="network_options">Opciones de %1$s</string>
+    <string name="source_remove">Quitar</string>
+    <string name="smb_login_remove">Quitar el inicio de sesión guardado</string>
+    <string name="smb_name_optional">Nombre (opcional)</string>
+    <string name="smb_guest">Invitado</string>
+    <string name="smb_with_password">Con contraseña</string>
+    <string name="smb_username">Usuario</string>
+    <string name="smb_address_error">Escriba una dirección como smb://server/share</string>
+    <string name="smb_username_error">Escriba un usuario</string>
+    <string name="pclink_online">En línea</string>
+    <string name="pclink_looking">Buscando…</string>
+    <string name="pclink_other_computers">Otros ordenadores</string>
+    <string name="pclink_get_link">XPlayer Link para su ordenador</string>
+    <string name="source_yadisk">Yandex Disk</string>
+    <string name="source_mailru">Nube de Mail.ru</string>
+    <string name="source_removed">Quitado</string>
+    <string name="pclink_last_connected">Última conexión: %s</string>
+    <string name="pclink_just_now">Ahora mismo</string>
 </resources>
