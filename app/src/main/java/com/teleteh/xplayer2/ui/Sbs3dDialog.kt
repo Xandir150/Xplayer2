@@ -147,7 +147,11 @@ object Sbs3dDialog {
         private fun showDialog(): Dialog = when {
             mirrored -> {
                 // Above the keyboard drawn into the card, a long form has to scroll.
-                if (formSheet) view = ScrollView(context).apply { addView(view) }
+                if (formSheet) {
+                    view = ScrollView(context).apply { addView(view) }
+                    // The same rings as on the sheet: the default highlight is hard to see.
+                    view?.let { if (TvFocus.isTelevision(context)) TvFocus.applyToButtons(it) }
+                }
                 showMirrored()
             }
             formSheet -> showForm()

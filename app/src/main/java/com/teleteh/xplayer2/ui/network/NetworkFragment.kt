@@ -711,6 +711,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
         // It may be the very source that is being opened. And the shares also stand above the folders
         // of a media server: from there the list goes back to the sources.
         navigation.reset()
+        connectingKey = null
         clearDlna()
         updateBack()
         rebuildInitialList()
