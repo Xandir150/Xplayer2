@@ -1,7 +1,9 @@
 package com.teleteh.xplayer2.ui
 
+import android.app.Activity
 import android.app.Dialog
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.DialogInterface
 import android.graphics.Color
 import android.graphics.Typeface
@@ -23,6 +25,7 @@ import com.google.android.material.button.MaterialButton
 import com.teleteh.xplayer2.ui.sheet.ChoiceSheet
 import com.google.android.material.color.MaterialColors
 import com.teleteh.xplayer2.ui.util.TvFocus
+import java.lang.ref.WeakReference
 
 /**
  * An alert dialog that is readable on a glasses panel in 3D mode.
@@ -40,6 +43,33 @@ object Sbs3dDialog {
     fun isUltraWide(context: Context): Boolean {
         val m = context.resources.displayMetrics
         return m.heightPixels > 0 && m.widthPixels.toFloat() / m.heightPixels >= 3.2f
+    }
+
+    /** A choice in a dialog: an item of its list or one of its buttons. */
+    class Choice(val label: CharSequence, val press: () -> Unit)
+
+    /**
+     * A dialog as the menu in the glasses repeats it, see [com.teleteh.xplayer2.ui.glasses.HeadMenu].
+     * No [choices] when the dialog has a form or a code to compare: that is done on the phone.
+     */
+    class Shown(
+        val dialog: Dialog, val title: CharSequence?, val message: CharSequence?,
+        val choices: List<Choice>, val start: Int,
+    )
+
+    // Weak: the window of the dialog holds it, so that a closed one does not keep its activity.
+    private val shown = ArrayList<WeakReference<Shown>>()
+
+    /** The dialog on top of [activity], if there is one. */
+    fun shownOver(activity: Activity): Shown? {
+        shown.removeAll { it.get()?.dialog?.isShowing != true }
+        return shown.lastOrNull { activityOf(it.get()?.dialog?.context) === activity }?.get()
+    }
+
+    private fun activityOf(context: Context?): Activity? {
+        var c = context
+        while (c is ContextWrapper) { if (c is Activity) return c; c = c.baseContext }
+        return null
     }
 
     fun builder(context: Context, mirrored: Boolean = isUltraWide(context)) = Builder(context, mirrored)
@@ -87,7 +117,28 @@ object Sbs3dDialog {
             return null
         }
 
-        fun show(): Dialog = when {
+        fun show(): Dialog = showDialog().also { dialog ->
+            val info = Shown(dialog, title, message, choices(dialog), checkedItem.coerceAtLeast(0))
+            dialog.window?.decorView?.setTag(R.id.tag_shown_dialog, info)
+            shown.removeAll { it.get()?.dialog?.isShowing != true }
+            shown.add(WeakReference(info))
+        }
+
+        private fun choices(dialog: Dialog): List<Choice> {
+            if (view != null) return emptyList()
+            fun choice(label: CharSequence, which: Int, listener: DialogInterface.OnClickListener?) = Choice(label) {
+                if (dialog.isShowing) {
+                    listener?.onClick(dialog, which)
+                    dialog.dismiss()
+                }
+            }
+            return items.orEmpty().mapIndexed { i, label -> choice(label, i, itemListener) } + listOfNotNull(
+                negative?.let { choice(it.first, DialogInterface.BUTTON_NEGATIVE, it.second) },
+                positive?.let { choice(it.first, DialogInterface.BUTTON_POSITIVE, it.second) },
+            )
+        }
+
+        private fun showDialog(): Dialog = when {
             mirrored -> showMirrored()
             // A sheet has no buttons: a swipe, Back and a tap outside are its "Cancel".
             items != null && view == null && message == null && positive == null &&

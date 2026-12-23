@@ -70,7 +70,13 @@ class HeadLean {
             restStill(nowMs)
             return null
         }
-        val dt = (nowMs - lastMs).coerceIn(0L, 200L)
+        // Nobody saw the head for a moment (one screen gave way to another): the usual place is still
+        // the same, but a hold has to be done in full on this side of it.
+        if (nowMs - lastMs > MAX_GAP_MS) {
+            clearHold()
+            restStill(nowMs)
+        }
+        val dt = (nowMs - lastMs).coerceIn(0L, MAX_GAP_MS)
         lastMs = nowMs
         lean = leanFrom(restGyro, restGravity)
         if (abs(gyro - stillGyro) > STILL_DEG || abs(gravity - stillGravity) > STILL_DEG) restStill(nowMs)
@@ -175,6 +181,7 @@ class HeadLean {
         const val MAX_DEG = 60f
         const val BUSY_DEG = 8f
         const val HOLD_MS = 600L
+        const val MAX_GAP_MS = 200L
         const val STILL_DEG = 6f
         /** How long after coming back the place left behind still counts as usual. */
         const val VISIT_MS = 10_000L

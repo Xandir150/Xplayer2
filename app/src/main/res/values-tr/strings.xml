@@ -132,7 +132,7 @@
     <!-- PC Link (PC -> glasses desktop streaming) -->
     <string name="pclink_title">PC Link</string>
     <string name="pclink_row_subtitle">Bilgisayarınızın ekranını yayınlayın</string>
-    <string name="pclink_manual_ip_hint">PC IP</string>
+    <string name="pclink_manual_ip_hint">Bilgisayarın IP adresi</string>
     <string name="pclink_connect">Bağlan</string>
     <string name="pclink_discovered_label">Ağınızda bulunanlar</string>
     <string name="pclink_refresh">Yenile</string>
@@ -366,6 +366,8 @@
 
     <!-- The menu in the glasses, controlled with the head -->
     <string name="head_menu_wait">Telefonda bir film seçin</string>
+    <string name="head_menu_phone">Telefonda devam edin</string>
+    <string name="head_menu_loading">Yükleniyor…</string>
     <string name="head_scroll">Kaydır</string>
     <string name="head_tabs">Sekmeler</string>
     <string name="head_start">Başlat</string>

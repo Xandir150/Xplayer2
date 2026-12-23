@@ -25,6 +25,8 @@ import com.teleteh.xplayer2.data.network.WebSourceStore
 import com.teleteh.xplayer2.data.network.WebSourceType
 import com.teleteh.xplayer2.player.InternalLaunch
 import com.teleteh.xplayer2.player.PlayerActivity
+import com.teleteh.xplayer2.ui.glasses.HeadMenu
+import com.teleteh.xplayer2.ui.glasses.VideoListPage
 import com.teleteh.xplayer2.util.VideoStreamExtractor
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -60,6 +62,7 @@ class VkClubActivity : AppCompatActivity() {
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         supportActionBar?.title = intent.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() } ?: "VK"
         toolbar.setNavigationOnClickListener { finish() }
+        HeadMenu.attach(this, VideoListPage(this))
 
         rememberUrl = intent.getStringExtra(EXTRA_REMEMBER_URL)?.takeIf { it.isNotBlank() }
         rememberType = if (!intent.getStringExtra(EXTRA_PLAYLIST_ID).isNullOrBlank())

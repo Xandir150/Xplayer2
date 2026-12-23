@@ -36,7 +36,7 @@ import com.teleteh.xplayer2.ui.SbsMirrorLayout
 /**
  * The menu in the glasses, controlled with the head, shown while the user is in the main section.
  * It renders the phone's current list and highlights the selected row; the phone stays the single
- * source of truth, and MainActivity pushes the state via [render].
+ * source of truth, and [com.teleteh.xplayer2.ui.glasses.HeadMenu] pushes the state via [render].
  *
  * The list, the gestures and the hints are there only while the glasses really send head readings
  * ([setHeadControl]). Without them one line says to choose on the phone: showing nothing would let
@@ -50,16 +50,23 @@ import com.teleteh.xplayer2.ui.SbsMirrorLayout
 class MenuMirrorPresentation(
     context: Context,
     display: Display,
+    /** Whether turning the head changes the page, and is worth a hint. */
+    private val turns: Boolean = true,
     /** The latest readings [gx,gy,gz, ax,ay,az, tempRaw], for the temperature, or null. */
     private val imuProvider: (() -> FloatArray?)? = null,
 ) : Presentation(context, display) {
 
-    /** One menu row: primary [title], optional [subtitle], optional source [iconRes] and [chip]. */
+    /**
+     * One menu row: primary [title], optional [subtitle], source [iconRes] and [chip]. [picture] is the
+     * one the phone shows for the row, a frame of the video when it is [wide].
+     */
     data class Row(
         val title: String,
         val subtitle: String? = null,
         val iconRes: Int? = null,
         val chip: String? = null,
+        val picture: Drawable? = null,
+        val wide: Boolean = false,
     )
 
     /** The activity's: the display's own context does not know the language chosen for this app. */
@@ -69,17 +76,18 @@ class MenuMirrorPresentation(
     private var listView: LinearLayout? = null
     private var scrollView: ScrollView? = null
     private var menuView: View? = null
-    private var waitView: View? = null
+    private var noteView: TextView? = null
+    private var waitView: TextView? = null
     private var selectedView: View? = null
     private var headControl = false
     private var started = false
 
     // Last state pushed before the views existed; applied once in onCreate.
-    private var pendingTitle: String? = null
-    private var pendingRows: List<Row> = emptyList()
-    private var pendingSelected: Int = -1
-    private var hasPending = false
-    private var shown: Triple<String?, List<Row>, Int>? = null
+    private var pending: State? = null
+    private var shown: State? = null
+    private var waitText = R.string.head_menu_wait
+
+    private data class State(val title: String?, val rows: List<Row>, val selected: Int, val note: String?)
 
     // --- Status bar (gesture flash + temp/battery) ---
     private var gestureView: TextView? = null
@@ -127,7 +135,8 @@ class MenuMirrorPresentation(
         }
         hideSystemBars()
         applyHeadControl()
-        if (hasPending) { render(pendingTitle, pendingRows, pendingSelected); hasPending = false }
+        pending?.let { draw(it) }
+        pending = null
     }
 
     override fun onStart() {
@@ -172,25 +181,46 @@ class MenuMirrorPresentation(
         sv.scrollTo(0, (sel.top - sv.height / 3).coerceAtLeast(0))
     }
 
-    /** Push the current list + highlighted index: at any time, and as often as wanted. */
-    fun render(title: String?, rows: List<Row>, selectedIndex: Int) {
-        val list = listView
-        if (list == null) {
-            pendingTitle = title; pendingRows = rows; pendingSelected = selectedIndex; hasPending = true
-            return
-        }
-        val state = Triple(title, rows, selectedIndex)
-        if (state == shown) return
+    /** What to say instead of the menu while there are no head readings. */
+    fun setWaitText(text: Int) {
+        if (text == waitText) return
+        waitText = text
+        waitView?.text = texts.getString(text)
+    }
+
+    /**
+     * Push the current list + highlighted index: at any time, and as often as wanted. [note] is said
+     * over the rows.
+     */
+    fun render(title: String?, rows: List<Row>, selectedIndex: Int, note: String? = null) {
+        val state = State(title, rows, selectedIndex, note)
+        if (listView == null) pending = state else draw(state)
+    }
+
+    private fun draw(state: State) {
+        val list = listView ?: return
+        val before = shown
+        if (state == before) return
         shown = state
-        titleView?.text = title ?: ""
-        list.removeAllViews()
+        titleView?.text = state.title ?: ""
+        noteView?.text = state.note
+        noteView?.visibility = if (state.note.isNullOrBlank()) View.GONE else View.VISIBLE
+        // With nothing under it, it is what the screen is about. A whole instruction has to fit.
+        val size = if (state.rows.isEmpty()) 52 else if ((state.note?.length ?: 0) > LONG_NOTE) 30 else 40
+        noteView?.setTextSize(TypedValue.COMPLEX_UNIT_PX, u(size).toFloat())
         rowFill = null
-        val ctx = list.context
         selectedView = null
-        rows.forEachIndexed { i, row ->
-            val selected = i == selectedIndex
-            val rowView = buildRow(ctx, row, selected)
-            list.addView(rowView)
+        // A nod changes two rows of what can be a long history.
+        val same = before != null && before.rows == state.rows
+        if (!same) list.removeAllViews()
+        state.rows.forEachIndexed { i, row ->
+            val selected = i == state.selected
+            if (same) {
+                if (!selected && i != before?.selected) return@forEachIndexed
+                list.removeViewAt(i)
+            }
+            val rowView = buildRow(list.context, row, selected)
+            list.addView(rowView, i)
             if (selected) selectedView = rowView
         }
         applyHold()
@@ -281,6 +311,12 @@ class MenuMirrorPresentation(
         }
         statusView = text(34, TEXT_DIM).also { top.addView(it) }
 
+        noteView = text(40, TEXT_HOW).apply {
+            maxLines = 16
+            setLineSpacing(0f, 1.15f)
+            visibility = View.GONE
+        }
+
         // On every layout, so it also holds for rows that came while the menu was hidden.
         listView = column().apply {
             addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> showSelected() }
@@ -296,11 +332,12 @@ class MenuMirrorPresentation(
         val menu = column().apply {
             setPadding(u(50), u(40), u(50), u(36))
             addView(top)
+            addView(noteView, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = u(28) })
             addView(scrollView, LinearLayout.LayoutParams(MATCH, 0, 1f).apply { topMargin = u(28); bottomMargin = u(24) })
             addView(buildHints())
         }
         val wait = text(60, TEXT).apply {
-            text = texts.getString(R.string.head_menu_wait)
+            text = texts.getString(waitText)
             maxLines = 2
             gravity = Gravity.CENTER
         }
@@ -332,7 +369,8 @@ class MenuMirrorPresentation(
         )
         row(
             hint(Hint.BACK, R.drawable.ic_head, R.string.head_back, R.string.head_back_how, -LEAN_DEG),
-            hint(Hint.TABS, R.drawable.ic_head_turn, R.string.head_tabs, R.string.head_tabs_how),
+            hint(Hint.TABS, R.drawable.ic_head_turn, R.string.head_tabs, R.string.head_tabs_how)
+                .apply { if (!turns) visibility = View.INVISIBLE },
         )
         return rows
     }
@@ -395,8 +433,25 @@ class MenuMirrorPresentation(
             })
         }
 
+        // A copy: the phone's list is drawing the same picture at this moment.
+        row.picture?.let { it.constantState?.newDrawable(ctx.resources) }?.let { picture ->
+            rootRow.addView(ShapeableImageView(ctx).apply {
+                shapeAppearanceModel = shapeAppearanceModel.toBuilder()
+                    .setAllCorners(CornerFamily.ROUNDED, u(12).toFloat())
+                    .build()
+                setImageDrawable(picture)
+                scaleType = if (row.wide) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.FIT_CENTER
+                layoutParams = LinearLayout.LayoutParams(u(if (row.wide) 192 else 108), u(108))
+                    .apply { marginEnd = u(28) }
+            })
+        }
+
         val textCol = column()
-        textCol.addView(text(52, if (selected) Color.WHITE else TEXT, bold = selected).apply { text = row.title })
+        textCol.addView(text(52, if (selected) Color.WHITE else TEXT, bold = selected).apply {
+            text = row.title
+            // Names of videos are long, and the end often tells them apart.
+            if (row.wide) maxLines = 2
+        })
         if (!row.subtitle.isNullOrBlank()) {
             textCol.addView(text(34, if (selected) TEXT else TEXT_DIM).apply {
                 text = row.subtitle
@@ -429,6 +484,8 @@ class MenuMirrorPresentation(
     }
 
     private companion object {
+        /** Characters. */
+        const val LONG_NOTE = 300
         const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
         const val STATUS_EVERY_MS = 1_000L

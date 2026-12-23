@@ -381,6 +381,8 @@
 
     <!-- The menu in the glasses, controlled with the head -->
     <string name="head_menu_wait">Elige una película en el teléfono</string>
+    <string name="head_menu_phone">Continúa en el teléfono</string>
+    <string name="head_menu_loading">Cargando…</string>
     <string name="head_scroll">Desplazar</string>
     <string name="head_tabs">Pestañas</string>
     <string name="head_start">Iniciar</string>

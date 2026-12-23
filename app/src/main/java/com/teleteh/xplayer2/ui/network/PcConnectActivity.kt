@@ -39,6 +39,8 @@ import com.teleteh.xplayer2.player.InternalLaunch
 import com.teleteh.xplayer2.player.PlayerActivity
 import com.teleteh.xplayer2.ui.Sbs3dDialog
 import com.teleteh.xplayer2.ui.SbsMirrorLayout
+import com.teleteh.xplayer2.ui.glasses.HeadMenu
+import com.teleteh.xplayer2.player.MenuMirrorPresentation
 import com.teleteh.xplayer2.ui.util.DisplayUtils
 import com.teleteh.xplayer2.ui.util.UndoBar
 import kotlinx.coroutines.CancellationException
@@ -136,6 +138,8 @@ class PcConnectActivity : AppCompatActivity() {
         supportActionBar?.title = getString(R.string.pclink_title)
         toolbar.setNavigationOnClickListener { finish() }
 
+        HeadMenu.attach(this, headMenuPage)
+
         tvEmpty = findViewById(R.id.tvEmpty)
         findViewById<TextView>(R.id.tvGetDesktopApp).setOnClickListener {
             runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(DESKTOP_APP_URL))) }
@@ -176,6 +180,27 @@ class PcConnectActivity : AppCompatActivity() {
         intent.getStringExtra(EXTRA_PCLINK_AUTOCONNECT_HOST)
             ?.takeIf { it.isNotBlank() }
             ?.let { probeAndConnect(it, R.string.pclink_paired_unreachable) }
+    }
+
+    /** The computers in the glasses. An address is typed, and a code compared, on the phone. */
+    private val headMenuPage = object : HeadMenu.Page {
+        override val title: CharSequence get() = getString(R.string.pclink_title)
+        override val waitText get() = R.string.head_menu_phone
+        override fun content(): View? =
+            findViewById<View>(R.id.foldBrowser).takeUnless { connectingOverlay.isShown }
+
+        override fun offers(control: View): Boolean =
+            control.parent is RecyclerView || control.id == R.id.btnRefresh
+
+        override fun row(control: View) = MenuMirrorPresentation.Row(
+            HeadMenu.labelOf(control), control.findViewById<TextView>(R.id.tvSubtitle)?.text?.toString()
+        )
+
+        override fun note(): CharSequence? = when {
+            connectingOverlay.isShown -> tvConnecting.text
+            tvEmpty.isShown -> tvEmpty.text
+            else -> null
+        }
     }
 
     override fun onStart() {
@@ -418,7 +443,7 @@ class PcConnectActivity : AppCompatActivity() {
                 connectTo(server)
             } else {
                 hideOverlay()
-                Toast.makeText(this, unreachableMessage, Toast.LENGTH_SHORT).show()
+                HeadMenu.tell(this, unreachableMessage)
             }
         }
     }
@@ -758,7 +783,7 @@ class PcConnectActivity : AppCompatActivity() {
                 // Two strings the app already has: the pairing is done, only the PC didn't answer.
                 val message = getString(R.string.pclink_paired_badge) + " · " +
                     getString(R.string.pclink_paired_unreachable)
-                Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                HeadMenu.tell(this, message, Toast.LENGTH_LONG)
                 connecting = false
                 hideOverlay()
                 refreshPairings()
@@ -832,7 +857,7 @@ class PcConnectActivity : AppCompatActivity() {
     }
 
     private fun toast(messageRes: Int) =
-        Toast.makeText(this, messageRes, Toast.LENGTH_LONG).show()
+        HeadMenu.tell(this, messageRes, Toast.LENGTH_LONG)
 
     /**
      * **PC Link requires the glasses**, and this is the door it is asked at.
