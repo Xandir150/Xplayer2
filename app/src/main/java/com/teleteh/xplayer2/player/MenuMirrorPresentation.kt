@@ -286,6 +286,9 @@ class MenuMirrorPresentation(
             addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> showSelected() }
         }
         scrollView = ScrollView(context).apply {
+            // The list on the phone has the focus. Here it would only put a grey box over the rows
+            // when a keyboard or a remote control is used.
+            isFocusable = false
             isVerticalScrollBarEnabled = false
             addView(listView)
         }
