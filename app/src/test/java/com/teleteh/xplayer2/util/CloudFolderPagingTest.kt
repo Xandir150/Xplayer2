@@ -46,4 +46,10 @@ class CloudFolderPagingTest {
             assertTrue(res.truncated)
         }
     }
+
+    @Test
+    fun theFilmsPictureIsTheLargeOneOfTheListsPreview() {
+        assertEquals("https://host/p?uid=0&size=XL&crop=0", YaDiskApi.largePreview("https://host/p?uid=0&size=S&crop=0"))
+        assertEquals("https://host/p", YaDiskApi.largePreview("https://host/p"))
+    }
 }

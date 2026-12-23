@@ -54,6 +54,7 @@ object YaDiskApi {
         val fileDirectUrl: String?,     // `file` of the single-file resource, if any
         val filePublicKey: String?,     // single-file resource's public_key (for quality streams)
         val filePath: String?,          // single-file resource's path ("/" typically)
+        val filePreview: String? = null,
         val entries: List<Entry>,       // folder contents when !isFile (dirs first, then videos)
         val folderName: String? = null, // the folder's own display name on Yandex Disk (when !isFile)
         val truncated: Boolean = false, // a later page failed, so [entries] is only the beginning
@@ -69,6 +70,9 @@ object YaDiskApi {
                 host == "disk.yandex.kz" || host == "disk.yandex.by" ||
                 host == "disk.360.yandex.ru" || host == "disk.360.yandex.com"
     }
+
+    /** The same picture 800 pixels wide: the lists get a small one. */
+    fun largePreview(url: String): String = url.replace(Regex("([?&]size=)[^&]*"), "$1XL")
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
@@ -118,6 +122,7 @@ object YaDiskApi {
                 fileDirectUrl = root.optString("file").takeIf { it.isNotBlank() },
                 filePublicKey = root.optString("public_key").takeIf { it.isNotBlank() },
                 filePath = root.optString("path").takeIf { it.isNotBlank() } ?: "/",
+                filePreview = root.optString("preview").takeIf { it.isNotBlank() },
                 entries = emptyList(),
             )
         }
