@@ -80,6 +80,7 @@
             android:layout_height="match_parent">
 
             <LinearLayout
+                android:id="@+id/boxReadout"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
@@ -476,8 +477,8 @@
                         android:minHeight="52dp"
                         android:orientation="horizontal"
                         android:gravity="center_vertical"
-                        android:paddingStart="4dp"
-                        android:paddingEnd="4dp"
+                        android:paddingStart="18dp"
+                        android:paddingEnd="12dp"
                         android:background="@drawable/rc_row_background"
                         android:foreground="@drawable/tv_focus_ring"
                         android:clickable="true"
@@ -496,7 +497,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:layout_marginStart="4dp"
+                            android:layout_marginStart="14dp"
                             android:textColor="@color/rc_on_surface"
                             android:textSize="15sp"
                             android:text="@string/pclink_audio_to_glasses" />
@@ -555,8 +556,8 @@
                             android:minHeight="52dp"
                             android:orientation="horizontal"
                             android:gravity="center_vertical"
-                            android:paddingStart="4dp"
-                            android:paddingEnd="4dp"
+                            android:paddingStart="18dp"
+                            android:paddingEnd="12dp"
                             android:background="@drawable/rc_row_background"
                             android:foreground="@drawable/tv_focus_ring"
                             android:clickable="true"
@@ -575,7 +576,7 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:layout_marginStart="4dp"
+                                android:layout_marginStart="14dp"
                                 android:textColor="@color/rc_on_surface"
                                 android:textSize="15sp"
                                 android:text="@string/pclink_input_control" />
@@ -602,8 +603,8 @@
                             android:layout_marginTop="6dp"
                             android:orientation="horizontal"
                             android:gravity="center_vertical"
-                            android:paddingStart="4dp"
-                            android:paddingEnd="4dp"
+                            android:paddingStart="18dp"
+                            android:paddingEnd="12dp"
                             android:background="@drawable/rc_row_background"
                             android:foreground="@drawable/tv_focus_ring"
                             android:clickable="true"
@@ -621,7 +622,7 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:layout_marginStart="4dp"
+                                android:layout_marginStart="14dp"
                                 android:textColor="@color/rc_on_surface"
                                 android:textSize="15sp"
                                 android:text="@string/pclink_input_absolute" />

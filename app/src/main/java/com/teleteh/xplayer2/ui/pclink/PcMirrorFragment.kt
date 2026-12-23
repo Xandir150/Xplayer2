@@ -9,6 +9,7 @@ import android.text.format.DateUtils
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.fragment.app.Fragment
@@ -31,6 +32,7 @@ import com.teleteh.xplayer2.ui.network.PcLinkDiscoverySource
 import com.teleteh.xplayer2.ui.network.RealPcLinkDiscoverySource
 import com.teleteh.xplayer2.ui.util.SwipeToDelete
 import com.teleteh.xplayer2.ui.util.TvFocus
+import com.teleteh.xplayer2.ui.util.EmptyPage
 import com.teleteh.xplayer2.ui.util.UndoBar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -105,6 +107,7 @@ class PcMirrorFragment : Fragment() {
         tvServerName = view.findViewById(R.id.tvServerName)
         tvLinkState = view.findViewById(R.id.tvLinkState)
         emptyPcs = view.findViewById(R.id.emptyPcs)
+        EmptyPage.keepButtonsInSight(emptyPcs as ScrollView, view.findViewById(R.id.ivPcsEmpty))
         recycler = view.findViewById(R.id.rvPairedPcs)
 
         adapter = PcListAdapter(
@@ -120,7 +123,7 @@ class PcMirrorFragment : Fragment() {
         SwipeToDelete.attach(
             recycler,
             requireActivity().findViewById(R.id.viewPager),
-            // Not the large card: a swipe over it is how one gets to the next tab. It has "⋮".
+            // Not the large card: a swipe over it is how one gets to the next tab. It has a trash button.
             canDelete = { adapter.currentList.getOrNull(it) is PcRow.Other },
         ) { position -> adapter.pairingAt(position)?.let(::forget) }
 
@@ -347,6 +350,7 @@ class PcMirrorFragment : Fragment() {
             UndoBar.show(
                 activity, recycler, position, text,
                 whenEmpty = { view?.findViewById(R.id.btnFindPc) },
+                emptyPage = view?.findViewById(R.id.emptyPcs),
                 undo = { shown ->
                     activity.lifecycleScope.launch {
                         withContext(Dispatchers.IO) { store.restore(pairing.serverId, forgotten) }

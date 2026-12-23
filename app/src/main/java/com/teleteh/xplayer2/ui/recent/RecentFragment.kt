@@ -2,6 +2,7 @@ package com.teleteh.xplayer2.ui.recent
 
 import android.os.Bundle
 import android.view.View
+import android.widget.ScrollView
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -11,6 +12,7 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
 import androidx.viewpager2.widget.ViewPager2
 import com.teleteh.xplayer2.R
+import com.teleteh.xplayer2.ui.util.EmptyPage
 import com.teleteh.xplayer2.data.PosterStore
 import com.teleteh.xplayer2.data.RecentEntry
 import com.teleteh.xplayer2.data.RecentStore
@@ -33,6 +35,7 @@ class RecentFragment : Fragment(R.layout.fragment_recent) {
         super.onViewCreated(view, savedInstanceState)
         recycler = view.findViewById(R.id.rvRecent)
         empty = view.findViewById(R.id.emptyRecent)
+        EmptyPage.keepButtonsInSight(empty as ScrollView, view.findViewById(R.id.ivRecentEmpty))
         // Nobody finds a long press on a remote without being told. On a phone there is the swipe.
         holdHint = view.findViewById<View>(R.id.tvHoldHint).takeIf { TvFocus.isTelevision(view.context) }
         holdHint?.let { hint ->
@@ -103,6 +106,7 @@ class RecentFragment : Fragment(R.layout.fragment_recent) {
             entry, recycler, adapter.currentList.indexOfFirst { it.uri == entry.uri },
             whenEmpty = { empty.findViewById(R.id.btnRecentOpen) },
             reload = { shown -> loadData(shown) },
+            emptyPage = empty as ScrollView,
         )
     }
 

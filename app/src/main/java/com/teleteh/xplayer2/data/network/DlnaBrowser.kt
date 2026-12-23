@@ -171,7 +171,14 @@ class DlnaBrowser(
     class DlnaBrowseException(message: String, cause: Throwable? = null) : java.io.IOException(message, cause)
 
     data class Container(val id: String, val parentId: String?, val title: String)
-    data class Item(val title: String, val resUrl: String, val mime: String?, val artUrl: String? = null)
+    data class Item(
+        val title: String,
+        val resUrl: String,
+        val mime: String?,
+        val artUrl: String? = null,
+        val size: Long? = null,
+        val durationMs: Long? = null,
+    )
 
     /** [escaped] is the content of `Result`: DIDL as escaped text. */
     private fun parseDidl(escaped: String): BrowseResult {
@@ -191,19 +198,36 @@ class DlnaBrowser(
         // Items
         for (item in elements(didl, "item")) {
             val title = titleOf(item.text) ?: "Item"
-            val res = elements(item.text, "res").firstOrNull() ?: continue
+            val resources = elements(item.text, "res").toList()
+            val res = resources.firstOrNull() ?: continue
             // A media URL has no use for a fragment, so a `#` can only be part of the file name.
             val url = NetLimits.httpUrl(xmlUnescape(res.text).replace("#", "%23")) ?: continue
-            val mime = extractAttr(res.attrs, "protocolInfo")?.let { proto ->
-                // protocolInfo like: http-get:*:video/mp4:*
-                val parts = proto.split(":")
-                if (parts.size >= 3) parts[2] else null
-            }
-            val art = tagText(item.text, "albumArtURI")
-                ?.let { NetLimits.httpUrl(xmlUnescape(it).replace("#", "%23")) }
-            items.add(Item(title, url, mime, art))
+            val mime = mimeOf(res)
+            // MiniDLNA may offer the picture only as one more resource of the film.
+            val picture = tagText(item.text, "albumArtURI")
+                ?: resources.drop(1).firstOrNull { mimeOf(it)?.startsWith("image/") == true }?.text
+            val art = picture?.let { NetLimits.httpUrl(xmlUnescape(it.trim()).replace("#", "%23")) }
+            val size = extractAttr(res.attrs, "size")?.toLongOrNull()?.takeIf { it > 0 }
+            val duration = extractAttr(res.attrs, "duration")?.let(::durationMs)
+            items.add(Item(title, url, mime, art, size, duration))
         }
         return BrowseResult(containers, items)
+    }
+
+    /** protocolInfo is like `http-get:*:video/mp4:*`. */
+    private fun mimeOf(res: Element): String? =
+        extractAttr(res.attrs, "protocolInfo")?.split(":")?.getOrNull(2)
+
+    /** A DIDL duration, `H:MM:SS.F`; null when it says nothing. */
+    private fun durationMs(value: String): Long? {
+        val parts = value.trim().substringBefore('/').split(':')
+        if (parts.size !in 2..3) return null
+        var seconds = 0.0
+        for (part in parts) {
+            val n = part.toDoubleOrNull()?.takeIf { it >= 0 && it < 1e7 } ?: return null
+            seconds = seconds * 60 + n
+        }
+        return (seconds * 1000).toLong().takeIf { it > 0 }
     }
 
     private fun titleOf(block: String): String? =

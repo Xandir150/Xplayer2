@@ -154,6 +154,7 @@
                     </FrameLayout>
 
                     <com.teleteh.xplayer2.ui.fold.TransportLayout
+                        android:id="@+id/transport"
                         android:layout_width="match_parent"
                         android:layout_height="match_parent">
 

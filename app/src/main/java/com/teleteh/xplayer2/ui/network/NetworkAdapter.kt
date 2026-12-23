@@ -1,6 +1,8 @@
 package com.teleteh.xplayer2.ui.network
 
 import android.net.Uri
+import android.text.TextUtils
+import android.text.format.DateUtils
 import android.text.format.Formatter
 import android.view.LayoutInflater
 import android.view.View
@@ -20,8 +22,10 @@ import com.teleteh.xplayer2.ui.util.CardRow
 
 internal class NetworkAdapter(
     private val onClick: (NetworkItem) -> Unit,
-    /** The "⋮" button and the long press of a row that can be removed. */
-    private val onMore: (NetworkItem) -> Unit,
+    /** The long press of a row that can be removed: its menu. */
+    private val onMenu: (NetworkItem) -> Unit,
+    /** The button of such a row: removes at once, with a way back. */
+    private val onRemove: (NetworkItem) -> Unit,
     private val onAddFolder: () -> Unit,
 ) : ListAdapter<NetworkRow, RecyclerView.ViewHolder>(DIFF) {
 
@@ -113,7 +117,7 @@ internal class NetworkAdapter(
             view.setOnLongClickListener {
                 val item = current?.takeIf(::isDeletable)
                 asked = item != null
-                item?.let(onMore)
+                item?.let(onMenu)
                 asked
             }
             row.takeFocusOnTap(onDown = { asked = false }) {
@@ -121,7 +125,7 @@ internal class NetworkAdapter(
                 asked = false
                 was
             }
-            row.more.setOnClickListener { current?.takeIf(::isDeletable)?.let(onMore) }
+            row.remove.setOnClickListener { current?.takeIf(::isDeletable)?.let(onRemove) }
             // Trying again is what a click on the row does.
             row.retry.setOnClickListener { current?.let(onClick) }
         }
@@ -137,7 +141,7 @@ internal class NetworkAdapter(
             row.subtitle.visibility = View.GONE
             row.spinner.visibility = View.GONE
             row.retry.visibility = View.GONE
-            row.more.visibility = View.GONE
+            row.remove.visibility = View.GONE
         }
 
         fun bind(source: NetworkRow.Source) {
@@ -166,15 +170,26 @@ internal class NetworkAdapter(
                     row.subtitle.setTextColor(row.color(R.color.rc_danger))
                 }
             }
+            // An address stays on one line, cut in the middle: wrapped, it breaks inside a word.
+            val address = item is NetworkItem.SmbShare && source.state == RowState.IDLE
+            row.subtitle.maxLines = if (address) 1 else 2
+            row.subtitle.ellipsize = if (address) TextUtils.TruncateAt.MIDDLE else TextUtils.TruncateAt.END
             row.spinner.visibility = if (source.state == RowState.CONNECTING) View.VISIBLE else View.GONE
-            // "Retry" takes the place of "⋮": both do not fit beside the text on a narrow phone.
-            val menu = isDeletable(item) && source.state == RowState.IDLE
+            // "Retry" takes the place of the remove button: both do not fit beside the text on a
+            // narrow phone.
+            val removable = isDeletable(item) && source.state == RowState.IDLE
             // A button that goes away with the remote on it hands the remote back to its row.
-            if ((!failed && row.retry.isFocused) || (!menu && row.more.isFocused)) row.view.requestFocus()
+            if ((!failed && row.retry.isFocused) || (!removable && row.remove.isFocused)) row.view.requestFocus()
             row.retry.visibility = if (failed) View.VISIBLE else View.GONE
-            row.more.visibility = if (menu) View.VISIBLE else View.GONE
-            row.more.contentDescription =
-                itemView.context.getString(R.string.network_options, row.title.text)
+            row.remove.visibility = if (removable) View.VISIBLE else View.GONE
+            // A found server stays where it is: only its saved login goes, so no trash for it.
+            val logOut = item is NetworkItem.SmbServer
+            row.remove.setImageResource(if (logOut) R.drawable.ic_logout_24 else R.drawable.ic_delete_24)
+            row.remove.imageTintList = row.tintList(if (logOut) R.color.rc_secondary else R.color.rc_danger)
+            row.remove.contentDescription = itemView.context.getString(
+                if (logOut) R.string.smb_login_remove_name else R.string.source_remove_name,
+                row.title.text
+            )
         }
 
         /** Name, second line and icon. A source that did not open has a red icon. */
@@ -221,7 +236,9 @@ internal class NetworkAdapter(
                 }
 
                 is NetworkItem.SmbUp, is NetworkItem.DlnaUp -> {
-                    row.title.text = "…"
+                    row.title.text = if (item is NetworkItem.DlnaUp) {
+                        item.server.ifBlank { context.getString(R.string.dlna_device_fallback) }
+                    } else "…"
                     row.subtitle.setText(R.string.dlna_up_subtitle)
                     quiet(R.drawable.ic_arrow_up_24)
                 }
@@ -246,9 +263,16 @@ internal class NetworkAdapter(
 
                 is NetworkItem.DlnaMedia -> {
                     row.title.text = item.title
-                    row.subtitle.text = item.mime ?: item.url
+                    val details = mediaDetails(
+                        item.durationMs?.let { DateUtils.formatElapsedTime(it / 1000) },
+                        item.size?.let { Formatter.formatShortFileSize(context, it) },
+                    )
+                    row.subtitle.text = details
+                    if (details.isEmpty()) row.subtitle.visibility = View.GONE
                     val audio = item.mime.orEmpty().startsWith("audio")
-                    quiet(if (audio) R.drawable.ic_audio_24 else R.drawable.ic_video_24)
+                    val picture = if (audio) R.drawable.ic_audio_24 else R.drawable.ic_video_24
+                    quiet(picture)
+                    item.artUrl?.let { row.cover(it, otherwise = { quiet(picture) }) }
                 }
 
                 is NetworkItem.WebSource -> {
@@ -276,3 +300,7 @@ internal class NetworkAdapter(
         }
     }
 }
+
+/** The second line of a film or a song on a media server: how long it is and how big. */
+internal fun mediaDetails(duration: String?, size: String?): String =
+    listOfNotNull(duration, size).joinToString(" · ")

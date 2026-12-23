@@ -16,7 +16,7 @@ class RowToFocusTest {
 
     @Test
     fun aMediaServerStartsBelowThePinnedShares() {
-        assertEquals(2, rowToFocus(listOf(NetworkItem.DlnaUp, share, container("1")), null))
+        assertEquals(2, rowToFocus(listOf(NetworkItem.DlnaUp("Server"), share, container("1")), null))
     }
 
     @Test

@@ -18,6 +18,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.core.net.toUri
+import androidx.core.view.updatePadding
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -79,6 +80,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
     private var multicastLock: WifiManager.MulticastLock? = null
     private var currentDlnaControlUrl: String? = null
     private var currentDlnaDeviceLocation: String? = null
+    private var currentDlnaName: String? = null
     private var currentDlnaId: String? = null // the container on screen
     private val dlnaBackStack = ArrayDeque<String>() // container IDs
     private val smbClient by lazy { SmbClient(requireContext()) }
@@ -101,7 +103,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
         TvFocus.prepareField(etUrl)
 
         fun list(list: RecyclerView): NetworkAdapter {
-            val adapter = NetworkAdapter(::onItemClick, ::showSourceMenu) {
+            val adapter = NetworkAdapter(::onItemClick, ::showSourceMenu, ::removeSource) {
                 cancelNavigation()
                 showAddShare(requireContext(), smbStorage) { added -> if (this.view != null) reloadShares(added) }
             }
@@ -490,6 +492,9 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
         } else {
             main = folderRows(items, state)
         }
+        // The headings of the sources keep their own distance from the link field; a folder has none.
+        val gap = if (atSources()) 0 else (FOLDER_GAP_DP * view.resources.displayMetrics.density).toInt()
+        rv.updatePadding(top = gap)
         // A column that goes away must not take the focus with it: Android would move it to the
         // URL field, which pastes the clipboard as soon as it has it.
         if (side.isEmpty() && rvSide.hasFocus()) rv.requestFocus()
@@ -508,6 +513,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
     private fun clearDlna() {
         currentDlnaControlUrl = null
         currentDlnaDeviceLocation = null
+        currentDlnaName = null
         currentDlnaId = null
         dlnaBackStack.clear()
     }
@@ -687,7 +693,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
         if (currentDlnaControlUrl == null && navigation.smb == null) rebuildInitialList()
     }
 
-    /** What can be done with a row that can be removed. The removal itself can be undone. */
+    /** The long press of a row that can be removed. The removal itself can be undone. */
     private fun showSourceMenu(item: NetworkItem) {
         val (name, action) = when (item) {
             is NetworkItem.SmbShare -> item.name to R.string.source_remove
@@ -713,8 +719,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
         } ?: return
         val text = getString(if (item is NetworkItem.SmbServer) R.string.smb_login_forgotten else R.string.source_removed)
         val activity = requireActivity()
-        // It may be the very source that is being opened. And the shares also stand above the folders
-        // of a media server: from there the list goes back to the sources.
+        // It may be the very source that is being opened.
         navigation.reset()
         connectingKey = null
         clearDlna()
@@ -786,6 +791,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
                 // as it was instead of an empty "inside the device" view.
                 currentDlnaControlUrl = control
                 currentDlnaDeviceLocation = device.location
+                currentDlnaName = device.friendlyName
                 dlnaBackStack.clear()
             }
         }
@@ -847,15 +853,8 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
             if (res.truncated) {
                 HeadMenu.tell(requireContext(), R.string.dlna_list_truncated)
             }
-            // Replace current DLNA list: show containers then items
-            // Keep SMB shares at top
-            val shares = smbStorage.getAll()
-            val newList = mutableListOf<NetworkItem>()
-            // If we are inside DLNA (and have a parent), add Up row first
-            if (currentDlnaControlUrl != null && dlnaBackStack.isNotEmpty()) {
-                newList.add(NetworkItem.DlnaUp)
-            }
-            newList.addAll(shares)
+            // The way back and the server's name, then its folders and files, and nothing else.
+            val newList = mutableListOf<NetworkItem>(NetworkItem.DlnaUp(currentDlnaName.orEmpty()))
             val devLoc = currentDlnaDeviceLocation ?: ""
             res.containers.forEach {
                 newList.add(
@@ -876,7 +875,9 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
                         mime = it.mime,
                         deviceLocation = devLoc,
                         controlUrl = controlUrl,
-                        artUrl = it.artUrl
+                        artUrl = it.artUrl,
+                        size = it.size,
+                        durationMs = it.durationMs
                     )
                 )
             }
@@ -947,6 +948,9 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
 
 private const val TAG = "NetworkFragment"
 
+/** Between the link field and the card of a folder. */
+private const val FOLDER_GAP_DP = 12
+
 /** A TV this wide shows the first screen in two columns. */
 private const val TWO_COLUMNS_FROM_DP = 720
 
@@ -969,7 +973,8 @@ private fun stateKey(row: NetworkItem): String? =
 
 /**
  * The row a remote should start at: on the way up the folder just left, otherwise the first thing in
- * the folder. The "up" row and the shares pinned above a media server's folders are not in it.
+ * the folder, which the "up" row is not. On the sources screen a saved share is taken only when
+ * there is nothing else.
  * -1 when there are no rows.
  */
 internal fun rowToFocus(rows: List<NetworkItem>, left: String?): Int {

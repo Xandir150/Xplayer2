@@ -452,10 +452,11 @@ class ChoiceSheet(
             // Stays while there is more than fits: a list cut between two rows looks finished.
             isVerticalScrollBarEnabled = true
             isScrollbarFadingEnabled = false
-            scrollBarSize = dp(3)
+            // Wide and light enough to be seen on the glasses too.
+            scrollBarSize = dp(6)
             verticalScrollbarThumbDrawable = GradientDrawable().apply {
-                setColor(ContextCompat.getColor(context, R.color.rc_sheet_handle))
-                cornerRadius = dp(2).toFloat()
+                setColor(ContextCompat.getColor(context, R.color.rc_secondary))
+                cornerRadius = dp(3).toFloat()
             }
             overScrollMode = View.OVER_SCROLL_NEVER
             // The scrollbar stands in the gutter, clear of the rows and their focus rings.
@@ -539,7 +540,7 @@ class ChoiceSheet(
             if (cut) scrolled + moved else (scrolled + moved - grew).coerceAtLeast(0)
 
         /** The panel and the list each keep this much free at the sides. */
-        const val GUTTER = 6
+        const val GUTTER = 8
         /** Text of rows, captions and the title starts this far inside a row. */
         const val TEXT_INSET = 14
         const val ROW_GAP = 4

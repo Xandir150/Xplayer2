@@ -7,9 +7,9 @@ import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageButton
-import androidx.core.content.ContextCompat
 import com.google.android.material.button.MaterialButton
 import com.teleteh.xplayer2.R
+import com.teleteh.xplayer2.ui.util.TvFocus
 
 /**
  * The look the two remotes share.
@@ -25,18 +25,16 @@ object RemoteStyling {
      * the platform's default highlight is far too subtle on a dark remote, and these screens are
      * routinely driven from a TV box with no touchscreen at all.
      */
-    fun applyTvFocusHighlight(context: Context, view: View) {
-        if (view is MaterialButton || view is ImageButton) {
-            view.foreground = ContextCompat.getDrawable(context, R.drawable.tv_focus_ring)
-        }
+    fun applyTvFocusHighlight(view: View) {
+        if (view is MaterialButton || view is ImageButton) TvFocus.ring(view)
         if (view is ViewGroup) {
-            for (i in 0 until view.childCount) applyTvFocusHighlight(context, view.getChildAt(i))
+            for (i in 0 until view.childCount) applyTvFocusHighlight(view.getChildAt(i))
         }
     }
 
     /** Same, rooted at the activity's content view. */
     fun applyTvFocusHighlight(activity: Activity) =
-        applyTvFocusHighlight(activity, activity.findViewById(android.R.id.content))
+        applyTvFocusHighlight(activity.findViewById<View>(android.R.id.content))
 
     fun themeColor(context: Context, attr: Int): Int {
         val out = TypedValue()

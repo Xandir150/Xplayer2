@@ -84,14 +84,14 @@
             android:visibility="gone" />
 
         <ImageButton
-            android:id="@+id/btnMore"
+            android:id="@+id/btnRemove"
             android:layout_width="48dp"
             android:layout_height="48dp"
             android:layout_marginStart="4dp"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:focusable="true"
-            android:src="@drawable/ic_more_vert_24"
-            app:tint="@color/rc_secondary"
+            android:src="@drawable/ic_delete_24"
+            app:tint="@color/rc_danger"
             android:visibility="gone" />
     </LinearLayout>
 </LinearLayout>

@@ -127,6 +127,7 @@
                 android:padding="24dp">
 
                 <ImageView
+                    android:id="@+id/ivPcsEmpty"
                     android:layout_width="112dp"
                     android:layout_height="112dp"
                     android:background="@drawable/bg_empty_tile"

@@ -39,8 +39,8 @@ sealed class NetworkItem {
         val iconUrl: String?
     ) : NetworkItem()
 
-    // Special row to navigate up within DLNA browsing UI
-    object DlnaUp : NetworkItem()
+    /** Row that goes one level up in a media server, and names the [server]. */
+    data class DlnaUp(val server: String) : NetworkItem()
 
     // PC Link used to have a static row here, pinned to the top of the Sources list. It has its
     // own tab now (`com.teleteh.xplayer2.ui.pclink.PcMirrorFragment`), which is both the way into
@@ -62,7 +62,9 @@ sealed class NetworkItem {
         val deviceLocation: String,
         val controlUrl: String,
         /** The server's own poster or thumbnail, when it names one. */
-        val artUrl: String? = null
+        val artUrl: String? = null,
+        val size: Long? = null,
+        val durationMs: Long? = null,
     ) : NetworkItem()
 
     /**

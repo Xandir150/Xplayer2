@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
@@ -38,37 +39,56 @@
         android:focusable="false"
         android:visibility="gone">
 
+        <!-- The same look as PC-Mirror without a computer: a picture, then what can be done. -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center"
             android:orientation="vertical"
-            android:padding="16dp">
+            android:padding="24dp">
+
+            <ImageView
+                android:id="@+id/ivRecentEmpty"
+                android:layout_width="112dp"
+                android:layout_height="112dp"
+                android:background="@drawable/bg_empty_tile"
+                android:importantForAccessibility="no"
+                android:padding="28dp"
+                android:src="@drawable/ic_history_24"
+                app:tint="@color/brand_accent" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp"
+                android:layout_marginTop="16dp"
                 android:gravity="center"
-                android:text="@string/recent_empty" />
+                android:text="@string/recent_empty"
+                android:textColor="?android:attr/textColorSecondary"
+                android:textSize="16sp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnRecentOpen"
+                style="@style/Widget.XPlayer.PillButton"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:minHeight="48dp"
+                android:layout_marginTop="28dp"
+                android:minHeight="56dp"
+                android:paddingStart="32dp"
+                android:paddingEnd="32dp"
                 android:focusable="true"
+                android:tag="pill"
                 android:nextFocusDown="@id/btnRecentNetwork"
-                android:text="@string/file_picker_open"
-                android:textAllCaps="false" />
+                android:text="@string/file_picker_open" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnRecentNetwork"
-                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                style="@style/Widget.MaterialComponents.Button.TextButton"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
                 android:minHeight="48dp"
                 android:focusable="true"
+                android:letterSpacing="0"
                 android:nextFocusUp="@id/btnRecentOpen"
                 android:text="@string/tab_network"
                 android:textAllCaps="false" />

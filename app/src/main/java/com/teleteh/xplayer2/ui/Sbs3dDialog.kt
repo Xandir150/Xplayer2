@@ -25,6 +25,7 @@ import com.teleteh.xplayer2.R
 import com.google.android.material.button.MaterialButton
 import com.teleteh.xplayer2.ui.sheet.ChoiceSheet
 import com.google.android.material.color.MaterialColors
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.teleteh.xplayer2.ui.util.TvFocus
 import com.teleteh.xplayer2.ui.util.showKeepingBarsHidden
 import java.lang.ref.WeakReference
@@ -187,7 +188,7 @@ object Sbs3dDialog {
         }
 
         private fun showSystem(): Dialog {
-            val b = AlertDialog.Builder(context)
+            val b = MaterialAlertDialogBuilder(context)
             title?.let { b.setTitle(it) }
             message?.let { b.setMessage(it) }
             view?.let { b.setView(it) }
@@ -222,27 +223,44 @@ object Sbs3dDialog {
             val onSurface = MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurface, Color.WHITE)
             val accent = MaterialColors.getColor(context, androidx.appcompat.R.attr.colorPrimary, Color.rgb(120, 170, 255))
 
+            // A form with text fields gets the keyboard drawn into the dialog: the system one is
+            // a separate window that would stretch across both eyes. The keyboard takes half the
+            // height, so the buttons go up beside the title and the margins get narrow.
+            val typing = view?.let(::hasEditText) == true
             val card = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 // Consume taps inside the card so only taps on the backdrop cancel the dialog.
                 isClickable = true
                 isFocusable = false
-                setPadding(dp(24), dp(20), dp(24), dp(12))
+                setPadding(dp(24), dp(if (typing) 8 else 20), dp(24), dp(if (typing) 8 else 12))
                 background = GradientDrawable().apply {
                     setColor(surface)
                     cornerRadius = dp(16).toFloat()
                 }
             }
-            title?.let {
-                card.addView(TextView(context).apply {
+            val heading = title?.let {
+                TextView(context).apply {
                     text = it
                     textSize = 20f
-                    maxLines = 2
+                    maxLines = if (typing) 1 else 2
                     ellipsize = android.text.TextUtils.TruncateAt.END
                     setTypeface(typeface, Typeface.BOLD)
                     setTextColor(onSurface)
-                    setPadding(0, 0, 0, dp(12))
-                })
+                    if (!typing) setPadding(0, 0, 0, dp(12))
+                }
+            }
+            val buttons = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.END
+            }
+            if (typing) {
+                card.addView(LinearLayout(context).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(heading ?: View(context), LinearLayout.LayoutParams(0, -2, 1f))
+                    addView(buttons, LinearLayout.LayoutParams(-2, -2))
+                }, LinearLayout.LayoutParams(-1, -2))
+            } else {
+                heading?.let(card::addView)
             }
             message?.let {
                 card.addView(TextView(context).apply {
@@ -253,15 +271,19 @@ object Sbs3dDialog {
                 })
             }
             var firstFocus: View? = null
-            // A form with text fields gets the keyboard drawn into the dialog: the system one is
-            // a separate window that would stretch across both eyes.
             var keyboard: SbsKeyboard? = null
             view?.let { v ->
                 (v.parent as? ViewGroup)?.removeView(v)
                 TvFocus.prepareFields(v)
-                if (hasEditText(v)) {
+                if (typing) {
                     keyboard = SbsKeyboard(context).also { it.attachTo(v) }
-                    card.addView(v, LinearLayout.LayoutParams(-1, 0, 1f))
+                    val params = LinearLayout.LayoutParams(-1, 0, 1f)
+                    if (v is FormScrollView) {
+                        // The scrollbar stands in the card's margin, not over the fields.
+                        params.marginEnd = -dp(8)
+                        v.setPadding(0, 0, dp(8), 0)
+                    }
+                    card.addView(v, params)
                     card.addView(keyboard, LinearLayout.LayoutParams(-1, -2))
                 } else {
                     // Let a long pairing sheet scroll without pushing the action buttons off-screen.
@@ -289,17 +311,13 @@ object Sbs3dDialog {
                 val scroll = ScrollView(context).apply { addView(list) }
                 card.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
             }
-            val buttons = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.END
-            }
             fun button(spec: Pair<CharSequence, DialogInterface.OnClickListener?>, which: Int) {
                 val btn = TextView(context).apply {
                     text = spec.first
                     textSize = 16f
                     setTextColor(accent)
                     setTypeface(typeface, Typeface.BOLD)
-                    setPadding(dp(16), dp(12), dp(16), dp(12))
+                    setPadding(dp(16), dp(if (typing) 8 else 12), dp(16), dp(if (typing) 8 else 12))
                     isClickable = true
                     setOnClickListener {
                         spec.second?.onClick(dialog, which)
@@ -312,7 +330,7 @@ object Sbs3dDialog {
             }
             negative?.let { button(it, DialogInterface.BUTTON_NEGATIVE) }
             positive?.let { button(it, DialogInterface.BUTTON_POSITIVE) }
-            if (buttons.childCount > 0) card.addView(buttons, LinearLayout.LayoutParams(-1, -2))
+            if (!typing && buttons.childCount > 0) card.addView(buttons, LinearLayout.LayoutParams(-1, -2))
 
             // One eye is half the screen: size the card against that, not the full width.
             val eyeWidth = dm.widthPixels / 2
