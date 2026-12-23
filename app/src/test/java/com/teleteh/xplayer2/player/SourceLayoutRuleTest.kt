@@ -101,4 +101,14 @@ class SourceLayoutRuleTest {
             }
         }
     }
+
+    @Test
+    fun `where nothing looks at the picture an ordinary tall shape is shown whole`() {
+        for ((w, h) in listOf(1080 to 1080, 1080 to 1350, 1080 to 1440)) {
+            assertEquals("$w x $h", SourceLayoutRule.MONO, SourceLayoutRule.guess(w, h, watched = false))
+            assertEquals("$w x $h in the glasses", SourceLayoutRule.OU, SourceLayoutRule.guess(w, h))
+        }
+        assertEquals("two 16:9 pictures", SourceLayoutRule.OU, SourceLayoutRule.guess(1920, 2160, watched = false))
+        assertEquals(SourceLayoutRule.SBS, SourceLayoutRule.guess(3840, 1080, watched = false))
+    }
 }

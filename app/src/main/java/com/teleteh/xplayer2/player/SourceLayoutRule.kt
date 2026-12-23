@@ -31,13 +31,16 @@ object SourceLayoutRule {
 
     /**
      * [width] × [height] as displayed (rotation already applied); [rotationDegrees] is the
-     * rotation the container asked for, 0 when it asked for none.
+     * rotation the container asked for, 0 when it asked for none. [watched] says that the picture
+     * itself is looked at and corrects a wrong guess. Where nothing does, a shape that an ordinary
+     * clip has as well is one, or a square clip would lose its lower half.
      */
-    fun guess(width: Int, height: Int, rotationDegrees: Int = 0): Int {
+    fun guess(width: Int, height: Int, rotationDegrees: Int = 0, watched: Boolean = true): Int {
         if (width <= 0 || height <= 0) return UNKNOWN
         if (rotationDegrees % 180 != 0) return MONO
         val aspect = width.toFloat() / height
         return when {
+            !watched && mayBeOrdinary(aspect) -> MONO
             aspect >= SBS_MIN_ASPECT -> SBS
             aspect < OU_MIN_ASPECT -> MONO
             aspect <= OU_MAX_ASPECT -> OU

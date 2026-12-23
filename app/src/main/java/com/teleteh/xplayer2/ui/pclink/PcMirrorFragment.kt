@@ -110,7 +110,7 @@ class PcMirrorFragment : Fragment() {
         }
 
         view.findViewById<View>(R.id.btnFindPc).setOnClickListener {
-            openConnect(Intent(requireContext(), PcConnectActivity::class.java))
+            openConnect(Intent(requireContext(), PcConnectActivity::class.java), toShowPicture = false)
         }
         view.findViewById<MaterialButton>(R.id.btnOpenRemote).setOnClickListener {
             // The same flags the player brings it up with, so a remote that already exists in the
@@ -205,21 +205,28 @@ class PcMirrorFragment : Fragment() {
      * repeatable button. The latch is claimed only after the glasses check, so a refused tap leaves
      * the rows working.
      */
-    private fun openConnect(intent: Intent) {
+    private fun openConnect(intent: Intent, toShowPicture: Boolean = true) {
         fun launch(primary: Boolean) {
             if (!connectLaunch.claim()) return
             startActivity(intent.putExtra(PcConnectActivity.EXTRA_PCLINK_PRIMARY_SCREEN, primary))
         }
         val context = requireContext()
+        // A new PC can be found and paired without a word about glasses; that screen asks itself.
         when (GlassesPresence.pcLinkOutput(context)) {
             GlassesPresence.Output.EXTERNAL, GlassesPresence.Output.HID -> launch(false)
             GlassesPresence.Output.PRIMARY -> launch(true)
-            GlassesPresence.Output.ASK_PRIMARY -> Sbs3dDialog.builder(context)
+            GlassesPresence.Output.ASK_PRIMARY -> if (!toShowPicture) launch(false) else Sbs3dDialog.builder(context)
                 .setMessage(R.string.pclink_primary_prompt)
                 .setNegativeButton(R.string.common_cancel, null)
                 .setPositiveButton(R.string.pclink_use_primary) { _, _ -> launch(true) }
                 .show()
-            GlassesPresence.Output.NONE -> Sbs3dDialog.builder(context)
+            GlassesPresence.Output.OFFER_PRIMARY -> if (!toShowPicture) launch(false) else Sbs3dDialog.builder(context)
+                .setTitle(R.string.pclink_needs_glasses_title)
+                .setMessage(R.string.pclink_needs_glasses_body)
+                .setNegativeButton(R.string.common_cancel, null)
+                .setPositiveButton(R.string.pclink_use_primary) { _, _ -> launch(true) }
+                .show()
+            GlassesPresence.Output.NONE -> if (!toShowPicture) launch(false) else Sbs3dDialog.builder(context)
                 .setTitle(R.string.pclink_needs_glasses_title)
                 .setMessage(R.string.pclink_needs_glasses_body)
                 .setPositiveButton(android.R.string.ok, null)
