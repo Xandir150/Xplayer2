@@ -1219,12 +1219,22 @@ class OuToSbsGlView @JvmOverloads constructor(
                 return
             }
 
-            val targetAspect = getTargetAspectRatio(resizeMode, videoAspectRatio)
-            val l = calculateFitRect(viewport[0], viewport[1], eyeWidth, viewport[3], targetAspect)
+            val l: FitRect
+            val r: FitRect
+            if (resizeMode == RESIZE_MODE_SOURCE_ASPECT) {
+                // A cast: the desktop at its own shape, to the exact pixel, once for each eye.
+                val eyes = PcLinkFrameLayout.monoForEachEye(videoWidth, videoHeight, viewport[2], viewport[3])
+                    .map { FitRect(viewport[0] + it.x, viewport[1] + it.y, it.width, it.height) }
+                l = eyes[0]
+                r = eyes[1]
+            } else {
+                val targetAspect = getTargetAspectRatio(resizeMode, videoAspectRatio)
+                l = calculateFitRect(viewport[0], viewport[1], eyeWidth, viewport[3], targetAspect)
+                r = calculateFitRect(viewport[0] + eyeWidth, viewport[1], eyeWidth, viewport[3], targetAspect)
+            }
             placeEye(l, viewport[0], viewport[1], eyeWidth, viewport[3])
             drawTexture(1f, 1f, 0f, 0f)
 
-            val r = calculateFitRect(viewport[0] + eyeWidth, viewport[1], eyeWidth, viewport[3], targetAspect)
             placeEye(r, viewport[0] + eyeWidth, viewport[1], eyeWidth, viewport[3])
             drawTexture(1f, 1f, 0f, 0f)
 
