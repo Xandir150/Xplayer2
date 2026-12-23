@@ -410,6 +410,8 @@
 
     <!-- The menu in the glasses, controlled with the head -->
     <string name="head_menu_wait">Choose a film on the phone</string>
+    <string name="head_menu_phone">Continue on the phone</string>
+    <string name="head_menu_loading">Loading…</string>
     <string name="head_scroll">Scroll</string>
     <string name="head_tabs">Tabs</string>
     <string name="head_start">Start</string>

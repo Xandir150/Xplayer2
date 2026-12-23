@@ -11,7 +11,6 @@ import android.widget.EditText
 import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
-import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
@@ -26,6 +25,8 @@ import com.teleteh.xplayer2.data.network.WebSourceStore
 import com.teleteh.xplayer2.data.network.WebSourceType
 import com.teleteh.xplayer2.player.InternalLaunch
 import com.teleteh.xplayer2.player.PlayerActivity
+import com.teleteh.xplayer2.ui.glasses.HeadMenu
+import com.teleteh.xplayer2.ui.glasses.VideoListPage
 import com.teleteh.xplayer2.util.YaDiskApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -65,6 +66,7 @@ class YaDiskActivity : AppCompatActivity() {
         supportActionBar?.title =
             intent.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() } ?: getString(R.string.yadisk_title)
         toolbar.setNavigationOnClickListener { finish() }
+        HeadMenu.attach(this, VideoListPage(this))
 
         // The VK-club layout has an optional "Boosty" row at the top — not used here.
         findViewById<View>(R.id.btnBoosty).visibility = View.GONE
@@ -122,7 +124,7 @@ class YaDiskActivity : AppCompatActivity() {
             progress.visibility = View.GONE
             adapter.submit(listing.entries)
             if (listing.truncated) {
-                Toast.makeText(this@YaDiskActivity, R.string.list_incomplete, Toast.LENGTH_SHORT).show()
+                HeadMenu.tell(this@YaDiskActivity, R.string.list_incomplete)
             }
             if (listing.entries.isEmpty()) {
                 message.show(if (listing.truncated) R.string.list_incomplete else R.string.yadisk_empty,
@@ -180,7 +182,7 @@ class YaDiskActivity : AppCompatActivity() {
                 val href = YaDiskApi.resolveHref(publicKey, downloadPath) ?: direct
                 if (href.isNullOrBlank()) {
                     progress.visibility = View.GONE
-                    Toast.makeText(this@YaDiskActivity, R.string.yadisk_error, Toast.LENGTH_SHORT).show()
+                    HeadMenu.tell(this@YaDiskActivity, R.string.yadisk_error)
                     if (finishAfter) finish()
                     return@launch
                 }

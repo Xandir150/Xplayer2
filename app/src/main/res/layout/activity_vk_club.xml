@@ -49,7 +49,7 @@
         android:layout_marginBottom="4dp"
         android:hint="@string/vk_club_search_hint"
         android:inputType="text"
-        android:imeOptions="actionSearch"
+        android:imeOptions="actionDone"
         android:maxLines="1"
         android:singleLine="true" />
 

@@ -2,8 +2,13 @@ package com.teleteh.xplayer2.player
 
 import android.app.Presentation
 import android.content.Context
+import android.content.res.Configuration
+import android.graphics.Point
 import android.os.Bundle
+import android.util.DisplayMetrics
+import android.view.ContextThemeWrapper
 import android.view.Display
+import android.view.LayoutInflater
 import android.view.Surface
 import android.os.Build
 import android.view.View
@@ -12,8 +17,11 @@ import android.widget.TextView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.PlayerView
+import androidx.media3.ui.SubtitleView
 import com.teleteh.xplayer2.R
 
 @UnstableApi
@@ -56,7 +64,7 @@ class ExternalPlayerPresentation(
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.presentation_player)
+        setContentView(LayoutInflater.from(readable(context)).inflate(R.layout.presentation_player, null))
         // Make window fullscreen and allow drawing edge-to-edge
         window?.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
         // Keep only the external screen on while the device may lock the primary display
@@ -71,6 +79,20 @@ class ExternalPlayerPresentation(
         // Keep the on-glasses transport flash short: it's feedback for a remote action the user
         // just made, not a control surface they interact with (there's no touch on the glasses).
         playerView?.controllerShowTimeoutMs = 2000
+        // The time stands where the subtitles do: they step up for as long as it is shown.
+        playerView?.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility ->
+            val film = playerView?.player
+            if (visibility == View.VISIBLE && film != null && film.playbackState != Player.STATE_READY &&
+                film.duration == C.TIME_UNSET
+            ) {
+                // Still opening: there is no time to show yet, only "00:00" and a button.
+                playerView?.post { playerView?.hideController() }
+                return@ControllerVisibilityListener
+            }
+            playerView?.subtitleView?.setBottomPaddingFraction(
+                if (visibility == View.VISIBLE) SUBTITLES_ABOVE_TIME else SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION
+            )
+        })
         if (isWorldFixedDesktop) {
             // PC Link world-fixed: swap the flat OuToSbsGlView out for the head-tracked virtual
             // desktop. Same slot in the tree (index 0, under the mirror overlay), same surface
@@ -125,6 +147,23 @@ class ExternalPlayerPresentation(
                 hideSystemBars()
                 insets
             }
+        }
+    }
+
+    /**
+     * [base] with sizes that suit the panel. Glasses report a density of their own invention (0.625
+     * on an Air 2 Pro), which made the time under a paused film 15 pixels high. This is the rule of
+     * a TV: any panel is 540 dp high, for each eye.
+     */
+    private fun readable(base: Context): Context {
+        val size = Point()
+        @Suppress("DEPRECATION")
+        display.getRealSize(size)
+        val dpi = size.y * DisplayMetrics.DENSITY_DEFAULT / PANEL_HEIGHT_DP
+        if (dpi <= 0) return base
+        return ContextThemeWrapper(base, 0).apply {
+            applyOverrideConfiguration(Configuration().apply { densityDpi = dpi; fontScale = 1f })
+            theme.setTo(base.theme)
         }
     }
 
@@ -211,6 +250,12 @@ class ExternalPlayerPresentation(
         glView?.onResume()
         desktopGlView?.onResume()
         hideSystemBars()
+    }
+
+    private companion object {
+        const val PANEL_HEIGHT_DP = 540
+        /** Of the panel's height, from below. */
+        const val SUBTITLES_ABOVE_TIME = 0.15f
     }
 
     private fun hideSystemBars() {
