@@ -1,4 +1,4 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <!-- Base application theme: always dark, brand lavender on true black. -->
     <style name="Base.Theme.XPlayer2" parent="Theme.MaterialComponents.NoActionBar">
         <item name="colorPrimary">@color/brand_accent</item>
@@ -27,6 +27,8 @@
         <!-- Edge-to-edge: transparent status bar, content draws behind -->
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
+        <!-- Japanese is written without spaces: break its lines between phrases, not inside a word. -->
+        <item name="android:lineBreakWordStyle" tools:targetApi="33">phrase</item>
     </style>
 
     <style name="Theme.XPlayer2" parent="Base.Theme.XPlayer2" />

@@ -8,6 +8,7 @@ import android.graphics.drawable.ClipDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
+import android.graphics.text.LineBreakConfig
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
@@ -306,6 +307,10 @@ class MenuMirrorPresentation(
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
         includeFontPadding = false
+        // A second screen is themed by the system, not by the app: Japanese needs this said here too.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            lineBreakWordStyle = LineBreakConfig.LINE_BREAK_WORD_STYLE_PHRASE
+        }
     }
 
     private fun column() = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }

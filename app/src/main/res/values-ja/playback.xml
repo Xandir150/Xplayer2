@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recent_completed">視聴済み</string>
+    <string name="playback_error_title">再生が停止しました</string>
+    <string name="playback_network_failure">ストリームを読み込めません。ネットワークとサーバーを確認して、もう一度お試しください。</string>
+    <string name="playback_server_unavailable">現在、サーバーを利用できません。</string>
+    <string name="playback_not_on_server">この映画は現在サーバーにありません。</string>
+    <string name="playback_incomplete_file">ファイルが不完全で、ここで終わっています。残りのダウンロードが終わってから、もう一度開いてください。</string>
+    <string name="playback_partial_file">このファイルは不完全です。保存されている部分の終わりまで再生できますが、巻き戻しはできません。</string>
+    <string name="playback_link_failure">リンクの有効期限が切れたか、アクセスが拒否された可能性があります。</string>
+    <string name="playback_format_failure">この動画をデコードできません。破損しているか、対応していない形式の可能性があります。</string>
+    <string name="playback_generic_failure">この動画は再生できません。</string>
+    <string name="playback_choose_file">ファイルを選択</string>
+    <string name="playback_retry">再試行</string>
+</resources>

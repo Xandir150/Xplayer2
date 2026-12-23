@@ -83,7 +83,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_11
     }
     androidResources {
-        localeFilters += listOf("en", "ru", "es", "zh", "tr")
+        localeFilters += listOf("en", "ru", "es", "zh", "tr", "ja")
     }
     buildFeatures {
         viewBinding = true
