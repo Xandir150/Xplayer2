@@ -4913,8 +4913,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // Never for a cast, whatever the film preference says — see StereoEyeSwap.rendererFlag.
         v.setSwapEyes(rendererSwapFlag())
         v.setColorSource(HdrToneMap.Source.SDR)
-        // The desktop's shape is known exactly, so stretching it to the panel is never right —
-        // mode 0 is precisely "stretch". A 16:10 Mac desktop on 16:9 glasses came out squashed.
+        // The desktop's shape is known exactly and is used as it is: see RESIZE_MODE_SOURCE_ASPECT.
         // A side-by-side pair gets the same treatment per eye, once the desktop's shape has been
         // read back off the frame: the server packs the pair at the desktop's own width as
         // readily as at twice it and announces both as "sbs" — see PcLinkFrameLayout.
