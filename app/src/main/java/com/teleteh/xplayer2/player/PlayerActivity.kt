@@ -1765,7 +1765,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                         // Persist improved title into Recent if changed
                         val newTitle = bestTitleForCurrent()
                         if (newTitle.isNotBlank() && newTitle != currentResolvedTitle) {
-                            currentResolvedTitle = newTitle
+                            setResolvedTitle(newTitle)
                             // Upsert with current progress to update title
                             saveProgress()
                         }
@@ -1791,7 +1791,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                         }
                         if (!foundTitle.isNullOrBlank()) {
                             if (currentResolvedTitle.isNullOrBlank() || currentResolvedTitle != foundTitle) {
-                                currentResolvedTitle = foundTitle
+                                setResolvedTitle(foundTitle)
                                 titleCenterView?.text = foundTitle
                                 saveProgress()
                             }
@@ -2896,22 +2896,23 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // eye, if the frame bears the name out. The viewer and the file's own mark know better.
         val nameDecides = manualStereoMode == null && seenStereoMode == null && detectedSourceStereoMode == null
         val named = if (nameDecides) stereoFromName() else null
+        val full = namedFullPair()
         runCatching {
             PixelCopy.request(surfaceView, bitmap, { result ->
                 if (result == PixelCopy.SUCCESS && key == pictureKey()) {
-                    PosterStore.offerFrame(app, key, first, known) { oneEye(bitmap, named) }
+                    PosterStore.offerFrame(app, key, first, known) { oneEye(bitmap, named, full) }
                 }
             }, uiHandler)
         }
     }
 
     /** Null for a frame that does not say whether the name is right: the next look takes another. */
-    private fun oneEye(frame: Bitmap, named: StereoMode?): Bitmap? {
+    private fun oneEye(frame: Bitmap, named: StereoMode?, full: Boolean): Bitmap? {
         if (named == null) return frame
         val pixels = IntArray(frame.width * frame.height)
         frame.getPixels(pixels, 0, frame.width, 0, 0, frame.width, frame.height)
         val layout = StillCut.layout(pixels, frame.width, frame.height) ?: return null
-        val cut = StillCut.firstEye(frame.width, frame.height, layout) ?: return frame
+        val cut = StillCut.firstEye(frame.width, frame.height, layout, full) ?: return frame
         val eye = Bitmap.createBitmap(frame, 0, 0, cut.width, cut.height)
         return Bitmap.createScaledBitmap(eye, cut.shownWidth, cut.height, true)
     }
@@ -2982,6 +2983,16 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     /** How the colours of the newest frame are written. Set on the playback thread. */
     @Volatile private var filmColors = HdrToneMap.Source.SDR
 
+    /** A name that arrives after the picture may say something about its pair. */
+    private fun setResolvedTitle(title: String) {
+        val before = namedFullPair()
+        currentResolvedTitle = title
+        if (namedFullPair() != before) applyRenderConfig()
+    }
+
+    private fun namedFullPair() = SourceLayoutRule.namesFullPair(currentResolvedTitle) ||
+        SourceLayoutRule.namesFullPair(sourceUri?.lastPathSegment)
+
     private fun stereoFromName() =
         StereoMode.fromName(currentResolvedTitle) ?: StereoMode.fromName(sourceUri?.lastPathSegment)
 
@@ -3022,6 +3033,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         v.setSwapEyes(rendererSwapFlag())
         v.setColorSource(filmColors)
         v.updateResizeMode(resizeMode)
+        v.setNamedFullPair(namedFullPair())
         if (lastVideoWidth > 0 && lastVideoHeight > 0) {
             v.updateVideoAspectRatio(lastVideoWidth, lastVideoHeight, lastVideoPixelRatio)
         }
@@ -3063,7 +3075,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 StereoMode.Sbs -> Packing.SBS
                 StereoMode.Ou -> Packing.OU
             },
-            zoom = if (presentation != null && isHeadLockEnabled()) headLockScale() else 1f
+            zoom = if (presentation != null && isHeadLockEnabled()) headLockScale() else 1f,
+            namedFull = namedFullPair()
         )
     }
 
@@ -3078,7 +3091,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             (panelRefused || DisplayUtils.findUltraWideExternalDisplay(this) == null)
         val tracks = player?.currentTracks
         val soundOnly = tracks != null && !tracks.isEmpty && !tracks.containsType(C.TRACK_TYPE_VIDEO)
-        val wanted = when (FilmOrientation.of(onPhone, soundOnly, lastVideoWidth, lastVideoHeight, resolvedStereoMode)) {
+        val wanted = when (FilmOrientation.of(onPhone, soundOnly, lastVideoWidth, lastVideoHeight, resolvedStereoMode, namedFullPair())) {
             FilmOrientation.UPRIGHT -> ActivityInfo.SCREEN_ORIENTATION_NOSENSOR
             FilmOrientation.LYING -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             FilmOrientation.AS_HELD -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
@@ -3675,7 +3688,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             fun applyTitle(title: String?) {
                 if (title.isNullOrBlank() || title == currentResolvedTitle) return
                 if (isDestroyed || !probe.matches(sourceGeneration, sourceUri?.toString())) return
-                currentResolvedTitle = title
+                setResolvedTitle(title)
                 titleCenterView?.text = title
                 saveProgress()
             }
