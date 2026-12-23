@@ -382,17 +382,14 @@ class OuToSbsGlView @JvmOverloads constructor(
         // Nobody draws while the view is hidden: keep the newest ones.
         while (renderer.moments.size >= 16) renderer.moments.poll()
         renderer.released++
-        renderer.moments.add(FrameMoment(nanos, minOf(nanos - lastMoment, lastMoment - momentBeforeLast)))
-        momentBeforeLast = lastMoment
-        lastMoment = nanos
+        renderer.moments.add(FrameMoment(nanos, steps.shortest(nanos)))
     }
 
     /** For scripts/check_smoothness.sh: what became of the film's frames since the player began. */
     fun frameCounts(): String = "frames released=${renderer.released} drawn=${renderer.drawn} late=${renderer.late} uneven=${renderer.uneven}"
 
     private class FrameMoment(val nanos: Long, val step: Long)
-    private var lastMoment = 0L
-    private var momentBeforeLast = 0L
+    private val steps = FrameSteps()
 
     /** Fires on the GL thread when depth is asked for again after both eyes had one picture. */
     fun setOnDepthResumedListener(listener: (() -> Unit)?) {

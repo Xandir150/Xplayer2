@@ -50,6 +50,19 @@ class FrameTimingTest {
         assertFalse(FrameTiming.tooEarly(now + 45_000_000L, now, now, 0L, 0L))
     }
 
+    @Test fun `one short step among long ones is remembered`() {
+        val steps = FrameSteps()
+        var moment = now
+        repeat(12) { steps.shortest(moment); moment += 41_666_667L }
+        assertEquals(41_666_667L, steps.shortest(moment))
+        moment += 27_777_778L
+        repeat(12) {
+            assertEquals(27_777_778L, steps.shortest(moment))
+            moment += 41_666_667L
+        }
+        assertEquals(41_666_667L, steps.shortest(moment))
+    }
+
     @Test fun `a missed refresh does not change the period`() {
         assertEquals(11_111_111L, FrameTiming.period(11_111_111L, 0L))
         assertEquals(11_111_111L, FrameTiming.period(22_222_222L, 11_111_111L))

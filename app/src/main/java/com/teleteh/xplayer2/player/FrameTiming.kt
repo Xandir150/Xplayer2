@@ -51,3 +51,20 @@ internal object FrameTiming {
     /** The length of a refresh from two that followed each other, or [known] if one was missed. */
     fun period(gapNanos: Long, known: Long): Long = if (gapNanos in PERIODS) gapNanos else known
 }
+
+/**
+ * The shortest step between the last frames. 25 fps at 72 Hz has six or seven steps of three
+ * refreshes and then one of two, so a short memory would miss the one that matters.
+ */
+internal class FrameSteps {
+    private val steps = LongArray(12)
+    private var next = 0
+    private var last = 0L
+
+    fun shortest(momentNanos: Long): Long {
+        steps[next] = momentNanos - last
+        next = (next + 1) % steps.size
+        last = momentNanos
+        return steps.min()
+    }
+}
