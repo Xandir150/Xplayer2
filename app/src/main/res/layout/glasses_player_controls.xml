@@ -13,13 +13,14 @@
         android:layout_height="0dp"
         android:background="@drawable/glasses_controls_scrim" />
 
+    <!-- An ImageButton makes itself focusable whatever is written here: the grey box has to go. -->
     <ImageButton
         android:id="@id/exo_play_pause"
         android:layout_width="80dp"
         android:layout_height="80dp"
         android:layout_gravity="center"
         android:background="@null"
-        android:focusable="false"
+        android:defaultFocusHighlightEnabled="false"
         android:padding="0dp"
         android:scaleType="fitCenter"
         tools:ignore="ContentDescription" />
