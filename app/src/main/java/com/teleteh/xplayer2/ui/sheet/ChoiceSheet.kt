@@ -261,29 +261,36 @@ class ChoiceSheet(private val host: Context, private val title: CharSequence?) :
         put(line, Above.CONTROL)
     }
 
-    /** An on/off row. The sheet stays. [key] keeps the focus on a row whose label changes. */
+    /**
+     * An on/off row. The sheet stays. [key] keeps the focus on a row whose label changes. A row
+     * that is not [enabled] keeps its place and its mark, is dimmed and does nothing.
+     */
     fun addToggle(
-        label: CharSequence, checked: Boolean, key: String = "$label", icon: Int = 0, onToggle: () -> Unit
+        label: CharSequence, checked: Boolean, key: String = "$label", icon: Int = 0,
+        enabled: Boolean = true, onToggle: () -> Unit
     ) = apply {
-        signature.append("toggle|$label|$checked\n")
+        signature.append("toggle|$label|$checked|$enabled\n")
         val row = row(label, icon)
         row.tag = "toggle:$key"
         if (checked) mark(row)
-        describe(row, android.widget.Switch::class.java.name, checked)
+        // Stays focusable, so the D-pad is not thrown elsewhere.
+        if (!enabled) row.alpha = 0.4f
+        describe(row, android.widget.Switch::class.java.name, checked, enabled)
         row.setOnClickListener {
-            if (leaving) return@setOnClickListener
+            if (leaving || !enabled) return@setOnClickListener
             onToggle()
             refresh()
         }
     }
 
-    private fun describe(row: View, className: String, checked: Boolean) {
+    private fun describe(row: View, className: String, checked: Boolean, enabled: Boolean = true) {
         ViewCompat.setAccessibilityDelegate(row, object : AccessibilityDelegateCompat() {
             override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfoCompat) {
                 super.onInitializeAccessibilityNodeInfo(host, info)
                 info.className = className
                 info.isCheckable = true
                 info.isChecked = checked
+                info.isEnabled = enabled
             }
         })
     }
@@ -311,9 +318,10 @@ class ChoiceSheet(private val host: Context, private val title: CharSequence?) :
     }
 
     /** A row that changes a value in place: the sheet stays and the row takes the new text. */
-    fun addAction(label: CharSequence, icon: Int = 0, onClick: () -> CharSequence) = apply {
+    fun addAction(label: CharSequence, icon: Int = 0, key: String = "$label", onClick: () -> CharSequence) = apply {
         signature.append("action|$label\n")
         val row = row(label, icon)
+        row.tag = "row:$key"
         row.setOnClickListener { row.text = onClick() }
     }
 

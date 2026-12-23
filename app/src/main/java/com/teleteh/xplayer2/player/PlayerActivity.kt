@@ -510,6 +510,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
 
     /** Heard at once, and kept for all films. */
     fun setSpatialAudioEnabled(on: Boolean) {
+        // A row of an open sheet can be older than the headphones.
+        if (!canSwitchSpatial()) return
         getSharedPreferences(SPATIAL_PREFS, MODE_PRIVATE).edit().putBoolean(SPATIAL_KEY, on).apply()
         reconfigureAudioSink()
     }
@@ -518,17 +520,18 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
      * There is a subwoofer channel to add: a surround film that is made stereo here. Asked about
      * what is chosen, not about the sink, which is empty for a moment while it is set up anew.
      */
-    fun canAddSubwoofer(): Boolean {
-        val fold = foldDown ?: return false
-        return fold.filmSurroundChannels != 0 &&
-            !StereoFolddownAudioProcessor.multichannelSinkAvailable(applicationContext) &&
-            !(isSpatialAudioEnabled() && canSwitchSpatial())
-    }
+    fun canAddSubwoofer(): Boolean = hasSurroundHere() && !(isSpatialAudioEnabled() && canSwitchSpatial())
+
+    /** A surround film with no receiver to take it: what becomes of it is chosen here. */
+    fun hasSurroundHere(): Boolean =
+        (foldDown?.filmSurroundChannels ?: 0) != 0 &&
+            !StereoFolddownAudioProcessor.multichannelSinkAvailable(applicationContext)
 
     fun isSubwooferEnabled(): Boolean = subwooferOn
 
     /** Heard at once, and kept for all films. */
     fun setSubwooferEnabled(on: Boolean) {
+        if (!canAddSubwoofer()) return
         subwooferOn = on
         getSharedPreferences(SPATIAL_PREFS, MODE_PRIVATE).edit().putBoolean(SUBWOOFER_KEY, on).apply()
     }
@@ -552,6 +555,26 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     }
 
     private fun onAudioRouteMaybeChanged() {
+        applyAudioRoute()
+        // What a sound sheet offers follows the outputs, also where the sound stays as it is.
+        refreshSoundSheets()
+    }
+
+    private fun refreshSoundSheets() {
+        RemoteControlActivity.currentInstance?.syncControls()
+        menuSheet?.refresh()
+        dimOverlayRows()
+    }
+
+    /** The per-eye menu is built once: its surround rows only turn faint or clear. */
+    private fun dimOverlayRows() {
+        for (menu in listOfNotNull(audioMenuCenter, audioMenuLeft, audioMenuRight)) {
+            menu.findViewWithTag<View>(SPATIAL_KEY)?.alpha = if (canSwitchSpatial()) 0.95f else 0.4f
+            menu.findViewWithTag<View>(SUBWOOFER_KEY)?.alpha = if (canAddSubwoofer()) 0.95f else 0.4f
+        }
+    }
+
+    private fun applyAudioRoute() {
         val receiver = StereoFolddownAudioProcessor.multichannelSinkAvailable(applicationContext)
         // A receiver came or went: whatever plays, the sink is set up again.
         val receiverChanged = receiver != lastMultichannelSink
@@ -1633,6 +1656,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                         ) {
                             android.util.Log.w("XPlayer2", "No surround output, mixing to stereo", error)
                             spatialRefused = true
+                            refreshSoundSheets()
                             exo.prepare()
                             return
                         }
@@ -1736,7 +1760,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                         }
                         updateHdrColorMode(isHdr)
                         // The remote lists the tracks too.
-                        RemoteControlActivity.currentInstance?.syncControls()
+                        refreshSoundSheets()
 
                         // Diagnostic logging — includes audio channel count / sample rate /
                         // support state so silent-audio bugs (e.g. surround source that no
@@ -2298,31 +2322,33 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         )
         val isTextDisabled = trackSelector?.parameters?.getRendererDisabled(C.TRACK_TYPE_TEXT) == true ||
             (trackSelector?.parameters?.disabledTrackTypes?.contains(C.TRACK_TYPE_TEXT) == true)
-        buildTrackMenuItems(trackType).forEach { item ->
-            val isSelected = when {
-                item.isOff -> !audio && isTextDisabled
-                item.isAuto -> false
-                item.group != null && item.trackIndexInGroup != null ->
-                    try { item.group.isTrackSelected(item.trackIndexInGroup) } catch (_: Exception) { false }
-                else -> false
-            }
-            sheet.addChoice(item.label, isSelected) { applyTrackSelection(item, trackType) }
-        }
-        // Under the tracks: they are what the sheet is opened for.
-        if (audio) {
-            sheet.addGroup()
-            sheet.addAction(boostLabel(getVolumeBoostMb())) { cycleVolumeBoost() }
-            if (canSwitchSpatial()) {
-                sheet.addAction(spatialLabel(isSpatialAudioEnabled())) {
-                    val on = !isSpatialAudioEnabled()
-                    setSpatialAudioEnabled(on)
-                    spatialLabel(on)
+        val items = buildTrackMenuItems(trackType)
+        val shown = SoundSheetRows()
+        sheet.content {
+            items.forEach { item ->
+                val isSelected = when {
+                    item.isOff -> !audio && isTextDisabled
+                    item.isAuto -> false
+                    item.group != null && item.trackIndexInGroup != null ->
+                        try { item.group.isTrackSelected(item.trackIndexInGroup) } catch (_: Exception) { false }
+                    else -> false
                 }
+                addChoice(item.label, isSelected) { applyTrackSelection(item, trackType) }
             }
-            if (canAddSubwoofer()) {
-                sheet.addAction(subwooferLabel(isSubwooferEnabled())) {
-                    setSubwooferEnabled(!isSubwooferEnabled())
-                    subwooferLabel(isSubwooferEnabled())
+            // Under the tracks: they are what the sheet is opened for.
+            if (audio) {
+                addGroup()
+                addAction(boostLabel(getVolumeBoostMb()), key = "boost") { cycleVolumeBoost() }
+                val rows = shown.surround(canSwitchSpatial(), hasSurroundHere(), canAddSubwoofer())
+                if (rows.spatial) {
+                    addToggle(
+                        getString(R.string.spatial_audio), isSpatialAudioEnabled(), enabled = rows.spatialActive
+                    ) { setSpatialAudioEnabled(!isSpatialAudioEnabled()) }
+                }
+                if (rows.subwoofer) {
+                    addToggle(
+                        getString(R.string.subwoofer), isSubwooferEnabled(), enabled = rows.subwooferActive
+                    ) { setSubwooferEnabled(!isSubwooferEnabled()) }
                 }
             }
         }
@@ -2409,25 +2435,28 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                         textSize = 14f
                         isAllCaps = false
                         alpha = 0.95f
+                        tag = SPATIAL_KEY
                         setOnClickListener {
-                            val on = !isSpatialAudioEnabled()
-                            setSpatialAudioEnabled(on)
-                            text = spatialLabel(on)
+                            setSpatialAudioEnabled(!isSpatialAudioEnabled())
+                            text = spatialLabel(isSpatialAudioEnabled())
+                            dimOverlayRows()
                         }
                     }
                     com.teleteh.xplayer2.ui.util.TvFocus.makeFocusableItem(spatialTv)
                     inner.addView(spatialTv)
                 }
 
-                if (canAddSubwoofer()) {
+                if (hasSurroundHere()) {
                     val subwooferTv = TextView(this).apply {
                         text = subwooferLabel(isSubwooferEnabled())
                         setPadding(dp(16), dp(10), dp(16), dp(10))
                         setTextColor(Color.WHITE)
                         textSize = 14f
                         isAllCaps = false
-                        alpha = 0.95f
+                        alpha = if (canAddSubwoofer()) 0.95f else 0.4f
+                        tag = SUBWOOFER_KEY
                         setOnClickListener {
+                            if (!canAddSubwoofer()) return@setOnClickListener
                             setSubwooferEnabled(!isSubwooferEnabled())
                             text = subwooferLabel(isSubwooferEnabled())
                         }

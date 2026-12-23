@@ -1075,14 +1075,19 @@ class RemoteControlActivity : AppCompatActivity() {
         addGlassesModes(player, this@RemoteControlActivity, glasses) { hapticClick() }
     }
 
-    private fun showAudioSheet() = showSheet(R.string.dialog_audio_track_title) { player ->
-        val tracks = player.getAudioTracks()
-        val selected = player.getSelectedAudioTrackIndex()
-        val checked = tracks.indexOfFirst { it.second == selected }.coerceAtLeast(0)
-        tracks.forEachIndexed { i, (label, trackIndex) ->
+    private fun showAudioSheet() {
+        val shown = SoundSheetRows()
+        showSheet(R.string.dialog_audio_track_title) { player -> addSound(player, shown) }
+    }
+
+    private fun ChoiceSheet.addSound(player: PlayerActivity, shown: SoundSheetRows) {
+        val (tracks, checked) = shown.tracks(player.getAudioTracks(), player.getSelectedAudioTrackIndex())
+        tracks.forEachIndexed { i, (label, _) ->
             addChoice(label, i == checked) {
                 hapticClick()
-                player.selectAudioTrack(trackIndex)
+                // By its name: the list may be older than the player's.
+                player.getAudioTracks().firstOrNull { it.first == label }
+                    ?.let { player.selectAudioTrack(it.second) }
             }
         }
         // Lifts a quiet source.
@@ -1093,17 +1098,22 @@ class RemoteControlActivity : AppCompatActivity() {
             updateButtons()
         }
         // What a surround film offers, as one group.
-        if (player.canSwitchSpatial() || player.canAddSubwoofer()) addGroup()
-        // Only where the phone can spatialise it. Off unless chosen.
-        if (player.canSwitchSpatial()) {
-            addToggle(getString(R.string.spatial_audio), player.isSpatialAudioEnabled()) {
+        val rows = shown.surround(player.canSwitchSpatial(), player.hasSurroundHere(), player.canAddSubwoofer())
+        if (rows.spatial || rows.subwoofer) addGroup()
+        // Only where the phone can spatialise the film. Off unless chosen.
+        if (rows.spatial) {
+            addToggle(
+                getString(R.string.spatial_audio), player.isSpatialAudioEnabled(), enabled = rows.spatialActive
+            ) {
                 hapticClick()
                 player.setSpatialAudioEnabled(!player.isSpatialAudioEnabled())
             }
         }
-        // Only for a film that has the channel and is made stereo here.
-        if (player.canAddSubwoofer()) {
-            addToggle(getString(R.string.subwoofer), player.isSubwooferEnabled()) {
+        // Active while the film is made stereo here; the choice is kept meanwhile.
+        if (rows.subwoofer) {
+            addToggle(
+                getString(R.string.subwoofer), player.isSubwooferEnabled(), enabled = rows.subwooferActive
+            ) {
                 hapticClick()
                 player.setSubwooferEnabled(!player.isSubwooferEnabled())
             }
