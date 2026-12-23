@@ -142,6 +142,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         /** One arrow press on the seek bar. Holding the key repeats it, about 20 times a second. */
         private const val SEEK_BAR_KEY_STEP_MS = 10_000L
         private const val RESIZE_MODES = 7
+        /** As wide as two 16:9 screens side by side, or nearly. */
+        private const val ULTRAWIDE_ASPECT = 3.2f
         private val VOLUME_BOOST_STEPS_MB = intArrayOf(0, 600, 1200, 1800, 2400)
 
         /**
@@ -1358,8 +1360,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             android.util.Log.w("XPlayer2", "Player already initialized, skipping")
             return
         }
-        val selector = DefaultTrackSelector(this)
+        val selector = RenditionTrackSelector(this)
         trackSelector = selector
+        selector.show(videoOutput())
         // MODE_ON: try platform (hardware) renderers first, fall back to extension (FFmpeg)
         // when the platform doesn't support a codec. MODE_PREFER forced FFmpeg even for
         // plain stereo AAC, which on some devices fights with the AudioTrack downmix path
@@ -1686,7 +1689,6 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                         applyRenderMode()
                     }
                     override fun onTracksChanged(tracks: Tracks) {
-                        if (player === exo) exo.keepSdrRenditions(tracks)
                         // Capture Format.stereoMode and HDR transfer from the selected video track.
                         // MKV's StereoMode and MP4's st3d/sv3d both surface through Format.stereoMode;
                         // HDR10 / HLG arrive as Format.colorInfo.colorTransfer.
@@ -2849,6 +2851,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 scheduleExternalReconcile()
             }
             override fun onDisplayChanged(displayId: Int) {
+                // Glasses that change between 2D and 3D keep their display and change its size.
+                updateVideoOutput()
                 // The phone's own display changes for reasons that are none of our business
                 // (rotation, refresh rate, the screen going to sleep) — except during a cast, when
                 // display 0 may BE the glasses: a device whose only screen is the headset switches
@@ -3170,10 +3174,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             if (pres != null) {
                 val dm = android.util.DisplayMetrics()
                 @Suppress("DEPRECATION") pres.display.getMetrics(dm)
-                dm.widthPixels.toFloat() / dm.heightPixels.coerceAtLeast(1) >= 3.2f
+                dm.widthPixels.toFloat() / dm.heightPixels.coerceAtLeast(1) >= ULTRAWIDE_ASPECT
             } else {
                 val dm = resources.displayMetrics
-                dm.widthPixels.toFloat() / dm.heightPixels.coerceAtLeast(1) >= 3.2f
+                dm.widthPixels.toFloat() / dm.heightPixels.coerceAtLeast(1) >= ULTRAWIDE_ASPECT
             }
         } catch (_: Throwable) {
             false
@@ -3186,26 +3190,69 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
      * active view immediately shows the right thing.
      */
     private fun applyRenderConfig() {
+        updateVideoOutput()
         val v = activeGlView() ?: return
         v.setSbsEnabled(getStereoSbs())
         v.setSourceIsSbs(renderSourceIsSbs)
         v.setDuplicateMonoToSbs(renderDuplicateMono)
-        // Glasses known to be in 2D show the same to both eyes. Unknown screens keep the pair: they
-        // may be a 3D television, or glasses that part a half-width pair themselves. On the phone
-        // itself an upright pair would be two thin strips.
-        v.setOneEyeOnly(
-            if (presentation != null) !activeDisplayIsUltrawide() &&
-                (acquiredGlasses?.offeredModes()?.isNotEmpty() == true || GlassesController.attachedSelfManagedLabel(this) != null)
-            else isInPictureInPictureMode || resources.configuration.let {
-                SourceLayoutRule.tooNarrowForPair(it.screenWidthDp, it.screenHeightDp)
-            }
-        )
+        v.setOneEyeOnly(showsOneEye())
         v.setSwapEyes(rendererSwapFlag())
         v.setColorSource(filmColors)
         v.updateResizeMode(resizeMode)
         if (lastVideoWidth > 0 && lastVideoHeight > 0) {
             v.updateVideoAspectRatio(lastVideoWidth, lastVideoHeight)
         }
+    }
+
+    /**
+     * Glasses known to be in 2D show the same to both eyes. Unknown screens keep the pair: they
+     * may be a 3D television, or glasses that part a half-width pair themselves. On the phone
+     * itself an upright pair would be two thin strips.
+     */
+    private fun showsOneEye(): Boolean =
+        if (presentation != null) !activeDisplayIsUltrawide() &&
+            (acquiredGlasses?.offeredModes()?.isNotEmpty() == true || GlassesController.attachedSelfManagedLabel(this) != null)
+        else isInPictureInPictureMode || resources.configuration.let {
+            SourceLayoutRule.tooNarrowForPair(it.screenWidthDp, it.screenHeightDp)
+        }
+
+    /** Where the film's picture goes now, for the choice of its size, see [RenditionRule]. */
+    private fun videoOutput(): VideoOutput {
+        val display = presentation?.display ?: window?.decorView?.display
+        // The display's own mode: a television box may draw its menus at 1080p and the film at 4K.
+        val size = if (display != null) Util.getCurrentDisplayModeSize(this, display)
+        else Util.getCurrentDisplayModeSize(this)
+        // The long side across: a phone is turned often, and films are watched lying down.
+        val width = maxOf(size.x, size.y)
+        val height = minOf(size.x, size.y)
+        // A panel this wide is glasses in 3D and always draws each eye by itself. Asked of the size,
+        // not of the render flags: those follow a moment after the glasses change their mode. On
+        // the phone itself the answer must not change with every turn or a small window.
+        val split = width >= height * ULTRAWIDE_ASPECT ||
+            (getStereoSbs() || lazy3dEnabled) && !(presentation != null && showsOneEye())
+        return VideoOutput(
+            width = width,
+            height = height,
+            splitForEyes = split,
+            pixelAspect = HeadLockMath.eyePixelAspect(split, width, height),
+            packing = when (stereoMode) {
+                StereoMode.Off -> Packing.MONO
+                StereoMode.Sbs -> Packing.SBS
+                StereoMode.Ou -> Packing.OU
+            },
+            zoom = if (presentation != null && isHeadLockEnabled()) headLockScale() else 1f
+        )
+    }
+
+    /** Told once the screens have settled: a new choice of size drops what is buffered. */
+    private val tellVideoOutput = Runnable {
+        // While the glasses change their mode there may be no screen of theirs for a moment.
+        if (panelLostAtMs == 0L) (trackSelector as? RenditionTrackSelector)?.show(videoOutput())
+    }
+
+    private fun updateVideoOutput() {
+        uiHandler.removeCallbacks(tellVideoOutput)
+        uiHandler.post(tellVideoOutput)
     }
 
     /**
@@ -3706,6 +3753,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
      */
     private fun applyVideoPipeline() {
         val exo = player ?: return
+        updateVideoOutput()
         if (presentation != null) {
             // External display owns the surface; do nothing here.
             currentPipeline = VideoPipeline.GL
@@ -4155,6 +4203,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             val session = DepthSession(sourceGeneration)
             depthSession = session
             lazy3dEnabledAtNanos = System.nanoTime()
+            updateVideoOutput()
             val mgr = DepthModelManager(applicationContext)
             if (mgr.isAvailable()) {
                 // Depth model already cached — start the synthesis half now too.
@@ -4383,6 +4432,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         val session = depthSession ?: return
         // Invalidate ownership before cancellation can resume a continuation.
         depthSession = null
+        updateVideoOutput()
         session.cancelDownload()
         lazy3dDownloadPct = -1
         depthStarting = false
@@ -5368,6 +5418,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         }
         getSharedPreferences(HEAD_LOCK_PREFS, MODE_PRIVATE).edit().putInt(HEAD_LOCK_MODE_KEY, next).apply()
         updatePcLinkImu()
+        updateVideoOutput()
         return next
     }
 
@@ -5381,6 +5432,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         val next = HeadLockMath.stepScreenScale(headLockScale(), steps)
         getSharedPreferences(HEAD_LOCK_PREFS, MODE_PRIVATE).edit().putFloat(HEAD_LOCK_SCALE_KEY, next).apply()
         presentation?.renderView?.setScreenScale(next)
+        updateVideoOutput()
         return next
     }
 
