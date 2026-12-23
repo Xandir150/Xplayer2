@@ -25,6 +25,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.view.children
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -177,8 +178,16 @@ class MenuMirrorPresentation(
 
     private fun showSelected() {
         val sv = scrollView ?: return
+        val list = listView ?: return
         val sel = selectedView ?: return
-        sv.scrollTo(0, (sel.top - sv.height / 3).coerceAtLeast(0))
+        val above = sel.top - sv.height / 3
+        sv.scrollTo(0, (list.children.firstOrNull { it.top >= above } ?: sel).top)
+        // Half a line of text at the upper edge is hard on the eyes. The end of the list may still
+        // stop in the middle of a row: such a row is left out, unless only its empty edge is cut.
+        for (row in list.children) {
+            val cut = row.top + row.paddingTop < sv.scrollY
+            row.alpha = if (cut && row !== sel) 0f else 1f
+        }
     }
 
     /** What to say instead of the menu while there are no head readings. */

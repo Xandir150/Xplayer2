@@ -296,7 +296,11 @@ class PcLinkRemoteActivity : AppCompatActivity() {
         // first key press needs something focused to act on.
         btnRecenter.isFocusableInTouchMode = false
         btnRecenter.isFocusable = true
-        btnRecenter.post { btnRecenter.requestFocus() }
+        // The glasses row when it is there: focus further down would scroll it and the 3D block away.
+        btnRecenter.post {
+            val glasses = findViewById<View>(R.id.btnGlasses)
+            (if (glasses.isShown) glasses else btnRecenter).requestFocus()
+        }
 
         // Back never reveals the player behind us — for a cast that window is a grey rectangle,
         // since PC Link decodes into the glasses' presentation and not into it.
