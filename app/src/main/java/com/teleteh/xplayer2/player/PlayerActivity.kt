@@ -2299,16 +2299,19 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             for (j in 0 until g.length) {
                 if (!g.isTrackSupported(j)) continue
                 val f = g.getTrackFormat(j)
-                val sound = TrackNames.soundFormat(f.sampleMimeType, f.channelCount)
+                var channels = f.channelCount
+                if (channels < 1 && f.sampleMimeType == MimeTypes.AUDIO_AAC) {
+                    channels = f.initializationData.firstOrNull()?.let(TrackNames::aacChannels) ?: channels
+                }
+                val sound = TrackNames.soundFormat(f.sampleMimeType, channels)
                 // Media3 adds the bit rate, which helps nobody to choose. A format named with its
                 // layout says the channels itself.
                 val plain = f.buildUpon()
                     .setAverageBitrate(Format.NO_VALUE)
                     .setPeakBitrate(Format.NO_VALUE)
                     .apply {
-                        if (sound != null && TrackNames.channelLayout(f.channelCount) != null) {
-                            setChannelCount(Format.NO_VALUE)
-                        }
+                        val told = sound != null && TrackNames.channelLayout(channels) != null
+                        setChannelCount(if (told) Format.NO_VALUE else channels)
                         // With nothing else to say, Media3 would print "Unknown (und)".
                         if (f.language == C.LANGUAGE_UNDETERMINED) setLanguage(null)
                     }

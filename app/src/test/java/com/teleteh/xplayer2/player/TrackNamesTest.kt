@@ -45,8 +45,37 @@ class TrackNamesTest {
         // Four channels mean no one layout: Media3 keeps saying "Surround sound" beside the name.
         assertEquals("DTS", TrackNames.soundFormat("audio/vnd.dts", 4))
         assertEquals(null, TrackNames.channelLayout(4))
-        assertEquals(null, TrackNames.soundFormat("audio/mp4a-latm", 6))
         assertEquals(null, TrackNames.soundFormat(null, 2))
+    }
+
+    @Test
+    fun `every format a film carries has a name and its channels`() {
+        val named = mapOf(
+            "audio/mp4a-latm" to "AAC", "audio/ac3" to "Dolby Digital", "audio/eac3" to "Dolby Digital+",
+            "audio/true-hd" to "Dolby TrueHD", "audio/vnd.dts" to "DTS", "audio/vnd.dts.hd" to "DTS-HD",
+            "audio/flac" to "FLAC", "audio/opus" to "Opus", "audio/vorbis" to "Vorbis", "audio/raw" to "PCM",
+            "audio/mpeg" to "MP3", "audio/mpeg-L2" to "MP2",
+        )
+        for ((mime, name) in named) {
+            assertEquals("$name 5.1", TrackNames.soundFormat(mime, 6))
+            assertEquals("$name 2.0", TrackNames.soundFormat(mime, 2))
+            assertEquals("$name 1.0", TrackNames.soundFormat(mime, 1))
+        }
+        assertEquals("AAC", TrackNames.soundFormat("audio/mp4a-latm", 0))
+    }
+
+    private fun bytes(hex: String) = ByteArray(hex.length / 2) { hex.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+
+    @Test
+    fun `aac that lists its channels one by one is counted`() {
+        // The setup of a 5.1 track as ffmpeg writes it, from an mp4 file.
+        assertEquals(6, TrackNames.aacChannels(bytes("118004c844002000c40d4c61766336302e33312e31")))
+        // Plain 5.1 and stereo: Media3 counts these itself.
+        assertEquals(null, TrackNames.aacChannels(bytes("11b056e500")))
+        assertEquals(null, TrackNames.aacChannels(bytes("1190")))
+        // Cut off.
+        assertEquals(null, TrackNames.aacChannels(bytes("1180")))
+        assertEquals(null, TrackNames.aacChannels(ByteArray(0)))
     }
 
     @Test
