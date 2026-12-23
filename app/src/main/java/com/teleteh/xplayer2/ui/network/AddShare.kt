@@ -6,8 +6,10 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.TextView
+import androidx.core.widget.doAfterTextChanged
 import com.google.android.material.button.MaterialButton
 import com.teleteh.xplayer2.R
 import com.teleteh.xplayer2.data.network.NetworkItem
@@ -73,6 +75,8 @@ internal fun showAddShare(context: Context, storage: SmbStorage, added: (address
         // For a guest the name is the last field: its key on the keyboard finishes the form.
         name.imeOptions = (name.imeOptions and EditorInfo.IME_MASK_ACTION.inv()) or
             if (withLogin) EditorInfo.IME_ACTION_NEXT else EditorInfo.IME_ACTION_DONE
+        // A keyboard that is up keeps the old key until it is told.
+        if (name.hasFocus()) context.getSystemService(InputMethodManager::class.java)?.restartInput(name)
     }
     choose(false)
     guest.setOnClickListener { choose(false) }
@@ -95,6 +99,9 @@ internal fun showAddShare(context: Context, storage: SmbStorage, added: (address
         // The scroll shows the field by itself: ask for the line below it too.
         error.post { field.requestRectangleOnScreen(Rect(0, 0, field.width, field.height + error.height)) }
     }
+
+    // The complaint is about what was typed: it goes as soon as that changes.
+    for (field in listOf(address, user)) field.doAfterTextChanged { error.visibility = View.GONE }
 
     fun submit() {
         val uri = smbAddress(address.text.toString()) ?: return refuse(R.string.smb_address_error, address)
