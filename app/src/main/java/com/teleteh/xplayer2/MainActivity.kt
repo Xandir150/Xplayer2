@@ -815,7 +815,7 @@ class MainActivity : AppCompatActivity() {
         } ?: return
         rv.post {
             if (!pageHasFocusedControl()) {
-                (rv.findViewHolderForAdapterPosition(0)?.itemView ?: rv.getChildAt(0))?.requestFocus()
+                (rv.findViewHolderForAdapterPosition(0)?.itemView ?: rv.getChildAt(0))?.let { markable(it).requestFocus() }
             }
         }
     }
@@ -842,8 +842,16 @@ class MainActivity : AppCompatActivity() {
         headRow = java.lang.ref.WeakReference(next)
         next.requestRectangleOnScreen(android.graphics.Rect(0, 0, next.width, next.height), true)
         // A row that takes no focus must not leave it on the one we came from.
-        if (!next.requestFocus(direction) && pageHasFocusedControl()) currentFocus?.clearFocus()
+        if (!markable(next).requestFocus(direction) && pageHasFocusedControl()) currentFocus?.clearFocus()
         pushGlassesMenu()
+    }
+
+    /**
+     * A history card takes focus in touch mode only while the glasses are used: otherwise a tap
+     * would mark it instead of opening it. The head needs the focus to show its choice on the phone.
+     */
+    private fun markable(row: View): View = row.also {
+        if ((it.parent as? RecyclerView)?.id == R.id.rvRecent) it.isFocusableInTouchMode = true
     }
 
     /** What the glasses menu shows as selected: the focused control, else the head's own choice. */
