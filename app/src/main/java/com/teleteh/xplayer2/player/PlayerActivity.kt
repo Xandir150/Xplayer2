@@ -1092,8 +1092,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         val injectedUrls = intent?.getStringArrayExtra(EXTRA_STREAM_URLS)
         if (injectedUrls != null && injectedLabels != null &&
             injectedUrls.isNotEmpty() && injectedLabels.size == injectedUrls.size) {
-            // Yandex Disk passes its per-quality HLS renditions directly (highest first); expose them
-            // as selectable variants so the quality menu works just like VK/OK. Index 0 = max quality.
+            // Yandex Disk passes its HLS streams directly ("Auto", then highest first); expose them
+            // as selectable variants so the quality menu works just like VK/OK.
             streamVariants = injectedUrls.indices.map {
                 VideoStreamExtractor.StreamVariant(injectedLabels[it], injectedUrls[it])
             }
@@ -2449,7 +2449,11 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
 
     private fun hideAudioMenu() = hideTrackMenu()
 
-    // --- Stream quality picker (VK / OK.ru multi-quality sources) ---
+    // --- Stream quality picker (sources that offer several qualities) ---
+
+    /** "Auto" is a key in [streamVariants]; on screen it is in the user's language. */
+    private fun qualityName(variant: VideoStreamExtractor.StreamVariant): String =
+        if (variant.adaptive) getString(R.string.player_auto) else variant.label
 
     /** Show/hide the player overlay's quality button based on how many qualities the source has. */
     private fun updateQualityButtonVisibility() {
@@ -2458,7 +2462,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
 
     /**
      * Quality chooser, rendered into the same SBS-aware container the audio/subtitle menu uses so
-     * it sits correctly per-eye when the picture is split. Lists every variant (highest first),
+     * it sits correctly per-eye when the picture is split. Lists every variant in its order,
      * marks the active one, and switches the ExoPlayer source on tap. Shown only when there are
      * ≥2 qualities.
      */
@@ -2467,7 +2471,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         if (menusAsSheet()) {
             val sheet = ChoiceSheet(this, getString(R.string.quality))
             streamVariants.forEachIndexed { index, variant ->
-                sheet.addChoice(variant.label, index == selectedVariantIndex) { selectQuality(index) }
+                sheet.addChoice(qualityName(variant), index == selectedVariantIndex) { selectQuality(index) }
             }
             showMenuSheet(sheet)
             return
@@ -2506,7 +2510,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             streamVariants.forEachIndexed { index, variant ->
                 val isSelected = index == selectedVariantIndex
                 val tv = TextView(this).apply {
-                    text = variant.label
+                    text = qualityName(variant)
                     setPadding(dp(16), dp(10), dp(16), dp(10))
                     setTextColor(Color.WHITE)
                     textSize = 14f
@@ -2574,7 +2578,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         exo.prepare()
         exo.playWhenReady = wasPlaying
         android.util.Log.i("XPlayer2", "Quality switched to ${variant.label} @${pos}ms (playing=$wasPlaying)")
-        Toast.makeText(this, variant.label, Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, qualityName(variant), Toast.LENGTH_SHORT).show()
     }
 
     /** The app's language, then the phone's others — see [PreferredAudio]. */
@@ -4514,8 +4518,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
 
     // --- Stream quality (remote control API) ---
 
-    /** Quality labels for the current source, highest first. Empty / single-entry => no picker. */
-    fun getQualityVariants(): List<String> = streamVariants.map { it.label }
+    /** Quality names for the current source: "Auto" where there is one, then highest first. */
+    fun getQualityVariants(): List<String> = streamVariants.map { qualityName(it) }
 
     /** Index of the currently playing quality (0 = highest). */
     fun getSelectedQualityIndex(): Int = selectedVariantIndex
