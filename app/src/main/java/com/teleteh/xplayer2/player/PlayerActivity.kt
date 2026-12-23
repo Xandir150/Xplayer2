@@ -2761,8 +2761,12 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             // the mode for this display so resize, OU/SBS and parallax all take effect.
             applyRenderMode()
             onPanelBack()
-            // Same for PC Link: the decoder must follow the render target that just changed.
-            if (isPcLinkMode) updatePcLinkSurface()
+            // Same for PC Link: the decoder must follow the render target that just changed, and
+            // the PC is told about the panel, which nobody could while it was away.
+            if (isPcLinkMode) {
+                applyPcLinkRenderConfig()
+                updatePcLinkSurface()
+            }
             pcLinkNoteTick.run()
             updatePcLinkImu()
             if (lazy3dEnabled) reapplyLazy3dToActiveView()
@@ -2786,6 +2790,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 // the next press of play has it on the phone.
                 panelLostAtMs = 0L
                 pausedForPanel = false
+                applyPcAudioMute()
             }
             // Restore local rendering
             foldPlayerLayout?.refresh()
@@ -3351,6 +3356,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
      * done once per film and choice of layout, so whoever puts the glasses back to 2D has it so.
      */
     private fun matchGlassesToPicture() {
+        // A desktop has no layout of its own: the PC follows the glasses, never the other way.
+        if (isPcLinkMode) return
         if (!(getStereoSbs() || lazy3dEnabled)) {
             // Between two presentations the layout is worked out for the phone, and that says nothing.
             if (presentation != null && panelLostAtMs == 0L) autoSwitchedFor3d = false
@@ -3535,7 +3542,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
 
     /** The name of the mode the glasses are in, or null when the remote has nothing to offer. */
     internal fun glassesModeLabel(): String? {
-        if (isPcLinkMode || presentation == null) return null
+        if (presentation == null) return null
         if (GlassesController.attachedSelfManagedLabel(this) == null && acquiredGlasses?.offeredModes().isNullOrEmpty()) return null
         val wide = activeDisplayIsUltrawide()
         val glasses = acquiredGlasses
@@ -3545,10 +3552,14 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         else getString(if (wide) R.string.glasses_mode_3d_plain else R.string.glasses_mode_2d_plain)
     }
 
-    /** The display with the film has gone. Hold the film until it is clear why. */
+    /**
+     * The display with the picture has gone. Hold the film, or the PC Link session, until it is
+     * clear why.
+     */
     private fun onPanelRemoved() {
-        if (panelLostAtMs != 0L || presentation == null || isPcLinkMode) return
+        if (panelLostAtMs != 0L || presentation == null) return
         panelLostAtMs = android.os.SystemClock.uptimeMillis()
+        applyPcAudioMute()
         modeAfterLoss = null
         modeBeforeLoss = acquiredGlasses?.lastMode()
         // With the sound on the glasses, the player may have paused itself a moment earlier.
@@ -3595,6 +3606,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         }
         android.util.Log.i("XPlayer2", "The glasses are back after ${android.os.SystemClock.uptimeMillis() - panelLostAtMs} ms")
         panelLostAtMs = 0L
+        applyPcAudioMute()
         // Until the check below, the display may go once more.
         if (modesToTry == null) modeRequestedAtMs = 0L
         if (pausedForPanel) {
@@ -3623,9 +3635,14 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         switchSeq++
         modeRequestedAtMs = 0L
         panelLostAtMs = 0L
+        applyPcAudioMute()
     }
 
     private var explainWhenRemoteIsUp = false
+
+    /** The phone's remote for what is on the glasses now, when there is one. */
+    private fun remoteInFront(): Activity? =
+        if (isPcLinkMode) PcLinkRemoteActivity.currentInstance else RemoteControlActivity.currentInstance
 
     internal fun onRemoteResumed() {
         if (!explainWhenRemoteIsUp) return
@@ -3639,11 +3656,11 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
      */
     private fun explainGlassesNot3d() {
         // The remote is about to cover this window, and a dialog on it with it.
-        if (presentation != null && RemoteControlActivity.currentInstance == null) {
+        if (presentation != null && remoteInFront() == null) {
             explainWhenRemoteIsUp = true
             return
         }
-        val host: android.app.Activity = RemoteControlActivity.currentInstance ?: this
+        val host: android.app.Activity = remoteInFront() ?: this
         if (host.isFinishing || host.isDestroyed) return
         // xbx a01 / a01+ switch with their own X button: the generic text does not say how, and the
         // longer guide must not vanish after 5 s, so it stays until OK.
@@ -4724,14 +4741,16 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // asking for audio, because `hello` carrying caps is itself the request. Re-assert a mute
         // the user made before, or the PC would resume spending 1.5 Mbit/s on sound we discard.
         if (pcAudioMuted) client.setAudioEnabled(false)
-        reportPcLinkEye()   // before `hello`, which is what carries it
+        // before `hello`, which is what carries it. Not while the display is away: see
+        // applyPcLinkRenderConfig.
+        if (panelLostAtMs == 0L) reportPcLinkEye()
         client.connect(lifecycleScope)
         // Say what the glasses are showing straight away (protocol.md §2.16). The PC decides what
         // to do with it — with its own setting on "follow the glasses", being told "3d" is what
         // turns its desktop into stereo — and until it is told anything it keeps its default and
         // sends mono. There was no report at all until a *change* was noticed, so the commonest
         // case of the lot, glasses already in 3D before the cast started, got mono forever.
-        client.reportGlasses(glassesAreStereo())
+        if (panelLostAtMs == 0L) client.reportGlasses(glassesAreStereo())
         // …and again whenever the glasses say their mode changed. Recomputed from the panel rather
         // than taken from the event, because the event's mode is `lastReportedMode` — the last
         // thing *we* commanded — which is right for XREAL and simply never moves for a brand the
@@ -5011,8 +5030,12 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // the single place either side learns what the glasses are showing, so they cannot drift
         // apart again. Cheap to repeat: the client sends `glasses` only when the answer changed
         // (and once more after a reconnect, which starts with the server knowing nothing).
-        pcLinkClient?.reportGlasses(stereoPanel)
-        reportPcLinkEye()
+        // While the glasses change their mode there is no panel to measure, and the PC would
+        // turn its desktop to 2D, or to the phone's size, for those two seconds.
+        if (panelLostAtMs == 0L) {
+            pcLinkClient?.reportGlasses(stereoPanel)
+            reportPcLinkEye()
+        }
         presentation?.desktopView?.let { desktop ->
             pcLinkConfig?.let { c -> desktop.setCanvas(c.canvasAngularWidthDeg, c.canvasDistanceM) }
             desktop.setSourceIsSbs(pcLinkSourceIsSbs)
@@ -5095,7 +5118,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             }
         }
         pcAudio = player
-        player.setMuted(pcAudioMuted)
+        player.setMuted(pcAudioMuted || panelLostAtMs != 0L)
         if (!player.start()) {
             player.release()
             pcAudio = null
@@ -5117,11 +5140,19 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         updatePcLinkAudioButton()
     }
 
+    /**
+     * Also silent while the display is away: the glasses' audio may go with it, and the computer's
+     * sound must not come out of the phone meanwhile. Only here; the PC is not told.
+     */
+    private fun applyPcAudioMute() {
+        pcAudio?.setMuted(pcAudioMuted || panelLostAtMs != 0L)
+    }
+
     /** The overlay's speaker button: mute locally now, ask the PC to stop sending right after. */
     private fun togglePcLinkMute() {
         if (!isPcLinkMode) return
         pcAudioMuted = !pcAudioMuted
-        pcAudio?.setMuted(pcAudioMuted)
+        applyPcAudioMute()
         // Local gate first (instant), wire second (saves the 1.5 Mbit/s). The PC acknowledges by
         // re-sending `config` with or without `audio`, which flows back through onConfig.
         pcLinkClient?.setAudioEnabled(!pcAudioMuted)

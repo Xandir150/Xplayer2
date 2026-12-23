@@ -42,6 +42,9 @@ class PcLinkRemoteLayoutTest {
             R.id.btnAudioRoute,
             R.id.btnRecenter,
             R.id.btnStop,
+            // The glasses' 2D or 3D. GONE until there is something to switch.
+            R.id.rowGlasses,
+            R.id.btnGlasses,
             R.id.ivDetailsChevron,
             R.id.boxDetails,
             R.id.rowDetails,
