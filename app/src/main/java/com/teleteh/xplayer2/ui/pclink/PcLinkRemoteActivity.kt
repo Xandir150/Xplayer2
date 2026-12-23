@@ -29,7 +29,9 @@ import com.teleteh.xplayer2.data.network.PcDepthRange
 import com.teleteh.xplayer2.data.network.PcDepthState
 import com.teleteh.xplayer2.data.network.PcLinkMediaKeys
 import com.teleteh.xplayer2.data.network.PcStreamStats
+import com.teleteh.xplayer2.player.GlassesModeSheet
 import com.teleteh.xplayer2.player.PcLinkSession
+import com.teleteh.xplayer2.player.PlayerActivity
 import com.teleteh.xplayer2.player.RemoteHaptics
 import com.teleteh.xplayer2.player.RemoteScreenDim
 import com.teleteh.xplayer2.player.RemoteStyling
@@ -109,6 +111,8 @@ class PcLinkRemoteActivity : AppCompatActivity() {
      * input and said it speaks these keys.
      */
     private lateinit var boxMedia: View
+    private lateinit var rowGlasses: View
+    private lateinit var btnGlasses: MaterialButton
 
     /**
      * The 3D block (`protocol.md` §2.20): gone entirely — not a pixel — until the PC says it is
@@ -158,6 +162,19 @@ class PcLinkRemoteActivity : AppCompatActivity() {
      */
     private var lastLink: PcLinkSession.Link? = null
 
+    private val glassesSheet by lazy {
+        GlassesModeSheet(
+            activity = this,
+            player = ::sessionPlayer,
+            onPick = { haptics.click() },
+            // Touches on a sheet do not reach this window: the dim waits until it has gone.
+            onShown = { dim.cancel() },
+            onDismissed = { if (isResumedNow()) dim.schedule() },
+        )
+    }
+
+    private fun isResumedNow() = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+
     private val tick = object : Runnable {
         override fun run() {
             sample()
@@ -204,6 +221,8 @@ class PcLinkRemoteActivity : AppCompatActivity() {
         tvSurfaceHint = findViewById(R.id.tvSurfaceHint)
         boxMedia = findViewById(R.id.boxMedia)
         boxDepth = findViewById(R.id.boxDepth)
+        rowGlasses = findViewById(R.id.rowGlasses)
+        btnGlasses = findViewById(R.id.btnGlasses)
         boxDepthSliders = findViewById(R.id.boxDepthSliders)
         tvDepthOff = findViewById(R.id.tvDepthOff)
         btnDepthReset = findViewById(R.id.btnDepthReset)
@@ -223,13 +242,19 @@ class PcLinkRemoteActivity : AppCompatActivity() {
         // the user is looking at this screen to find out what happened. And never while control is
         // on: every touch re-arms the timer, and a dark screen swallows the gesture (see [setControl]).
         dim = RemoteScreenDim(this, handler) {
-            !controlOn && PcLinkSession.stats()?.link == PcLinkSession.Link.STREAMING
+            !controlOn && !glassesSheet.isShown &&
+                PcLinkSession.stats()?.link == PcLinkSession.Link.STREAMING
         }
         dim.attach()
         setupSurface()
         setupInput()
         setupMedia()
         setupDepth()
+
+        btnGlasses.setOnClickListener {
+            haptics.click()
+            showGlassesSheet()
+        }
 
         btnRecenter.setOnClickListener {
             haptics.click()
@@ -999,6 +1024,7 @@ class PcLinkRemoteActivity : AppCompatActivity() {
         // Behind this screen the player stays stopped, so nobody else would try again after a link
         // that was given up on.
         player?.reconnectPcLink()
+        player?.onRemoteResumed()
         handler.removeCallbacks(tick)
         handler.post(tick)
         dim.schedule()
@@ -1024,6 +1050,7 @@ class PcLinkRemoteActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        glassesSheet.drop()
         if (currentInstance === this) currentInstance = null
     }
 
@@ -1070,10 +1097,31 @@ class PcLinkRemoteActivity : AppCompatActivity() {
             if (mbps == null) getString(R.string.pclink_value_none)
             else getString(R.string.pclink_value_mbps, "%.1f".format(mbps))
         )
+        applyGlasses()
         applyAudioState(stats)
         applyInputState(stats)
         applyDepth(stats.depth)
         if (detailsOpen) applyDetails(stats)
+    }
+
+    /** The player that holds the running session, to ask it about the glasses. */
+    private fun sessionPlayer(): PlayerActivity? = PlayerActivity.currentInstance?.takeIf { it.isPcLinkActive() }
+
+    /**
+     * The glasses' own 2D or 3D, which the PC follows. Gone when there is nothing the app can
+     * switch or name. While the glasses change their mode the row stays, so the screen does not
+     * jump under the finger.
+     */
+    private fun applyGlasses() {
+        val mode = sessionPlayer()?.glassesModeLabel()
+        rowGlasses.visibility = if (mode != null) View.VISIBLE else View.GONE
+        if (mode != null) btnGlasses.text = getString(R.string.remote_glasses, mode)
+        glassesSheet.refresh()
+    }
+
+    private fun showGlassesSheet() {
+        if (sessionPlayer() == null) return
+        glassesSheet.show()
     }
 
     /** The row is the control and the switch in it is hidden from TalkBack, so the row says on or off. */

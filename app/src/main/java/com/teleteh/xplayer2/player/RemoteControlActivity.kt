@@ -1052,19 +1052,7 @@ class RemoteControlActivity : AppCompatActivity() {
         }
         val glasses = player.glassesModeLabel() ?: return@showSheet
         addSection(getString(R.string.glasses_mode_title))
-        val modes = player.glassesModeChoices(this@RemoteControlActivity)
-        if (modes != null) {
-            for (mode in modes) addChoice(mode.label, mode.checked) {
-                hapticClick()
-                mode.pick()
-            }
-        } else {
-            // Glasses that switch themselves, or a permission to ask for.
-            addAction(glasses) {
-                player.showGlassesMenu(this@RemoteControlActivity)
-                glasses
-            }
-        }
+        addGlassesModes(player, this@RemoteControlActivity, glasses) { hapticClick() }
     }
 
     private fun showAudioSheet() = showSheet(R.string.dialog_audio_track_title) { player ->
