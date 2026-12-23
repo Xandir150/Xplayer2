@@ -1046,29 +1046,21 @@ class RemoteControlActivity : AppCompatActivity() {
     }
 
     /** What the film is, and what the glasses are asked to show. */
-    private fun showFormatSheet() {
-        val rows = FormatRows()
-        showSheet(R.string.remote_format_title) { player -> addFormat(player, rows) }
-    }
-
-    private fun ChoiceSheet.addFormat(player: PlayerActivity, rows: FormatRows) {
+    private fun showFormatSheet() = showSheet(R.string.remote_format_title) { player ->
         // What belongs to one format only stands above the formats. The sheet stands on the
         // bottom edge: a row below them would push them up from under the finger.
-        val shown = rows.now(player.isOuSbsMode(), player.isLazy3dEnabled())
-        if (shown.shift) {
-            addToggle(
-                getString(R.string.remote_shift), player.isShiftEnabled(), enabled = shown.shiftActive
-            ) {
+        if (player.isOuSbsMode()) {
+            addToggle(getString(R.string.remote_shift), player.isShiftEnabled()) {
                 hapticClick()
                 player.toggleShift()
             }
         }
-        if (shown.depth) {
+        if (player.isLazy3dEnabled()) {
             val depth = player.lazy3dStrength()
             addStepper(
                 getString(R.string.remote_depth, depth),
                 getString(R.string.remote_depth_less), getString(R.string.remote_depth_more),
-                shown.depthActive && depth > Lazy3dStrength.MIN, shown.depthActive && depth < Lazy3dStrength.MAX
+                depth > Lazy3dStrength.MIN, depth < Lazy3dStrength.MAX
             ) {
                 hapticTick()
                 player.stepLazy3dStrength(it)
@@ -1080,7 +1072,7 @@ class RemoteControlActivity : AppCompatActivity() {
             player.chooseStereo(this@RemoteControlActivity, it)
             updateButtons()
         }
-        val glasses = player.glassesModeLabel() ?: return
+        val glasses = player.glassesModeLabel() ?: return@showSheet
         addSection(getString(R.string.glasses_mode_title))
         addGlassesModes(player, this@RemoteControlActivity, glasses) { hapticClick() }
     }

@@ -12,6 +12,7 @@ import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -88,6 +89,7 @@ class ChoiceSheet(private val host: Context, private val title: CharSequence?) :
         // Before a layout there is no place to keep; the rebuild that waits for it has it.
         val top = if (shown.isLayoutRequested) null else topOfUsed()
         val height = scroll?.height ?: 0
+        val content = shown.height
         val scrolled = scroll?.scrollY ?: 0
         signature.clear()
         initialFocus = null
@@ -109,9 +111,22 @@ class ChoiceSheet(private val host: Context, private val title: CharSequence?) :
             rebuilt.removeViewAt(0)
             shown.addView(child)
         }
-        if (scroll != null && top != null) shown.doOnPreDraw {
-            val now = topOfUsed() ?: return@doOnPreDraw
-            scroll.scrollTo(0, keptScroll(scrolled, top, now, height, scroll.height))
+        if (scroll != null && top != null) {
+            val cut = content > height
+            shown.setPadding(0, 0, 0, 0)
+            shown.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    shown.viewTreeObserver.removeOnPreDrawListener(this)
+                    val now = topOfUsed() ?: return true
+                    val target = keptScroll(scrolled, now - top, scroll.height - height, cut)
+                    scroll.scrollTo(0, target.coerceAtLeast(0))
+                    if (target >= 0) return true
+                    // Rows went from above the control and there is nothing to scroll back over.
+                    shown.setPadding(0, -target, 0, 0)
+                    // Not drawn without the room: the control would be seen to jump and come back.
+                    return false
+                }
+            })
         }
         if (focused != null) shown.findViewWithTag<View>(focused)?.requestFocus()
         if (spoken != null) shown.findViewWithTag<View>(spoken)?.performAccessibilityAction(
@@ -516,12 +531,13 @@ class ChoiceSheet(private val host: Context, private val title: CharSequence?) :
     internal companion object {
         /**
          * The scroll that leaves a control at the same place on the screen after a rebuild. The
-         * list ends at the bottom of the screen: a list that grows [newHeight] moves its top edge.
+         * sheet stands on the bottom edge, so a list that [grew] has moved its top edge. A list
+         * that was [cut] keeps its height, and a negative result is room it needs above its rows.
          *
-         * @param oldTop the control's place in the rows before, [newTop] after
+         * @param moved how far down the control went in the rows
          */
-        fun keptScroll(scrolled: Int, oldTop: Int, newTop: Int, oldHeight: Int, newHeight: Int): Int =
-            (scrolled + (newTop - oldTop) - (newHeight - oldHeight)).coerceAtLeast(0)
+        fun keptScroll(scrolled: Int, moved: Int, grew: Int, cut: Boolean): Int =
+            if (cut) scrolled + moved else (scrolled + moved - grew).coerceAtLeast(0)
 
         /** The panel and the list each keep this much free at the sides. */
         const val GUTTER = 6

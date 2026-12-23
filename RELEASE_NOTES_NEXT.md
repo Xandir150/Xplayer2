@@ -66,7 +66,10 @@
   in a smaller picture and get sharper in a few seconds, as fast as your link allows. In VK, OK and
   Yandex Disk this is the new "Auto" quality: the fixed ones are still in the list, and the player
   goes to them by itself if Auto does not play.
-- YouTube goes up to 4K, and videos longer than about 18 minutes follow the link too.
+- The picture follows the screen: with 1080p glasses or on a phone a flat film is loaded at about
+  1080p, on a 4K television at 4K. A 3D film with both pictures in one frame still takes 4K. A
+  quality picked by hand is played as picked.
+- YouTube videos longer than about 18 minutes follow the link too.
 - 4K films from OK open in 4K again: the player took the 1440p file and called it 2160p.
 
 ## Network
