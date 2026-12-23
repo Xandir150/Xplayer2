@@ -55,7 +55,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="6dp"
         android:ellipsize="end"
-        android:lines="2"
+        android:maxLines="2"
         android:textColor="@color/rc_on_surface"
         android:textSize="14sp" />
 
