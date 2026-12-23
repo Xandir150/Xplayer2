@@ -321,7 +321,7 @@ class MenuMirrorPresentation(
             cells.forEachIndexed { i, cell ->
                 line.addView(cell, LinearLayout.LayoutParams(0, MATCH, 1f).apply { if (i > 0) marginStart = u(16) })
             }
-            rows.addView(line, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = u(12) })
+            rows.addView(line, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = u(8) })
         }
         row(
             hint(Hint.START, R.drawable.ic_head, R.string.head_start, R.string.head_start_how, LEAN_DEG),
@@ -339,7 +339,7 @@ class MenuMirrorPresentation(
         hintFills[hint] = fill
         val cell = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(u(20), u(12), u(20), u(12))
+            setPadding(u(14), u(8), u(14), u(8))
             background = back
         }
         val head = ImageView(context).apply {
@@ -347,10 +347,10 @@ class MenuMirrorPresentation(
             setColorFilter(ACCENT)
         }
         if (lean != 0f) leaningHeads.add(head to lean)
-        cell.addView(head, LinearLayout.LayoutParams(u(84), u(84)).apply { marginEnd = u(20) })
+        cell.addView(head, LinearLayout.LayoutParams(u(58), u(58)).apply { marginEnd = u(14) })
         cell.addView(column().apply {
-            addView(text(42, TEXT, bold = true).apply { text = texts.getString(what) })
-            addView(text(36, TEXT_HOW).apply { text = texts.getString(how); maxLines = 2 })
+            addView(text(32, TEXT, bold = true).apply { text = texts.getString(what) })
+            addView(text(27, TEXT_HOW).apply { text = texts.getString(how); maxLines = 2 })
         }, LinearLayout.LayoutParams(0, WRAP, 1f))
         return cell
     }
