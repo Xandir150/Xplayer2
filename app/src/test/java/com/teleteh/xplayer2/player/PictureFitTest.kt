@@ -15,7 +15,10 @@ class PictureFitTest {
     }
 
     /** A decoded frame and the shape its picture has to be seen at. */
-    private class Film(val name: String, val width: Int, val height: Int, val packing: Packing, val shape: Float)
+    private class Film(
+        val name: String, val width: Int, val height: Int, val packing: Packing, val shape: Float,
+        val namedFull: Boolean = false
+    )
 
     private val screens = listOf(
         Screen("one picture on 1920x1080", 1920, 1080, perEye = false),
@@ -41,10 +44,15 @@ class PictureFitTest {
         Film("half-OU 4:3", 1440, 1080, Packing.OU, 4f / 3),
         Film("full OU 16:9", 1920, 2160, Packing.OU, 16f / 9),
         Film("full OU 2.39:1", 1920, 1607, Packing.OU, 2.39f),
+        Film("full SBS, square eyes", 3840, 1920, Packing.SBS, 1f, namedFull = true),
+        Film("full SBS, upright eyes", 2160, 1920, Packing.SBS, 9f / 16),
+        Film("full OU, square eyes", 1920, 3840, Packing.OU, 1f),
+        Film("full OU, upright eyes", 1080, 3840, Packing.OU, 9f / 16),
+        Film("half-SBS 2:1", 1920, 960, Packing.SBS, 2f),
     )
 
     private fun auto(film: Film, screen: Screen) = PictureFit.place(
-        screen.area, 0, frameShape(film.width, film.height, 1f), film.packing, screen.pixelAspect
+        screen.area, 0, frameShape(film.width, film.height, 1f), film.packing, screen.pixelAspect, film.namedFull
     )
 
     @Test fun autoShowsEveryFilmAtItsOwnShapeOnEveryScreen() {
@@ -70,6 +78,17 @@ class PictureFitTest {
     @Test fun theOtherEyeGetsTheSameRectInItsOwnHalf() {
         val right = FitRect(1920, 0, 1920, 1080)
         assertEquals(FitRect(1920, 60, 1920, 960), PictureFit.place(right, 0, 2f, Packing.MONO, 1f))
+    }
+
+    @Test fun theShiftSwitchMovesThePicturesApartAndKeepsTheirShape() {
+        val area = FitRect(1920, 0, 1920, 1080)
+        val rect = FitRect(1920, 140, 1920, 800)
+        assertEquals("as far as the bars go", FitRect(1920, 240, 1920, 800), PictureFit.shifted(rect, area, 0.25f, up = true))
+        assertEquals(FitRect(1920, 40, 1920, 800), PictureFit.shifted(rect, area, 0.25f, up = false))
+        assertEquals("switched off", rect, PictureFit.shifted(rect, area, 0f, up = true))
+        val tight = FitRect(1920, 20, 1920, 1040)
+        assertEquals("never cut off", FitRect(1920, 40, 1920, 1040), PictureFit.shifted(tight, area, 0.25f, up = true))
+        assertEquals("no bars, no shift", area, PictureFit.shifted(area, area, 0.25f, up = false))
     }
 
     @Test fun aFormatTheViewerPicksDoesChangeTheShape() {

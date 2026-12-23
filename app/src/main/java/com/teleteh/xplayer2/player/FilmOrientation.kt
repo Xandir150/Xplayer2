@@ -27,12 +27,14 @@ internal enum class FilmOrientation {
          * upright. Null means to leave the screen as it is: the size or [stereo]
          * is unknown for a moment whenever the film is loaded anew, for another quality or after an error.
          */
-        fun of(onPhone: Boolean, soundOnly: Boolean, width: Int, height: Int, stereo: StereoMode?): FilmOrientation? {
+        fun of(
+            onPhone: Boolean, soundOnly: Boolean, width: Int, height: Int, stereo: StereoMode?, namedFull: Boolean = false
+        ): FilmOrientation? {
             if (!onPhone || soundOnly) return UPRIGHT
             if (width <= 0 || height <= 0 || stereo == null) return null
             val frame = width.toFloat() / height
             val picture = if (stereo == StereoMode.Off) frame
-            else SourceLayoutRule.eyeAspect(frame, stereo == StereoMode.Sbs)
+            else SourceLayoutRule.eyeAspect(frame, stereo == StereoMode.Sbs, namedFull)
             return when {
                 picture < WIDE -> UPRIGHT
                 stereo == StereoMode.Off -> LYING
