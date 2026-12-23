@@ -41,10 +41,12 @@ import java.nio.ByteBuffer
  *   L = FL + 0.707·FC + 0.707·Ls(+0.707·Lb for 7.1)
  *   R = FR + 0.707·FC + 0.707·Rs(+0.707·Rb for 7.1)
  * scaled by [MASTER_GAIN] (partial normalization: full 1/(1+2·0.707) normalization is what makes
- * platform downmixes so quiet; a [PeakLimiter] turns down the rare peaks that do not fit).
+ * platform downmixes so quiet; we accumulate in float and hard-clamp instead, trading rare
+ * loud-peak saturation for dialogue you can actually hear).
  *
  * The subwoofer channel is left out unless the user asked for it ([subwoofer]): then it goes to both
- * sides at the level of a front speaker.
+ * sides at the level of a front speaker, on top of the finished mix, and a [PeakLimiter] makes room
+ * for it. Without it the mix fits already and the limiter changes no sample.
  *
  * Channel order (both FFmpeg's native 5.1(side)/5.1(back) and AOSP's canonical order):
  *   6ch: FL FR FC LFE SL/BL SR/BR      8ch: FL FR FC LFE BL BR SL SR
@@ -131,21 +133,24 @@ class StereoFolddownAudioProcessor(
             if (lfeGain != lfeWanted) {
                 lfeGain = if (lfeGain < lfeWanted) minOf(lfeWanted, lfeGain + lfeStep) else maxOf(lfeWanted, lfeGain - lfeStep)
             }
-            val lfe = src.get(base + 3).toFloat() * lfeGain
-            var l = fl + fc + lfe + src.get(base + 4).toFloat() * SIDE_GAIN
-            var r = fr + fc + lfe + src.get(base + 5).toFloat() * SIDE_GAIN
+            val lfe = src.get(base + 3).toFloat() * lfeGain * MASTER_GAIN
+            var l = fl + fc + src.get(base + 4).toFloat() * SIDE_GAIN
+            var r = fr + fc + src.get(base + 5).toFloat() * SIDE_GAIN
             if (inChannels == 8) {
                 l += src.get(base + 6).toFloat() * SIDE_GAIN
                 r += src.get(base + 7).toFloat() * SIDE_GAIN
             }
-            limiter.put(0, l * MASTER_GAIN)
-            limiter.put(1, r * MASTER_GAIN)
+            limiter.put(0, clampToShort(l * MASTER_GAIN) + lfe)
+            limiter.put(1, clampToShort(r * MASTER_GAIN) + lfe)
             limiter.next(out)
             base += inChannels
         }
         inputBuffer.position(inputBuffer.position() + frames * 2 * inChannels)
         out.flip()
     }
+
+    private fun clampToShort(v: Float): Short =
+        v.coerceIn(Short.MIN_VALUE.toFloat(), Short.MAX_VALUE.toFloat()).toInt().toShort()
 
     companion object {
         private const val SIDE_GAIN = 0.7071f   // −3 dB for center + surrounds
