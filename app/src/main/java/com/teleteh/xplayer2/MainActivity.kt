@@ -788,7 +788,9 @@ class MainActivity : AppCompatActivity() {
      * reaches the focused view but does NOT run focus navigation, so it left focus unmoved.
      */
     private fun stepFocus(direction: Int) {
-        val cur = currentFocus ?: return ensureGlassesRowFocused()
+        val cur = currentFocus
+        // A touch beside the cards leaves the focus on the list itself: start from a row again.
+        if (cur == null || cur is RecyclerView) return ensureGlassesRowFocused()
         if (stepHistory(cur, direction)) return
         val next = cur.focusSearch(direction)
         next?.requestFocus(direction)
