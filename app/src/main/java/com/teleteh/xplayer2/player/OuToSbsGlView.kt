@@ -52,9 +52,8 @@ class OuToSbsGlView @JvmOverloads constructor(
     init {
         // Prefer a 10-bit framebuffer (RGBA1010102) so HDR/10-bit sources aren't truncated to
         // 8 bits, falling back to RGBA8888. Without an explicit chooser some drivers default to
-        // RGB565 (heavy banding). Combined with an ES3 context (guaranteed highp fragment) and
-        // the shader dithering below, this removes the colour banding on smooth gradients —
-        // the visible quality gap on the glasses/SBS path vs. the direct SurfaceView path.
+        // RGB565 (heavy banding). Against banding on smooth gradients the shaders also need their
+        // video sampler above lowp and dither to 8 bits: see DITHER_GLSL.
         setEGLConfigChooser(object : EGLConfigChooser {
             override fun chooseConfig(egl: EGL10, display: EGLDisplay): EGLConfig {
                 val es3Bit = 0x40 // EGL_OPENGL_ES3_BIT_KHR
@@ -655,14 +654,7 @@ class OuToSbsGlView @JvmOverloads constructor(
             blGuideLoc = GLES20.glGetUniformLocation(bilateralProgram, "uGuide")
             blTexelLoc = GLES20.glGetUniformLocation(bilateralProgram, "uTexel")
 
-            // Dither amplitude = one framebuffer LSB. Set once per program (uniform state persists).
-            val ditherAmp = if (fbBitsPerChannel >= 10) 1f / 1023f else 1f / 255f
-            android.util.Log.i("OuToSbsGlView", "GL framebuffer = $fbBitsPerChannel-bit/channel (dither LSB $ditherAmp)")
-            GLES20.glUseProgram(program)
-            GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uDitherAmp"), ditherAmp)
-            GLES20.glUseProgram(lazy3dProgram)
-            GLES20.glUniform1f(GLES20.glGetUniformLocation(lazy3dProgram, "uDitherAmp"), ditherAmp)
-            GLES20.glUseProgram(0)
+            android.util.Log.i("OuToSbsGlView", "GL framebuffer = $fbBitsPerChannel-bit/channel")
 
             // Even unused, the table needs a unit of its own: two kinds of sampler on one fail the draw.
             for (p in intArrayOf(program, lazy3dProgram)) {
@@ -726,8 +718,9 @@ class OuToSbsGlView @JvmOverloads constructor(
                     GLES20.GL_TEXTURE_2D, 0, GLES30.GL_RGB10_A2, size * size, size, 0,
                     GLES20.GL_RGBA, GLES30.GL_UNSIGNED_INT_2_10_10_10_REV, pixels
                 )
-                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
-                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+                // The shader mixes the points itself (forScreen) and reads each one as it is.
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_NEAREST)
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_NEAREST)
                 GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
                 GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
                 GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
@@ -1649,15 +1642,47 @@ void main() {
 """
 
 private const val TONE_MAP_GLSL = """// The film's colours for this screen, see HdrToneMap: squares of the table side by side, one for
-// each blue level, and the two nearest of them mixed.
-uniform sampler2D uToneMap;
+// each blue level. A colour is mixed from four points of its cell (tetrahedral interpolation), so
+// that a grey is mixed from greys only. A mix of all eight also takes in strongly coloured points
+// and draws rings in the bright parts of the picture.
+uniform mediump sampler2D uToneMap;
 uniform float uHdr;
+vec3 tablePoint(vec3 p) {
+  return texture2D(uToneMap, vec2((p.b * 33.0 + p.r + 0.5) / 1089.0, (p.g + 0.5) / 33.0)).rgb;
+}
 vec3 forScreen(vec3 c) {
   if (uHdr < 0.5) return c;
   c = clamp(c, 0.0, 1.0) * 32.0;
-  float slice = min(floor(c.b), 31.0);
-  vec2 at = vec2((slice * 33.0 + c.r + 0.5) / 1089.0, (c.g + 0.5) / 33.0);
-  return mix(texture2D(uToneMap, at).rgb, texture2D(uToneMap, at + vec2(33.0 / 1089.0, 0.0)).rgb, c.b - slice);
+  vec3 cell = min(floor(c), 31.0);
+  vec3 f = c - cell;
+  // From the first corner of the cell to the last, one colour at a time, the largest part first.
+  vec3 ge = step(f.gbr, f);
+  vec3 lt = 1.0 - ge;
+  vec3 first = min(ge, lt.brg);
+  vec3 two = max(ge, lt.brg);
+  float hi = max(f.r, max(f.g, f.b));
+  float lo = min(f.r, min(f.g, f.b));
+  float mid = f.r + f.g + f.b - hi - lo;
+  return tablePoint(cell) * (1.0 - hi) + tablePoint(cell + first) * (hi - mid)
+      + tablePoint(cell + two) * (mid - lo) + tablePoint(cell + 1.0) * lo;
+}
+"""
+
+// A triangular-PDF dither of one step of 8 bits. The framebuffer may hold 10 bits, but the link to
+// the glasses and most panels carry 8, and the system need not dither on the way down. Pure black
+// and pure white get no noise, so that black stays off on an OLED panel.
+private const val DITHER_GLSL = """float h21(vec2 p) {
+  vec3 q = fract(vec3(p.xyx) * 0.1031);
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.x + q.y) * q.z);
+}
+vec3 dithered(vec3 c) {
+  vec2 fc = gl_FragCoord.xy;
+  vec3 a = vec3(h21(fc), h21(fc + 11.3), h21(fc + 23.7));
+  vec3 b = vec3(h21(fc + 5.1), h21(fc + 17.9), h21(fc + 31.5));
+  vec3 noise = a + b - 1.0; // triangular PDF in [-1, 1] per channel
+  vec3 room = clamp(min(c, 1.0 - c) * 255.0, 0.0, 1.0);
+  return c + noise * room / 255.0;
 }
 """
 
@@ -1665,23 +1690,11 @@ private const val FRAG = """
 #extension GL_OES_EGL_image_external : require
 precision highp float;
 varying vec2 vTexCoord;
-uniform samplerExternalOES uTexture;
-${TONE_MAP_GLSL}uniform mat4 uTexMatrix;
+// A sampler is lowp by default, too coarse for a 10-bit film on some GPUs.
+uniform mediump samplerExternalOES uTexture;
+${TONE_MAP_GLSL}${DITHER_GLSL}uniform mat4 uTexMatrix;
 uniform vec2 uScale;
 uniform vec2 uOffset;
-// One framebuffer LSB (1/255 at 8-bit, 1/1023 at 10-bit). Amplitude of the triangular-PDF
-// dither below, which breaks up the 8-bit colour banding on smooth gradients (skies, shadows).
-uniform float uDitherAmp;
-float h21(vec2 p) {
-  vec3 q = fract(vec3(p.xyx) * 0.1031);
-  q += dot(q, q.yzx + 33.33);
-  return fract((q.x + q.y) * q.z);
-}
-vec3 ditherTPDF(vec2 fc) {
-  vec3 a = vec3(h21(fc), h21(fc + 11.3), h21(fc + 23.7));
-  vec3 b = vec3(h21(fc + 5.1), h21(fc + 17.9), h21(fc + 31.5));
-  return a + b - 1.0; // triangular PDF in [-1, 1] per channel
-}
 void main() {
   // Apply SurfaceTexture transform first to account for decoder orientation,
   // then crop to top/bottom half in the transformed texture space. uOffset counts from the
@@ -1689,7 +1702,7 @@ void main() {
   vec2 tc = (uTexMatrix * vec4(vTexCoord, 0.0, 1.0)).xy;
   vec2 finalTc = tc * uScale + uOffset;
   vec3 col = forScreen(texture2D(uTexture, finalTc).rgb);
-  gl_FragColor = vec4(col + ditherTPDF(gl_FragCoord.xy) * uDitherAmp, 1.0);
+  gl_FragColor = vec4(dithered(col), 1.0);
 }
 """
 
@@ -1714,25 +1727,14 @@ private const val FRAG_LAZY3D = """
 #extension GL_OES_EGL_image_external : require
 precision highp float;
 varying vec2 vTexCoord;
-uniform samplerExternalOES uSource;
+uniform mediump samplerExternalOES uSource;
 uniform sampler2D uDepth;
 ${TONE_MAP_GLSL}uniform mat4 uTexMatrix;
 uniform float uDivergence;
 uniform float uConvergence;
 uniform float uEyeSign;     // -1 left, +1 right
 uniform vec2 uDepthTexel;   // 1/depthSize; step for the foreground-dilation taps
-uniform float uDitherAmp;   // one framebuffer LSB; amplitude of the anti-banding dither
-float h21(vec2 p) {
-  vec3 q = fract(vec3(p.xyx) * 0.1031);
-  q += dot(q, q.yzx + 33.33);
-  return fract((q.x + q.y) * q.z);
-}
-vec3 ditherTPDF(vec2 fc) {
-  vec3 a = vec3(h21(fc), h21(fc + 11.3), h21(fc + 23.7));
-  vec3 b = vec3(h21(fc + 5.1), h21(fc + 17.9), h21(fc + 31.5));
-  return a + b - 1.0;
-}
-void main() {
+${DITHER_GLSL}void main() {
   vec2 tcSrc = (uTexMatrix * vec4(vTexCoord, 0.0, 1.0)).xy;
   // Horizontal foreground dilation (max over neighbours): widens the nearer object's
   // silhouette so it covers the disocclusion band the warp opens along edges — the main
@@ -1763,7 +1765,7 @@ void main() {
   // Past the side of the frame there is nothing to show; the last column would be smeared over it.
   float u = vTexCoord.x + disparity;
   col *= smoothstep(-0.001, 0.0, u) * (1.0 - smoothstep(1.0, 1.001, u));
-  gl_FragColor = vec4(col + ditherTPDF(gl_FragCoord.xy) * uDitherAmp, 1.0);
+  gl_FragColor = vec4(dithered(col), 1.0);
 }
 """
 
