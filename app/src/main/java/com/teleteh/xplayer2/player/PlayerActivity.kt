@@ -366,6 +366,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     // Audio gain via LoudnessEnhancer. The boost level is per-clip (restored from / saved to
     // the clip's RecentEntry), held here for the currently playing item.
     private var loudnessEnhancer: LoudnessEnhancer? = null
+    private var loudnessLevel: LoudnessLevelAudioProcessor? = null
     private var lastAudioSessionId: Int = C.AUDIO_SESSION_ID_UNSET
     private var volumeBoostMb: Int = 0
 
@@ -1333,6 +1334,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // when the platform doesn't support a codec. MODE_PREFER forced FFmpeg even for
         // plain stereo AAC, which on some devices fights with the AudioTrack downmix path
         // and can produce no audio at all when the output is a USB-stereo sink (XREAL Air).
+        val level = LoudnessLevelAudioProcessor { android.util.Log.i("XPlayer2", it) }
+        loudnessLevel = level
         val renderersFactory = object : DefaultRenderersFactory(this) {
             // Wire the in-app 5.1/7.1→stereo fold-down into the sink's processor chain. It
             // self-activates per configure(): only for 6/8-ch PCM with no multichannel-capable
@@ -1349,11 +1352,14 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
                 .setAudioProcessorChain(
                     DefaultAudioSink.DefaultAudioProcessorChain(
-                        StereoFolddownAudioProcessor(
-                            {
-                                StereoFolddownAudioProcessor.multichannelSinkAvailable(applicationContext)
-                            },
-                            { channels, rate -> spatialAudioWanted(channels, rate) },
+                        *filmSound(
+                            StereoFolddownAudioProcessor(
+                                {
+                                    StereoFolddownAudioProcessor.multichannelSinkAvailable(applicationContext)
+                                },
+                                { channels, rate -> spatialAudioWanted(channels, rate) },
+                            ),
+                            level,
                         )
                     )
                 )
@@ -2561,6 +2567,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 builder.addOverride(TrackSelectionOverride(group.mediaTrackGroup, listOf(index)))
             }
         }
+        // Another dub can be louder or quieter than the one before.
+        val playing = item.trackIndexInGroup?.let { item.group?.isTrackSelected(it) } == true
+        if (trackType == C.TRACK_TYPE_AUDIO && !playing) loudnessLevel?.startOver()
         selector.parameters = builder.build()
         exo.playWhenReady = exo.playWhenReady
         val toastText = when {
