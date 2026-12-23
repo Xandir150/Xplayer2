@@ -1193,9 +1193,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
-        /** Which page to land on — see [selectTabFromIntent]. */
         /** Between the floating bar and the lower edge of the screen. */
         private const val BAR_GAP_DP = 12
+
+        /** Which page to land on — see [selectTabFromIntent]. */
         const val EXTRA_TAB = "com.teleteh.xplayer2.extra.TAB"
 
         /** PC Link's own page, third in [com.teleteh.xplayer2.ui.MainPagerAdapter]. */

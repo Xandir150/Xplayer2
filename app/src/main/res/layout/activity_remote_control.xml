@@ -421,9 +421,9 @@
                 android:id="@+id/rowSwitches"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:paddingStart="16dp"
+                android:paddingStart="8dp"
                 android:paddingTop="8dp"
-                android:paddingEnd="16dp"
+                android:paddingEnd="8dp"
                 android:paddingBottom="0dp">
 
                 <com.google.android.material.button.MaterialButton

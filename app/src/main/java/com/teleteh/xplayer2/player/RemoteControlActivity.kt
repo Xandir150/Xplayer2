@@ -980,6 +980,7 @@ class RemoteControlActivity : AppCompatActivity() {
         if (on && !prefs.getBoolean(POCKET_EXPLAINED_KEY, false)) {
             pocketHint = androidx.appcompat.app.AlertDialog.Builder(this)
                 .setTitle(R.string.remote_pocket_mode)
+                .setIcon(R.drawable.ic_pocket_24)
                 .setMessage(R.string.remote_pocket_hint)
                 .setPositiveButton(android.R.string.ok) { _, _ ->
                     prefs.edit().putBoolean(POCKET_EXPLAINED_KEY, true).apply()
@@ -1143,15 +1144,15 @@ class RemoteControlActivity : AppCompatActivity() {
 
     /** The three switches, when the screen has no room for them. */
     private fun showMoreSheet() = showSheet(R.string.remote_more) { player ->
-        addToggle(headLockDescription(player), player.isHeadLockEnabled(), key = "3dof") {
+        addToggle(headLockDescription(player), player.isHeadLockEnabled(), key = "3dof", icon = R.drawable.ic_head) {
             hapticClick()
             cycleHeadLock()
         }
-        addToggle(getString(R.string.remote_pocket_mode), isPocketModeEnabled()) {
+        addToggle(getString(R.string.remote_pocket_mode), isPocketModeEnabled(), icon = R.drawable.ic_pocket_24) {
             hapticClick()
             togglePocketMode()
         }
-        if (hasTouchscreen()) addAction(getString(R.string.remote_lock_screen)) {
+        if (hasTouchscreen()) addAction(getString(R.string.remote_lock_screen), R.drawable.ic_lock_24) {
             hapticHeavy()
             sheet?.dismiss()
             lockScreen()

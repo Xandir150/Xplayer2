@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Dialog
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
@@ -24,6 +25,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.core.view.doOnPreDraw
+import androidx.core.widget.TextViewCompat
 import com.google.android.material.button.MaterialButton
 import com.teleteh.xplayer2.R
 import com.teleteh.xplayer2.player.RemoteStyling
@@ -222,9 +224,11 @@ class ChoiceSheet(private val host: Context, private val title: CharSequence?) :
     }
 
     /** An on/off row. The sheet stays. [key] keeps the focus on a row whose label changes. */
-    fun addToggle(label: CharSequence, checked: Boolean, key: String = "$label", onToggle: () -> Unit) = apply {
+    fun addToggle(
+        label: CharSequence, checked: Boolean, key: String = "$label", icon: Int = 0, onToggle: () -> Unit
+    ) = apply {
         signature.append("toggle|$label|$checked\n")
-        val row = row(label)
+        val row = row(label, icon)
         row.tag = "toggle:$key"
         if (checked) mark(row)
         describe(row, android.widget.Switch::class.java.name, checked)
@@ -269,13 +273,13 @@ class ChoiceSheet(private val host: Context, private val title: CharSequence?) :
     }
 
     /** A row that changes a value in place: the sheet stays and the row takes the new text. */
-    fun addAction(label: CharSequence, onClick: () -> CharSequence) = apply {
+    fun addAction(label: CharSequence, icon: Int = 0, onClick: () -> CharSequence) = apply {
         signature.append("action|$label\n")
-        val row = row(label)
+        val row = row(label, icon)
         row.setOnClickListener { row.text = onClick() }
     }
 
-    private fun row(label: CharSequence) = TextView(context).apply {
+    private fun row(label: CharSequence, icon: Int = 0) = TextView(context).apply {
         text = label
         tag = "row:$label"
         textSize = 15f
@@ -284,6 +288,10 @@ class ChoiceSheet(private val host: Context, private val title: CharSequence?) :
         minHeight = dp(52)
         setPadding(dp(14), dp(10), dp(14), dp(10))
         compoundDrawablePadding = dp(12)
+        if (icon != 0) {
+            setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0)
+            TextViewCompat.setCompoundDrawableTintList(this, ColorStateList.valueOf(currentTextColor))
+        }
         setBackgroundResource(R.drawable.sheet_row_background)
         TvFocus.makeFocusableItem(this)
         isClickable = true
@@ -292,10 +300,19 @@ class ChoiceSheet(private val host: Context, private val title: CharSequence?) :
     }
 
     private fun mark(row: TextView) {
-        row.isSelected = true
+        // Not "selected": the focus ring draws itself over a selected view, and the row in
+        // force would look like a second D-pad focus.
+        row.isActivated = true
         row.setTextColor(ContextCompat.getColor(context, R.color.brand_accent))
         row.setTypeface(row.typeface, Typeface.BOLD)
-        row.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.ic_check_24, 0)
+        val icon = row.compoundDrawablesRelative[0]
+        row.setCompoundDrawablesRelativeWithIntrinsicBounds(
+            icon, null, ContextCompat.getDrawable(context, R.drawable.ic_check_24), null
+        )
+        // One tint for both marks: the accent, which the check is drawn in anyway.
+        if (icon != null) {
+            TextViewCompat.setCompoundDrawableTintList(row, ColorStateList.valueOf(row.currentTextColor))
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
