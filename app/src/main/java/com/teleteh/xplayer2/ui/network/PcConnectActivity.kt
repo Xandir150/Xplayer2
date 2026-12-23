@@ -324,7 +324,6 @@ class PcConnectActivity : AppCompatActivity() {
             message = getString(R.string.pclink_repair_body),
             positiveRes = R.string.pclink_repair_accept,
             onAccept = {
-                if (!requireGlasses()) return@showPrompt
                 claimScreenForSession()
                 startPairing(identity, target)
             }
@@ -538,10 +537,6 @@ class PcConnectActivity : AppCompatActivity() {
     private fun connectTo(server: PcLinkServer) {
         if (connecting) return
         pendingServer = null
-        if (!requireGlasses()) {
-            hideOverlay()
-            return
-        }
         val identity = identity
         if (identity == null) {
             // The identity is still loading (first launch, generating a keypair). It's a moment, so
@@ -553,9 +548,15 @@ class PcConnectActivity : AppCompatActivity() {
             loadIdentity()
             return
         }
+        // Pairing needs no glasses, only the picture does. A PC that is paired has nothing left to
+        // do here but show its picture.
+        val pairing = storedPairingFor(server)
+        if (pairing != null && !requireGlasses()) {
+            hideOverlay()
+            return
+        }
         claimScreenForSession()
 
-        val pairing = storedPairingFor(server)
         val target = PairingTarget(server.host, server.controlPort, server.name, server)
         if (pairing != null) {
             startAuth(identity, target, pairing)
@@ -664,7 +665,9 @@ class PcConnectActivity : AppCompatActivity() {
         when (outcome) {
             is PairingOutcome.Success -> {
                 if (outcome.paired) refreshPairings() else touchPairing(outcome, target)
-                handOff(target, outcome.serverId, outcome.serverName)
+                // Paired on a phone without glasses: that is all there is to do for now.
+                if (outcome.paired && !requireGlasses(justPaired = true)) backToList()
+                else handOff(target, outcome.serverId, outcome.serverName)
             }
 
             is PairingOutcome.Failure -> {
@@ -698,7 +701,6 @@ class PcConnectActivity : AppCompatActivity() {
                 positiveRes = R.string.pclink_repair_accept,
                 onAccept = {
                     val identity = identity ?: return@showPrompt
-                    if (!requireGlasses()) return@showPrompt
                     claimScreenForSession()
                     startPairing(identity, target)
                 }
@@ -737,7 +739,6 @@ class PcConnectActivity : AppCompatActivity() {
             positiveRes = R.string.pclink_invite_accept,
             negativeRes = R.string.pclink_invite_ignore,
             onAccept = {
-                if (!requireGlasses()) return@showPrompt
                 claimScreenForSession()
                 // The ceremony runs against the datagram's source address, not anything it claimed.
                 startPairing(
@@ -775,16 +776,19 @@ class PcConnectActivity : AppCompatActivity() {
         }
     }
 
+    private fun backToList() {
+        connecting = false
+        hideOverlay()
+        refreshPairings()
+        restartDiscovery()
+    }
+
     private fun startPlayer(server: PcLinkServer, serverId: String, serverName: String) {
-        // Last line: the ceremony has a human in it and takes seconds, and the glasses can come off
-        // inside that window. The pairing that just completed is kept — it is worth having — but
-        // the session is not started, because there would be nowhere to put the desktop.
+        // Last line: the exchange takes a moment, and the glasses can come off inside it. The
+        // session is not started then, because there would be nowhere to put the desktop.
         val output = pcLinkOutput()
         if (!requireGlasses(output)) {
-            connecting = false
-            hideOverlay()
-            refreshPairings()
-            restartDiscovery()
+            backToList()
             return
         }
         val intent = Intent(this, PlayerActivity::class.java).apply {
@@ -851,25 +855,30 @@ class PcConnectActivity : AppCompatActivity() {
      * decodes into its own window, shows grey. So this refuses rather than starts, and says the one
      * thing the user can act on.
      *
-     * The presence test is vendor-agnostic on purpose — see [GlassesPresence]. Every ceremony path
-     * asks: a tapped row, a typed address, the tab's one-tap re-connect, an invite from a PC, a
-     * re-pair, and once more immediately before the hand-off, since a ceremony has a human in it
-     * and the glasses can come off while it runs.
+     * The presence test is vendor-agnostic on purpose — see [GlassesPresence]. Asked before a paired
+     * PC is connected to, after a pairing, and once more immediately before the hand-off. Pairing
+     * itself never asks: it puts no picture anywhere, and can be done before the glasses are at hand.
      */
     private fun pcLinkOutput() = GlassesPresence.pcLinkOutput(
         this, primaryConfirmed = intent.getBooleanExtra(EXTRA_PCLINK_PRIMARY_SCREEN, false)
     )
 
-    private fun requireGlasses(output: GlassesPresence.Output = pcLinkOutput()): Boolean {
+    private fun requireGlasses(
+        output: GlassesPresence.Output = pcLinkOutput(), justPaired: Boolean = false
+    ): Boolean {
         if (output != GlassesPresence.Output.NONE && output != GlassesPresence.Output.ASK_PRIMARY) return true
-        showMessageWithTitle(R.string.pclink_needs_glasses_title, R.string.pclink_needs_glasses_body)
+        val title = getString(R.string.pclink_needs_glasses_title)
+        showMessageWithTitle(
+            if (justPaired) getString(R.string.pclink_paired_badge) + " · " + title else title,
+            R.string.pclink_needs_glasses_body
+        )
         return false
     }
 
-    private fun showMessageWithTitle(titleRes: Int, messageRes: Int) {
+    private fun showMessageWithTitle(title: String, messageRes: Int) {
         promptDialog?.dismiss()
         promptDialog = dialogBuilder()
-            .setTitle(titleRes)
+            .setTitle(title)
             .setMessage(messageRes)
             .setPositiveButton(android.R.string.ok, null)
             .setOnDismissListener { promptDialog = null }
