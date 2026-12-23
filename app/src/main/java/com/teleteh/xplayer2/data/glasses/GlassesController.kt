@@ -939,6 +939,10 @@ class GlassesController(private val appContext: Context) {
             floatArrayOf(imuGx, imuGy, imuGz, imuAx, imuAy, imuAz, imuTemp)
         else null
 
+    /** See [HeadOrientationTracker.leanTravelDeg]; null while no fresh readings arrive. */
+    fun leanTravelDegrees(): Float? =
+        if (latestImuDebug() != null && headOrientation.hasSamples()) headOrientation.leanTravelDeg else null
+
     // Who currently wants the IMU. The head-gesture menu and the player's world-fixed screen both
     // use it and switch it independently; without this the menu going away (which happens exactly
     // when a film starts) would switch the stream off under the player.

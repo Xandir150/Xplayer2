@@ -4,18 +4,23 @@ import android.app.Presentation
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.ClipDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
+import android.util.TypedValue
 import android.view.Display
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -26,23 +31,26 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.google.android.material.imageview.ShapeableImageView
 import com.google.android.material.shape.CornerFamily
 import com.teleteh.xplayer2.R
+import com.teleteh.xplayer2.ui.SbsMirrorLayout
 
 /**
- * Glasses-only menu mirror shown on the external (glasses) display while the user is in the main
- * section. It RENDERS the phone's current list and highlights the focused row — the phone stays the
- * single source of truth, so navigating there (touch / D-pad / head-nod) keeps the glasses selection
- * in sync. MainActivity pushes state via [render] whenever the list or focus changes.
+ * The menu in the glasses, controlled with the head, shown while the user is in the main section.
+ * It renders the phone's current list and highlights the selected row; the phone stays the single
+ * source of truth, and MainActivity pushes the state via [render].
  *
- * A slim status bar (top) flashes the head-gesture that just fired (▲▼ / ◀▶ / OK / BACK) and shows
- * the glasses temperature + phone battery — fed by [imuProvider].
+ * The list, the gestures and the hints are there only while the glasses really send head readings
+ * ([setHeadControl]). Without them one line says to choose on the phone: showing nothing would let
+ * Android put the phone's own screen here, cut in half between the eyes.
  *
- * The layout wraps content in [com.teleteh.xplayer2.ui.SbsMirrorLayout], which duplicates it per-eye
- * on the 3D (ultra-wide) panel and passes through unchanged on a normal external display.
+ * Sizes are parts of the panel's height, not dp: glasses report a density of their own invention
+ * (0.625 on an Air 2 Pro), which made 22 sp text 14 pixels high.
+ *
+ * [com.teleteh.xplayer2.ui.SbsMirrorLayout] draws the content once for each eye.
  */
 class MenuMirrorPresentation(
     context: Context,
     display: Display,
-    /** Raw IMU debug sample [gx,gy,gz, ax,ay,az, tempRaw] for the on-glasses HUD, or null. */
+    /** The latest readings [gx,gy,gz, ax,ay,az, tempRaw], for the temperature, or null. */
     private val imuProvider: (() -> FloatArray?)? = null,
 ) : Presentation(context, display) {
 
@@ -54,112 +62,166 @@ class MenuMirrorPresentation(
         val chip: String? = null,
     )
 
+    /** The activity's: the display's own context does not know the language chosen for this app. */
+    private val texts = context.resources
+
     private var titleView: TextView? = null
     private var listView: LinearLayout? = null
     private var scrollView: ScrollView? = null
+    private var menuView: View? = null
+    private var waitView: View? = null
+    private var selectedView: View? = null
+    private var headControl = false
+    private var started = false
 
     // Last state pushed before the views existed; applied once in onCreate.
     private var pendingTitle: String? = null
     private var pendingRows: List<Row> = emptyList()
     private var pendingSelected: Int = -1
     private var hasPending = false
+    private var shown: Triple<String?, List<Row>, Int>? = null
 
     // --- Status bar (gesture flash + temp/battery) ---
-    private var hudImu: TextView? = null
-    private var hudStatus: TextView? = null
-    private var hudTicks = 0
-    private var shownGesture: String? = null
+    private var gestureView: TextView? = null
+    private var statusView: TextView? = null
     private var shownStatus: String? = null
-    @Volatile private var gestureLabel = ""   // last fired head-gesture, flashed briefly in the bar
-    private var gestureLabelAt = 0L
-    private val hudHandler = Handler(Looper.getMainLooper())
-    private val hudTick = object : Runnable {
-        override fun run() { updateHud(); hudHandler.postDelayed(this, HUD_TICK_MS) }
+    private val handler = Handler(Looper.getMainLooper())
+    private val statusTick = object : Runnable {
+        override fun run() { updateStatus(); handler.postDelayed(this, STATUS_EVERY_MS) }
+    }
+    private val clearGesture = Runnable { gestureView?.text = "" }
+
+    // --- Hold progress: the highlighted row and the hint of the same gesture fill up ---
+    private var rowFill: ClipDrawable? = null
+    private var startFill: ClipDrawable? = null
+    private var backFill: ClipDrawable? = null
+    private var holdSide: HeadLean.Side? = null
+    private var holdProgress = 0f
+
+    // --- The heads in the hints that show the lean: leaned at rest, straight for a moment ---
+    private val leaningHeads = ArrayList<Pair<View, Float>>()
+    private val showLean = object : Runnable {
+        override fun run() {
+            for ((head, angle) in leaningHeads) {
+                head.animate().rotation(0f).setStartDelay(0).setDuration(LEAN_MS).withEndAction {
+                    head.animate().rotation(angle).setStartDelay(LEAN_REST_MS).setDuration(LEAN_MS).start()
+                }.start()
+            }
+            handler.postDelayed(this, LEAN_EVERY_MS)
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.presentation_menu)
+        setContentView(buildContent())
         window?.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             window?.attributes = window?.attributes?.apply {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             }
         }
-        titleView = findViewById(R.id.menuTitle)
-        listView = findViewById(R.id.menuList)
-        scrollView = findViewById(R.id.menuScroll)
-        hudImu = findViewById(R.id.hudImu)
-        hudStatus = findViewById(R.id.hudStatus)
         hideSystemBars()
+        applyHeadControl()
         if (hasPending) { render(pendingTitle, pendingRows, pendingSelected); hasPending = false }
     }
 
     override fun onStart() {
         super.onStart()
-        hudHandler.removeCallbacks(hudTick)
-        hudHandler.post(hudTick)
+        started = true
+        handler.removeCallbacksAndMessages(null)
+        handler.post(statusTick)
+        if (headControl) handler.post(showLean)
     }
 
     override fun onStop() {
         super.onStop()
-        hudHandler.removeCallbacks(hudTick)
+        release()
     }
 
-    /** Push the current list + highlighted index. Safe to call before the views are created. */
+    /** Stops everything that repeats. For a presentation that failed to show, which gets no onStop. */
+    fun release() {
+        started = false
+        handler.removeCallbacksAndMessages(null)
+        for ((head, _) in leaningHeads) head.animate().cancel()
+    }
+
+    /** Whether head readings are arriving, that is, whether there is anything to control this with. */
+    fun setHeadControl(on: Boolean) {
+        if (on == headControl) return
+        headControl = on
+        applyHeadControl()
+    }
+
+    private fun applyHeadControl() {
+        val menu = menuView ?: return
+        menu.visibility = if (headControl) View.VISIBLE else View.GONE
+        waitView?.visibility = if (headControl) View.GONE else View.VISIBLE
+        handler.removeCallbacks(showLean)
+        for ((head, angle) in leaningHeads) { head.animate().cancel(); head.rotation = angle }
+        if (headControl && started) handler.post(showLean)
+    }
+
+    private fun showSelected() {
+        val sv = scrollView ?: return
+        val sel = selectedView ?: return
+        sv.scrollTo(0, (sel.top - sv.height / 3).coerceAtLeast(0))
+    }
+
+    /** Push the current list + highlighted index: at any time, and as often as wanted. */
     fun render(title: String?, rows: List<Row>, selectedIndex: Int) {
         val list = listView
         if (list == null) {
             pendingTitle = title; pendingRows = rows; pendingSelected = selectedIndex; hasPending = true
             return
         }
+        val state = Triple(title, rows, selectedIndex)
+        if (state == shown) return
+        shown = state
         titleView?.text = title ?: ""
         list.removeAllViews()
+        rowFill = null
         val ctx = list.context
-        var selectedView: View? = null
+        selectedView = null
         rows.forEachIndexed { i, row ->
             val selected = i == selectedIndex
             val rowView = buildRow(ctx, row, selected)
             list.addView(rowView)
             if (selected) selectedView = rowView
         }
-        val sv = scrollView
-        val sel = selectedView
-        if (sv != null && sel != null) {
-            sv.post { sv.scrollTo(0, (sel.top - sv.height / 3).coerceAtLeast(0)) }
-        }
+        applyHold()
     }
 
-    /** Flash the head-gesture that just fired (OK / BACK / ▲▼ / ◀▶) in the HUD for ~1.2 s, so the
-     *  user can see which way a tilt/nod/turn was interpreted and spot false triggers. */
+    /** Flash the gesture that was just understood, so a false one can be told from a missed one. */
     fun showGesture(label: String) {
-        gestureLabel = label
-        gestureLabelAt = System.nanoTime()
+        gestureView?.text = label
+        handler.removeCallbacks(clearGesture)
+        handler.postDelayed(clearGesture, GESTURE_SHOWN_MS)
     }
 
-    // --- HUD ---
+    /** How far the head's hold has come, 0 to 1; [side] is null when there is none. */
+    fun showHold(side: HeadLean.Side?, progress: Float) {
+        if (side == holdSide && progress == holdProgress) return
+        holdSide = side
+        holdProgress = progress
+        applyHold()
+    }
 
-    /**
-     * Runs 20 times a second so a gesture shows up at once. Setting a text lays the view out and
-     * redraws both eyes even when the text is the same, so each view is touched only on a change,
-     * and the temperature and battery are read once a second.
-     */
-    private fun updateHud() {
-        val hud = hudImu ?: return
-        val now = System.nanoTime()
-        val showing = gestureLabel.isNotEmpty() && now - gestureLabelAt < 1_200_000_000L
-        val gesture = if (showing) gestureLabel else ""
-        if (gesture != shownGesture) {
-            shownGesture = gesture
-            hud.text = gesture
-        }
-        if (hudTicks++ % STATUS_EVERY_TICKS == 0) {
-            val status = statusText(imuProvider?.invoke()?.getOrNull(6))
-            if (status != shownStatus) {
-                shownStatus = status
-                hudStatus?.text = status
-            }
-        }
+    private fun applyHold() {
+        val level = (holdProgress * 10_000).toInt()
+        val right = if (holdSide == HeadLean.Side.RIGHT) level else 0
+        rowFill?.level = right
+        startFill?.level = right
+        backFill?.level = if (holdSide == HeadLean.Side.LEFT) level else 0
+    }
+
+    // --- Status ---
+
+    /** Setting a text lays the view out and redraws both eyes even when it is the same. */
+    private fun updateStatus() {
+        val status = statusText(imuProvider?.invoke()?.getOrNull(6))
+        if (status == shownStatus) return
+        shownStatus = status
+        statusView?.text = status
     }
 
     private fun statusText(tempRaw: Float?): String {
@@ -174,19 +236,128 @@ class MenuMirrorPresentation(
             .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
     } catch (_: Throwable) { -1 }
 
+    // --- Views ---
+
+    /** [v] thousandths of the panel's height (1080 on most glasses), in pixels. */
+    private fun u(v: Int): Int = (v * panelHeight / 1000f).toInt()
+
+    private val panelHeight: Int by lazy {
+        @Suppress("DEPRECATION")
+        android.graphics.Point().also { display.getRealSize(it) }.y
+    }
+
+    private fun text(size: Int, color: Int, bold: Boolean = false) = TextView(context).apply {
+        setTextSize(TypedValue.COMPLEX_UNIT_PX, u(size).toFloat())
+        setTextColor(color)
+        if (bold) setTypeface(typeface, Typeface.BOLD)
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        includeFontPadding = false
+    }
+
+    private fun column() = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+
+    private fun buildContent(): View {
+        val top = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+        titleView = text(54, TEXT, bold = true).also {
+            top.addView(it, LinearLayout.LayoutParams(0, WRAP, 1f))
+        }
+        gestureView = text(48, ACCENT, bold = true).also {
+            top.addView(it, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = u(40) })
+        }
+        statusView = text(34, TEXT_DIM).also { top.addView(it) }
+
+        // On every layout, so it also holds for rows that came while the menu was hidden.
+        listView = column().apply {
+            addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> showSelected() }
+        }
+        scrollView = ScrollView(context).apply {
+            isVerticalScrollBarEnabled = false
+            addView(listView)
+        }
+
+        val menu = column().apply {
+            setPadding(u(50), u(40), u(50), u(36))
+            addView(top)
+            addView(scrollView, LinearLayout.LayoutParams(MATCH, 0, 1f).apply { topMargin = u(28); bottomMargin = u(24) })
+            addView(buildHints())
+        }
+        val wait = text(60, TEXT).apply {
+            text = texts.getString(R.string.head_menu_wait)
+            maxLines = 2
+            gravity = Gravity.CENTER
+        }
+        menuView = menu
+        waitView = wait
+        val content = FrameLayout(context).apply {
+            addView(menu, MATCH, MATCH)
+            addView(wait, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER))
+        }
+        return SbsMirrorLayout(context).apply {
+            setBackgroundColor(Color.BLACK)
+            addView(content, MATCH, MATCH)
+            attachOverlay()
+        }
+    }
+
+    /** The four gestures, always in sight: what each does and how it is made. */
+    private fun buildHints(): View {
+        val rows = column()
+        fun row(vararg cells: View) = LinearLayout(context).also { line ->
+            cells.forEachIndexed { i, cell ->
+                line.addView(cell, LinearLayout.LayoutParams(0, MATCH, 1f).apply { if (i > 0) marginStart = u(16) })
+            }
+            rows.addView(line, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = u(12) })
+        }
+        val start = hold()
+        val back = hold()
+        startFill = start.second
+        backFill = back.second
+        row(
+            hint(R.drawable.ic_head, R.string.head_start, R.string.head_start_how, start.first, LEAN_DEG),
+            hint(R.drawable.ic_head_nod, R.string.head_scroll, R.string.head_scroll_how, panel(CARD)),
+        )
+        row(
+            hint(R.drawable.ic_head, R.string.head_back, R.string.head_back_how, back.first, -LEAN_DEG),
+            hint(R.drawable.ic_head_turn, R.string.head_tabs, R.string.head_tabs_how, panel(CARD)),
+        )
+        return rows
+    }
+
+    private fun hint(icon: Int, what: Int, how: Int, back: Drawable, lean: Float = 0f): View {
+        val cell = LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(u(20), u(12), u(20), u(12))
+            background = back
+        }
+        val head = ImageView(context).apply {
+            setImageResource(icon)
+            setColorFilter(ACCENT)
+        }
+        if (lean != 0f) leaningHeads.add(head to lean)
+        cell.addView(head, LinearLayout.LayoutParams(u(84), u(84)).apply { marginEnd = u(20) })
+        cell.addView(column().apply {
+            addView(text(42, TEXT, bold = true).apply { text = texts.getString(what) })
+            addView(text(36, TEXT_HOW).apply { text = texts.getString(how); maxLines = 2 })
+        }, LinearLayout.LayoutParams(0, WRAP, 1f))
+        return cell
+    }
+
     private fun buildRow(ctx: Context, row: Row, selected: Boolean): View {
         val rootRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(ctx, 16), dp(ctx, 12), dp(ctx, 16), dp(ctx, 12))
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(ctx, 10) }
-            if (selected) background = selectedBackground(ctx)
+            setPadding(u(28), u(20), u(28), u(20))
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = u(12) }
+            if (selected) {
+                val (back, fill) = hold(u(5))
+                background = back
+                rowFill = fill
+            }
         }
 
         row.iconRes?.let { res ->
-            val s = dp(ctx, 32)
+            val s = u(78)
             // VK / OK / Yandex Disk are square app-store icons — round their corners so they read as
             // proper app icons. The other source glyphs (local/network/unknown) stay square.
             val isAppIcon = res == R.drawable.ic_source_vk ||
@@ -205,67 +376,61 @@ class MenuMirrorPresentation(
             rootRow.addView(iconView.apply {
                 setImageResource(res)
                 scaleType = ImageView.ScaleType.FIT_CENTER
-                layoutParams = LinearLayout.LayoutParams(s, s).apply { marginEnd = dp(ctx, 16) }
+                layoutParams = LinearLayout.LayoutParams(s, s).apply { marginEnd = u(28) }
             })
         }
 
-        val textCol = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        textCol.addView(TextView(ctx).apply {
-            text = row.title
-            setTextColor(if (selected) Color.WHITE else 0xFFCCCCCC.toInt())
-            textSize = 22f
-            setTypeface(typeface, if (selected) Typeface.BOLD else Typeface.NORMAL)
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-        })
+        val textCol = column()
+        textCol.addView(text(52, if (selected) Color.WHITE else TEXT, bold = selected).apply { text = row.title })
         if (!row.subtitle.isNullOrBlank()) {
-            textCol.addView(TextView(ctx).apply {
+            textCol.addView(text(34, if (selected) TEXT else TEXT_DIM).apply {
                 text = row.subtitle
-                setTextColor(0xFF8A8A8A.toInt())
-                textSize = 14f
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
+                setPadding(0, u(8), 0, 0)
             })
         }
-        rootRow.addView(textCol)
+        rootRow.addView(textCol, LinearLayout.LayoutParams(0, WRAP, 1f))
 
         if (!row.chip.isNullOrBlank()) {
-            rootRow.addView(TextView(ctx).apply {
+            rootRow.addView(text(32, ON_ACCENT, bold = true).apply {
                 text = row.chip
-                setTextColor(Color.WHITE)
-                textSize = 13f
-                setTypeface(typeface, Typeface.BOLD)
-                setPadding(dp(ctx, 10), dp(ctx, 3), dp(ctx, 10), dp(ctx, 3))
-                background = chipBackground(ctx)
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { marginStart = dp(ctx, 12) }
+                setPadding(u(20), u(8), u(20), u(8))
+                background = panel(ACCENT)
+                layoutParams = LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = u(24) }
             })
         }
         return rootRow
     }
 
-    private fun selectedBackground(ctx: Context): GradientDrawable = GradientDrawable().apply {
-        cornerRadius = dp(ctx, 10).toFloat()
-        setColor(0x33FFEB3B)
-        setStroke(dp(ctx, 2), 0xFFFFEB3B.toInt())
+    private fun panel(color: Int, stroke: Int = 0) = GradientDrawable().apply {
+        cornerRadius = u(20).toFloat()
+        setColor(color)
+        if (stroke > 0) setStroke(stroke, ACCENT)
     }
 
-    private fun chipBackground(ctx: Context): GradientDrawable = GradientDrawable().apply {
-        cornerRadius = dp(ctx, 12).toFloat()
-        setColor(0xFF2196F3.toInt()) // Material blue, matching the phone's stereo chip
+    /** A panel that fills up from the left with the hold, and the part of it to set the level on. */
+    private fun hold(stroke: Int = 0): Pair<Drawable, ClipDrawable> {
+        val fill = ClipDrawable(panel(HOLD), Gravity.START, ClipDrawable.HORIZONTAL)
+        return LayerDrawable(arrayOf(panel(CARD), fill, panel(Color.TRANSPARENT, stroke))) to fill
     }
 
     private companion object {
-        const val HUD_TICK_MS = 50L
-        const val STATUS_EVERY_TICKS = 20
+        const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
+        const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+        const val STATUS_EVERY_MS = 1_000L
+        const val GESTURE_SHOWN_MS = 1_200L
+        const val LEAN_DEG = 28f
+        const val LEAN_MS = 350L
+        const val LEAN_REST_MS = 500L
+        const val LEAN_EVERY_MS = 5_000L
+        const val ACCENT = 0xFFBB86FC.toInt()
+        const val ON_ACCENT = 0xFF14042B.toInt()
+        const val TEXT = 0xFFF3F1FB.toInt()
+        const val TEXT_DIM = 0xFFA7A2C9.toInt()
+        /** Brighter than [TEXT_DIM]: it must read on [HOLD] too. */
+        const val TEXT_HOW = 0xFFCFCBE6.toInt()
+        const val CARD = 0xFF1C1730.toInt()
+        const val HOLD = 0xFF56378C.toInt()
     }
-
-    private fun dp(ctx: Context, v: Int): Int =
-        (v * ctx.resources.displayMetrics.density).toInt()
 
     private fun hideSystemBars() {
         val w = window ?: return
