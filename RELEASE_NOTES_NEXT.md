@@ -8,6 +8,7 @@
   watching, a frame of the film.
   The same picture stands behind the remote. Pictures stay on the phone and go when the film is
   removed from the history.
+- On a TV box the remote starts at the last film, and the selected tab or button has a clear frame.
 
 ## 3D
 
@@ -33,6 +34,8 @@
 
 ## Films and links
 
+- HDR films have their real colours in the glasses, in 2D→3D and on the picture in the history. They
+  were grey and washed out.
 - A film stops when you take the glasses off, unplug them or go back to the library, and goes on
   from the same place later.
 - A partly downloaded mkv plays up to where it ends, and says so there.

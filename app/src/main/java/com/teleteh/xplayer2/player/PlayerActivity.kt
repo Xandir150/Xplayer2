@@ -1529,8 +1529,20 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 // Opened while the glasses change their mode, it starts when they are back.
                 if (panelLostAtMs != 0L) pausedForPanel = play
                 exo.playWhenReady = play && panelLostAtMs == 0L
-                exo.setVideoFrameMetadataListener { _, releaseTimeNs, _, _ ->
-                    activeGlView()?.frameComesAt(releaseTimeNs)
+                var colorsOf: Pair<Format, android.media.MediaFormat?>? = null
+                exo.setVideoFrameMetadataListener { _, releaseTimeNs, format, decoded ->
+                    val view = activeGlView()
+                    // Asked of the frame, not of the track: a stream may hold both kinds, and not
+                    // every manifest names them.
+                    if (colorsOf?.first !== format || colorsOf?.second !== decoded) {
+                        colorsOf = format to decoded
+                        val key = android.media.MediaFormat.KEY_COLOR_TRANSFER
+                        filmColors = HdrToneMap.sourceOf(
+                            decoded?.takeIf { it.containsKey(key) }?.getInteger(key), format.colorInfo?.colorTransfer
+                        )
+                    }
+                    if (!isPcLinkMode) view?.setColorSource(filmColors)
+                    view?.frameComesAt(releaseTimeNs)
                 }
                 // What the server called the answer that failed: a link to a page is not a broken film.
                 var unreadableType: String? = null
@@ -2963,6 +2975,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         )
     }
 
+    /** How the colours of the newest frame are written. Set on the playback thread. */
+    @Volatile private var filmColors = HdrToneMap.Source.SDR
+
     private fun stereoFromName() =
         StereoMode.fromName(currentResolvedTitle) ?: StereoMode.fromName(sourceUri?.lastPathSegment)
 
@@ -3008,6 +3023,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             }
         )
         v.setSwapEyes(rendererSwapFlag())
+        v.setColorSource(filmColors)
         v.updateResizeMode(resizeMode)
         if (lastVideoWidth > 0 && lastVideoHeight > 0) {
             v.updateVideoAspectRatio(lastVideoWidth, lastVideoHeight)
@@ -4802,6 +4818,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         v.setDuplicateMonoToSbs(stereoPanel && !pcLinkSourceIsSbs)
         // Never for a cast, whatever the film preference says — see StereoEyeSwap.rendererFlag.
         v.setSwapEyes(rendererSwapFlag())
+        v.setColorSource(HdrToneMap.Source.SDR)
         // The desktop's shape is known exactly, so stretching it to the panel is never right —
         // mode 0 is precisely "stretch". A 16:10 Mac desktop on 16:9 glasses came out squashed.
         // A side-by-side pair gets the same treatment per eye, once the desktop's shape has been

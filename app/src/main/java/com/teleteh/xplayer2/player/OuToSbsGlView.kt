@@ -7,6 +7,7 @@ import android.opengl.EGL14
 import android.opengl.EGLExt
 import android.opengl.GLES11Ext
 import android.opengl.GLES20
+import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import android.os.Handler
 import android.os.Looper
@@ -325,6 +326,13 @@ class OuToSbsGlView @JvmOverloads constructor(
      */
     fun updateResizeMode(mode: Int) {
         renderer.updateResizeMode(mode)
+        requestRender()
+    }
+
+    /** How the film's colours are written; HDR ones are converted for the SDR screen. */
+    fun setColorSource(source: HdrToneMap.Source) {
+        if (renderer.colorSource == source) return
+        renderer.colorSource = source
         requestRender()
     }
 
@@ -656,6 +664,15 @@ class OuToSbsGlView @JvmOverloads constructor(
             GLES20.glUniform1f(GLES20.glGetUniformLocation(lazy3dProgram, "uDitherAmp"), ditherAmp)
             GLES20.glUseProgram(0)
 
+            // Even unused, the table needs a unit of its own: two kinds of sampler on one fail the draw.
+            for (p in intArrayOf(program, lazy3dProgram)) {
+                GLES20.glUseProgram(p)
+                GLES20.glUniform1i(GLES20.glGetUniformLocation(p, "uToneMap"), TONE_MAP_UNIT)
+            }
+            GLES20.glUseProgram(0)
+            toneMapTexture = 0
+            appliedColorSource = HdrToneMap.Source.SDR
+
             framesWaiting.set(0)
             moments.clear()
             depthReadbackGate.reset()
@@ -682,6 +699,47 @@ class OuToSbsGlView @JvmOverloads constructor(
             GLES20.glDisable(GLES20.GL_DEPTH_TEST)
             GLES20.glDisable(GLES20.GL_CULL_FACE)
             GLES20.glClearColor(0f, 0f, 0f, 1f)
+        }
+
+        @Volatile var colorSource = HdrToneMap.Source.SDR
+        /** What the programs of this context are set to. */
+        private var appliedColorSource = HdrToneMap.Source.SDR
+        private var toneMapTexture = 0
+
+        private fun applyColorSource() {
+            val source = colorSource
+            if (source == appliedColorSource) return
+            appliedColorSource = source
+            if (source != HdrToneMap.Source.SDR) {
+                val size = HdrToneMap.SIZE
+                val pixels = ByteBuffer.allocateDirect(size * size * size * 4).order(ByteOrder.nativeOrder())
+                pixels.asIntBuffer().put(HdrToneMap.table(source))
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE0 + TONE_MAP_UNIT)
+                if (toneMapTexture == 0) {
+                    val tex = IntArray(1)
+                    GLES20.glGenTextures(1, tex, 0)
+                    toneMapTexture = tex[0]
+                }
+                // Nothing else uses this unit, so the table stays bound.
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, toneMapTexture)
+                GLES20.glTexImage2D(
+                    GLES20.GL_TEXTURE_2D, 0, GLES30.GL_RGB10_A2, size * size, size, 0,
+                    GLES20.GL_RGBA, GLES30.GL_UNSIGNED_INT_2_10_10_10_REV, pixels
+                )
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            }
+            for (p in intArrayOf(program, lazy3dProgram)) {
+                GLES20.glUseProgram(p)
+                GLES20.glUniform1f(
+                    GLES20.glGetUniformLocation(p, "uHdr"), if (source == HdrToneMap.Source.SDR) 0f else 1f
+                )
+            }
+            GLES20.glUseProgram(0)
+            android.util.Log.i("OuToSbsGlView", "Colours of the film: $source")
         }
 
         private fun setupReadbackFbo() {
@@ -1049,6 +1107,7 @@ class OuToSbsGlView @JvmOverloads constructor(
 
         override fun onDrawFrame(gl: GL10?) {
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+            applyColorSource()
             // Redrawn with the head on every refresh, the film's next frame has to wait here for its
             // moment. Otherwise it is drawn now and the display is told when to show it.
             val redrawn = redrawnWithHead()
@@ -1543,6 +1602,8 @@ class OuToSbsGlView @JvmOverloads constructor(
     }
 }
 
+private const val TONE_MAP_UNIT = 2
+
 private data class FitRect(val x: Int, val y: Int, val width: Int, val height: Int)
 
 private fun floatBufferOf(vararg floats: Float): FloatBuffer =
@@ -1587,12 +1648,25 @@ void main() {
 }
 """
 
+private const val TONE_MAP_GLSL = """// The film's colours for this screen, see HdrToneMap: squares of the table side by side, one for
+// each blue level, and the two nearest of them mixed.
+uniform sampler2D uToneMap;
+uniform float uHdr;
+vec3 forScreen(vec3 c) {
+  if (uHdr < 0.5) return c;
+  c = clamp(c, 0.0, 1.0) * 32.0;
+  float slice = min(floor(c.b), 31.0);
+  vec2 at = vec2((slice * 33.0 + c.r + 0.5) / 1089.0, (c.g + 0.5) / 33.0);
+  return mix(texture2D(uToneMap, at).rgb, texture2D(uToneMap, at + vec2(33.0 / 1089.0, 0.0)).rgb, c.b - slice);
+}
+"""
+
 private const val FRAG = """
 #extension GL_OES_EGL_image_external : require
 precision highp float;
 varying vec2 vTexCoord;
 uniform samplerExternalOES uTexture;
-uniform mat4 uTexMatrix;
+${TONE_MAP_GLSL}uniform mat4 uTexMatrix;
 uniform vec2 uScale;
 uniform vec2 uOffset;
 // One framebuffer LSB (1/255 at 8-bit, 1/1023 at 10-bit). Amplitude of the triangular-PDF
@@ -1614,7 +1688,7 @@ void main() {
   // picture's own edge inside the decoder's buffer (FrameSplit).
   vec2 tc = (uTexMatrix * vec4(vTexCoord, 0.0, 1.0)).xy;
   vec2 finalTc = tc * uScale + uOffset;
-  vec3 col = texture2D(uTexture, finalTc).rgb;
+  vec3 col = forScreen(texture2D(uTexture, finalTc).rgb);
   gl_FragColor = vec4(col + ditherTPDF(gl_FragCoord.xy) * uDitherAmp, 1.0);
 }
 """
@@ -1642,7 +1716,7 @@ precision highp float;
 varying vec2 vTexCoord;
 uniform samplerExternalOES uSource;
 uniform sampler2D uDepth;
-uniform mat4 uTexMatrix;
+${TONE_MAP_GLSL}uniform mat4 uTexMatrix;
 uniform float uDivergence;
 uniform float uConvergence;
 uniform float uEyeSign;     // -1 left, +1 right
@@ -1685,7 +1759,7 @@ void main() {
   // ~0.02 divergence; the old ±0.03 would have silently eaten part of that gain).
   disparity = clamp(disparity, -0.045, 0.045);
   vec2 sampleUv = tcSrc + vec2(disparity, 0.0);
-  vec3 col = texture2D(uSource, sampleUv).rgb;
+  vec3 col = forScreen(texture2D(uSource, sampleUv).rgb);
   // Past the side of the frame there is nothing to show; the last column would be smeared over it.
   float u = vTexCoord.x + disparity;
   col *= smoothstep(-0.001, 0.0, u) * (1.0 - smoothstep(1.0, 1.001, u));

@@ -1,0 +1,80 @@
+package com.teleteh.xplayer2.player
+
+import android.media.MediaFormat
+import com.teleteh.xplayer2.player.HdrToneMap.Source
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class HdrToneMapTest {
+    private fun sdr(source: Source, r: Double, g: Double = r, b: Double = r) =
+        DoubleArray(3).also { HdrToneMap.convert(source, r, g, b, it) }
+
+    @Test
+    fun `either the decoder or the film can say that it is HDR`() {
+        assertEquals(Source.PQ, HdrToneMap.sourceOf(MediaFormat.COLOR_TRANSFER_ST2084, null))
+        assertEquals(Source.HLG, HdrToneMap.sourceOf(null, MediaFormat.COLOR_TRANSFER_HLG))
+        assertEquals(Source.PQ, HdrToneMap.sourceOf(0, MediaFormat.COLOR_TRANSFER_ST2084))
+        assertEquals(Source.SDR, HdrToneMap.sourceOf(MediaFormat.COLOR_TRANSFER_SDR_VIDEO, null))
+        assertEquals(Source.SDR, HdrToneMap.sourceOf(null, null))
+    }
+
+    @Test
+    fun `black stays black and the peak is white`() {
+        for (source in listOf(Source.PQ, Source.HLG)) {
+            assertArrayEquals(doubleArrayOf(0.0, 0.0, 0.0), sdr(source, 0.0), 1e-3)
+            assertArrayEquals(doubleArrayOf(1.0, 1.0, 1.0), sdr(source, 1.0), 2e-3)
+        }
+    }
+
+    @Test
+    fun `white of the film is nearly the white of the screen`() {
+        // 203 nits: 0.58 in PQ, 0.75 in HLG (BT.2408).
+        assertTrue(sdr(Source.PQ, 0.5807)[0] in 0.8..0.95)
+        assertTrue(sdr(Source.HLG, 0.75)[0] in 0.8..0.95)
+    }
+
+    @Test
+    fun `middle grey keeps its light`() {
+        // 26 nits is the 18 percent grey (BT.2408): 0.38 in both.
+        val expected = Math.pow(26.0 / 203, 1 / 2.2)
+        assertEquals(expected, sdr(Source.PQ, 0.38)[0], 0.02)
+        assertEquals(expected, sdr(Source.HLG, 0.38)[0], 0.03)
+    }
+
+    @Test
+    fun `grey stays grey and never gets darker with more light`() {
+        for (source in listOf(Source.PQ, Source.HLG)) {
+            var last = -1.0
+            for (i in 0..200) {
+                val c = sdr(source, i / 200.0)
+                assertEquals(c[0], c[1], 2e-3)
+                assertEquals(c[0], c[2], 2e-3)
+                assertTrue("$source $i", c[0] >= last - 1e-9)
+                last = c[0]
+            }
+        }
+    }
+
+    @Test
+    fun `a red of the ordinary range comes back saturated`() {
+        // BT.709 red at 100 nits, written in BT.2020 PQ.
+        val c = sdr(Source.PQ, 0.4622, 0.2592, 0.1431)
+        assertTrue("red ${c[0]}", c[0] > 0.65)
+        assertTrue("green ${c[1]} blue ${c[2]}", c[1] < 0.12 && c[2] < 0.12)
+    }
+
+    @Test
+    fun `the table holds the colours where the shader looks for them`() {
+        val n = HdrToneMap.SIZE
+        val table = HdrToneMap.table(Source.PQ)
+        assertEquals(n * n * n, table.size)
+        val r = 20; val g = 11; val b = 5
+        val expected = sdr(Source.PQ, r / 32.0, g / 32.0, b / 32.0)
+        val pixel = table[g * n * n + b * n + r]
+        assertEquals(expected[0], (pixel and 1023) / 1023.0, 1e-3)
+        assertEquals(expected[1], (pixel ushr 10 and 1023) / 1023.0, 1e-3)
+        assertEquals(expected[2], (pixel ushr 20 and 1023) / 1023.0, 1e-3)
+    }
+}

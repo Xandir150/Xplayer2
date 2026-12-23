@@ -19,6 +19,8 @@
         android:layout_width="wrap_content"
         android:layout_height="36dp"
         android:background="@drawable/bg_toolbar_button_outline"
+        android:duplicateParentState="true"
+        android:foreground="@drawable/pill_focus_ring"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="10dp"

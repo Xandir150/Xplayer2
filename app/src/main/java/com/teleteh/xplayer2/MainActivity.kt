@@ -17,6 +17,8 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.updatePadding
+import androidx.fragment.app.Fragment
+import androidx.fragment.app.FragmentManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -292,6 +294,7 @@ class MainActivity : AppCompatActivity() {
                 // The mediator recreates the strip when the Glasses page appears or disappears.
                 setupTvTab(tab.view) { tab.select() }
             }.attach()
+            keepTvFocusOnPage(viewPager)
         }
 
         // The Glasses tab exists only while the glasses answer on their control channel.
@@ -366,11 +369,34 @@ class MainActivity : AppCompatActivity() {
     }
 
     // --- Android TV / D-pad keyboard navigation ---
+    private fun keepTvFocusOnPage(pager: ViewPager2) {
+        pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
+            override fun onPageSelected(position: Int) = TvFocus.keepOnPage(pager, position)
+        })
+        (pager.getChildAt(0) as? RecyclerView)?.addOnChildAttachStateChangeListener(
+            object : RecyclerView.OnChildAttachStateChangeListener {
+                override fun onChildViewAttachedToWindow(view: View) = TvFocus.keepOnPage(pager)
+                override fun onChildViewDetachedFromWindow(view: View) = Unit
+            },
+        )
+        supportFragmentManager.registerFragmentLifecycleCallbacks(
+            object : FragmentManager.FragmentLifecycleCallbacks() {
+                override fun onFragmentViewCreated(fm: FragmentManager, f: Fragment, v: View, state: Bundle?) {
+                    TvFocus.applyToButtons(v)
+                    // The first arrow key after a touch lands on the films too, not on the toolbar.
+                    v.findViewById<View>(R.id.rvRecent)?.isFocusedByDefault = true
+                }
+            },
+            false,
+        )
+    }
+
     private fun setupTvTab(tabView: View, select: () -> Unit) {
         tabView.isFocusable = true
         tabView.isFocusableInTouchMode = true
         tabView.isLongClickable = false
         tabView.tooltipText = null
+        tabView.foreground = ContextCompat.getDrawable(this, R.drawable.tab_focus_ring)
         tabView.setOnTouchListener { v, ev ->
             if (ev.actionMasked == MotionEvent.ACTION_DOWN) v.requestFocus()
             false
@@ -382,6 +408,20 @@ class MainActivity : AppCompatActivity() {
         tabView.setOnKeyListener { _, keyCode, ev ->
             ev.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_DOWN &&
                 currentFragmentView()?.let { focusFirstVisibleControl(it) } == true
+        }
+    }
+
+    /** On a TV the app opens on the last film, not on the first button of the toolbar. */
+    private var tvFocusPlaced = false
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus || useBottomNav || tvFocusPlaced) return
+        tvFocusPlaced = true
+        // The system has given the focus to the toolbar by now. The page is laid out a frame later.
+        binding.viewPager.post {
+            val page = currentFragmentView()
+            if (page != null && !page.isInTouchMode && !page.hasFocus()) focusFirstVisibleControl(page)
         }
     }
 
