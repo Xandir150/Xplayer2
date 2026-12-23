@@ -96,7 +96,7 @@ class RecentStore(context: Context) {
             resizeMode = optInt("resizeMode", 0),
             stereoMode = optInt("stereoMode", -1),
             stereoAuto = optBoolean("stereoAuto", false),
-            volumeBoostMb = optInt("volumeBoostMb", 0)
+            volumeBoostMb = savedBoost(optInt("boostMb", -1), optInt("volumeBoostMb", 0))
         )
     } catch (_: Throwable) {
         null
@@ -115,10 +115,16 @@ class RecentStore(context: Context) {
         if (resizeMode != 0) put("resizeMode", resizeMode)
         if (stereoMode >= 0) put("stereoMode", stereoMode)
         if (stereoAuto) put("stereoAuto", true)
-        if (volumeBoostMb > 0) put("volumeBoostMb", volumeBoostMb)
+        if (volumeBoostMb > 0) put("boostMb", volumeBoostMb)
     }
 
     companion object {
+        /**
+         * The boost of a film. One saved [before] quiet films were raised by themselves had to do
+         * all of that alone; on top of it the same number would be far too much.
+         */
+        internal fun savedBoost(now: Int, before: Int): Int = if (now >= 0) now else before.coerceAtMost(600)
+
         /**
          * One monitor for every instance: callers build a fresh RecentStore wherever they need one,
          * and the list is rewritten whole (read, change, write), so the player's progress save and
