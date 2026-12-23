@@ -3190,6 +3190,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
      * active view immediately shows the right thing.
      */
     private fun applyRenderConfig() {
+        updateFilmOrientation()
         updateVideoOutput()
         val v = activeGlView() ?: return
         v.setSbsEnabled(getStereoSbs())
@@ -3244,6 +3245,22 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         )
     }
 
+    /**
+     * Only a film on the phone's own screen turns it, see [FilmOrientation]. Glasses that are
+     * plugged in take the picture in a moment, and while they change their mode they come back.
+     */
+    private fun updateFilmOrientation() {
+        if (isInPictureInPictureMode || isFinishing) return
+        val onPhone = !isPcLinkMode && presentation == null && panelLostAtMs == 0L && !isOnExternalDisplay() &&
+            DisplayUtils.findUltraWideExternalDisplay(this) == null
+        val wanted = when (FilmOrientation.of(onPhone, lastVideoWidth, lastVideoHeight, stereoMode)) {
+            FilmOrientation.UPRIGHT -> ActivityInfo.SCREEN_ORIENTATION_NOSENSOR
+            FilmOrientation.LYING -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            FilmOrientation.AS_HELD -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+        }
+        if (requestedOrientation != wanted) requestedOrientation = wanted
+    }
+
     /** Told once the screens have settled: a new choice of size drops what is buffered. */
     private val tellVideoOutput = Runnable {
         // While the glasses change their mode there may be no screen of theirs for a moment.
@@ -3273,6 +3290,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // PC Link picks its layout from the server's `config`, never from aspect-ratio detection:
         // the desktop canvas is ultrawide by design, which the heuristic below would read as SBS.
         if (isPcLinkMode) {
+            updateFilmOrientation()
             applyPcLinkRenderConfig()
             return
         }

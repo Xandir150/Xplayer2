@@ -1,0 +1,40 @@
+package com.teleteh.xplayer2.player
+
+/**
+ * How the phone's screen lies while a film plays on it. The app itself is always upright; only a
+ * film shown on the phone's own screen may lie down, and only when its picture is wide.
+ */
+internal enum class FilmOrientation {
+    /** As the rest of the app: upright on a phone, and lying on a television box. */
+    UPRIGHT,
+
+    /** On its side, either side, even with the phone's own rotation switched off. */
+    LYING,
+
+    /**
+     * As the phone is held. A pair is one picture on an upright phone and two on a lying one (for a
+     * headset or mirrored glasses, see [SourceLayoutRule.tooNarrowForPair]): both have a use.
+     */
+    AS_HELD;
+
+    companion object {
+        /** From here on a picture is wide; a square, or nearly one, gains nothing from turning. */
+        private const val WIDE = 1.2f
+
+        /**
+         * [onPhone] is false while the picture is in the glasses or is about to go there: the phone
+         * is the remote then. [width] and [height] are the frame's, as displayed.
+         */
+        fun of(onPhone: Boolean, width: Int, height: Int, stereo: StereoMode): FilmOrientation {
+            if (!onPhone || width <= 0 || height <= 0) return UPRIGHT
+            val frame = width.toFloat() / height
+            val picture = if (stereo == StereoMode.Off) frame
+            else SourceLayoutRule.eyeAspect(frame, stereo == StereoMode.Sbs)
+            return when {
+                picture < WIDE -> UPRIGHT
+                stereo == StereoMode.Off -> LYING
+                else -> AS_HELD
+            }
+        }
+    }
+}
