@@ -1013,7 +1013,7 @@ class RemoteControlActivity : AppCompatActivity() {
     }
 
     private fun hasTouchscreen(): Boolean =
-        packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN)
+        com.teleteh.xplayer2.ui.util.TvFocus.hasTouchscreen(this)
 
     private fun lockScreen() {
         dim.cancel()

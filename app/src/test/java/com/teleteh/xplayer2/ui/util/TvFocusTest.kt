@@ -4,6 +4,9 @@ import android.view.KeyEvent
 import android.view.View
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import android.content.res.Configuration
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TvFocusTest {
@@ -31,5 +34,14 @@ class TvFocusTest {
     @Test
     fun otherKeysStayWithTheField() {
         assertNull(TvFocus.leaveDirection(KeyEvent.KEYCODE_ENTER, 0, 0, 0))
+    }
+
+    @Test
+    fun aDeviceThatDeclaresTouchAndHasNoneIsDrivenByKeys() {
+        // XREAL Beam: the feature is declared, the configuration says "notouch".
+        assertFalse(TvFocus.hasTouchscreen(true, Configuration.TOUCHSCREEN_NOTOUCH))
+        assertTrue(TvFocus.hasTouchscreen(true, Configuration.TOUCHSCREEN_FINGER))
+        assertTrue(TvFocus.hasTouchscreen(true, Configuration.TOUCHSCREEN_UNDEFINED))
+        assertFalse(TvFocus.hasTouchscreen(false, Configuration.TOUCHSCREEN_FINGER))
     }
 }

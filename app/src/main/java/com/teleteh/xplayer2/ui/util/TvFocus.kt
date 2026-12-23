@@ -28,8 +28,20 @@ object TvFocus {
     fun isTelevision(context: android.content.Context): Boolean {
         val ui = context.getSystemService(android.content.Context.UI_MODE_SERVICE) as? android.app.UiModeManager
         return ui?.currentModeType == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION ||
-            !context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN)
+            !hasTouchscreen(context)
     }
+
+    /** A screen of the device's own to touch. */
+    fun hasTouchscreen(context: android.content.Context): Boolean = hasTouchscreen(
+        context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN),
+        // The application's configuration is the device's own screen. A window on a plugged-in
+        // monitor is told "no touch" on any phone.
+        context.applicationContext.resources.configuration.touchscreen
+    )
+
+    /** The XREAL Beam declares a touch screen and has none; only its configuration says so. */
+    internal fun hasTouchscreen(declared: Boolean, touchscreen: Int): Boolean =
+        declared && touchscreen != android.content.res.Configuration.TOUCHSCREEN_NOTOUCH
 
     /** Return null for normal spatial navigation, including between rows of the same list. */
     internal fun upTarget(page: View, focused: View, activeTab: View): View? {
