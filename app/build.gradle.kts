@@ -102,6 +102,20 @@ android {
     }
 }
 
+// PortraitOnlyTest reads the manifest the app is built with, libraries included.
+androidComponents {
+    onVariants { variant ->
+        val manifest = variant.artifacts.get(com.android.build.api.artifact.SingleArtifact.MERGED_MANIFEST)
+        val testTask = "test${variant.name.replaceFirstChar { it.uppercase() }}UnitTest"
+        tasks.withType<Test>().matching { it.name == testTask }.configureEach {
+            inputs.file(manifest).withPathSensitivity(PathSensitivity.NONE)
+            jvmArgumentProviders.add(CommandLineArgumentProvider {
+                listOf("-Dxplayer2.mergedManifest=${manifest.get().asFile.absolutePath}")
+            })
+        }
+    }
+}
+
 kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11
