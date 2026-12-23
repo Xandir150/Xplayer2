@@ -361,4 +361,149 @@ class PcAudioJitterBufferTest {
         assertEquals(before, buffer.discontinuities)
         assertEquals(PcAudioPull.AUDIO, buffer.pull(out))
     }
+
+    // --- a link that stalls ------------------------------------------------------------------------
+
+    /**
+     * Plays [seconds] over a link that stops for a while and then delivers what it held back.
+     * [stallMs] gives the length of the stall that starts at a given second-half, 0 for none.
+     */
+    private fun PcAudioJitterBuffer.playOver(
+        seconds: Int, state: LinkState = LinkState(), stallMs: (half: Int) -> Int
+    ): LinkState {
+        val out = ByteArray(chunkBytes)
+        repeat(seconds * 100) {
+            if (state.tick % 50 == 0) state.heldUntil = state.tick + stallMs(state.tick / 50) / 10
+            state.tick++
+            state.due++
+            if (state.tick > state.heldUntil) {
+                pushRun(from = state.sent, count = state.due - state.sent)
+                state.sent = state.due
+            }
+            pull(out)
+        }
+        return state
+    }
+
+    private class LinkState(var tick: Int = 0, var due: Int = 0, var sent: Int = 0, var heldUntil: Int = 0)
+
+    private fun stalls(from: Int, to: Int, seed: Long = 7): (Int) -> Int {
+        val random = java.util.Random(seed)
+        return { from + random.nextInt(to - from + 1) }
+    }
+
+    /** Dropouts in two minutes, with the buffer as it was and as it is, for ten different links. */
+    private fun dropouts(from: Int, to: Int): Pair<Long, Long> {
+        var before = 0L
+        var now = 0L
+        for (seed in 1L..10L) {
+            val fixed = PcAudioJitterBuffer(format, maxTargetMs = PcAudioJitterBuffer.DEFAULT_TARGET_MS)
+            fixed.playOver(120, stallMs = stalls(from, to, seed))
+            before += fixed.underruns
+            val buffer = buffer()
+            buffer.playOver(120, stallMs = stalls(from, to, seed))
+            assertTrue("target ${buffer.currentTargetMs}", buffer.currentTargetMs in 80..120)
+            now += buffer.underruns
+        }
+        println("stalls of $from-$to ms: $before dropouts before, $now now")
+        return before to now
+    }
+
+    @Test
+    fun `a stalling link gets a deeper buffer and stops breaking up`() {
+        val (before, now) = dropouts(65, 100)
+        assertTrue("$now against $before", now * 3 < before)
+    }
+
+    @Test
+    fun `stalls longer than the limit break up less often`() {
+        val (before, now) = dropouts(65, 150)
+        assertTrue("$now against $before", now * 2 < before)
+    }
+
+    @Test
+    fun `a good link keeps the usual depth`() {
+        val buffer = buffer()
+        buffer.playOver(300, stallMs = stalls(0, 30))
+        assertEquals(60, buffer.currentTargetMs)
+        assertEquals(0, buffer.underruns)
+    }
+
+    @Test
+    fun `a single stall now and then changes nothing`() {
+        val buffer = buffer()
+        buffer.playOver(300) { half -> if (half % 40 == 39) 150 else 0 }
+        assertEquals(60, buffer.currentTargetMs)
+    }
+
+    @Test
+    fun `the depth comes back when the link is good again`() {
+        val buffer = buffer()
+        val link = buffer.playOver(20, stallMs = stalls(65, 150))
+        assertTrue(buffer.currentTargetMs > 60)
+        val before = buffer.underruns
+        buffer.playOver(300, link) { 0 }
+        assertEquals(60, buffer.currentTargetMs)
+        assertEquals(before, buffer.underruns)
+        assertTrue("depth ${buffer.bufferedMs}", buffer.bufferedMs <= 80)
+    }
+
+    @Test
+    fun `sound the PC pauses is not a stall`() {
+        val buffer = buffer()
+        val out = ByteArray(buffer.chunkBytes)
+        for (n in 0 until 10) {
+            buffer.pushRun(from = n * 1_000, count = 6)
+            repeat(50) { buffer.pull(out) }
+        }
+        assertEquals(60, buffer.currentTargetMs)
+    }
+
+    /** A PC that sends nothing while it is silent: [onMs] of sound, then a pause, [times] over. */
+    private fun PcAudioJitterBuffer.playWithPauses(onMs: Int, offMs: Int, times: Int, fromChunk: Int): Int {
+        val out = ByteArray(chunkBytes)
+        var at = fromChunk
+        var played = 0
+        repeat(times) {
+            repeat((onMs + offMs) / 10) { i ->
+                if (i * 10 < onMs) pushRun(from = at + i, count = 1)
+                if (pull(out) == PcAudioPull.AUDIO) played++
+            }
+            at += (onMs + offMs) / 10
+        }
+        return played
+    }
+
+    @Test
+    fun `the depth comes back also when the PC pauses the sound`() {
+        val buffer = buffer()
+        buffer.playOver(20, stallMs = stalls(65, 150))
+        assertTrue(buffer.currentTargetMs > 60)
+        buffer.playWithPauses(onMs = 5_000, offMs = 2_000, times = 60, fromChunk = 100_000)
+        assertEquals(60, buffer.currentTargetMs)
+    }
+
+    @Test
+    fun `short sounds are played after a bad link`() {
+        val buffer = buffer()
+        buffer.playOver(60, stallMs = stalls(100, 150))
+        assertEquals(120, buffer.currentTargetMs)
+        repeat(50) { buffer.pull(ByteArray(chunkBytes)) }
+        assertEquals(20 * 8, buffer.playWithPauses(onMs = 80, offMs = 1_920, times = 20, fromChunk = 100_000))
+    }
+
+    @Test
+    fun `a link that keeps stalling for hours neither loses the depth nor lets it grow`() {
+        val buffer = buffer()
+        val link = buffer.playOver(300, stallMs = stalls(65, 100))
+        val settled = buffer.underruns
+        var depth = 0L
+        repeat(120) {
+            buffer.playOver(60, link, stalls(65, 100))
+            depth += buffer.bufferedMs
+        }
+        println("two hours of 65-100 ms: ${buffer.underruns - settled} dropouts, depth ${depth / 120}")
+        assertTrue("${buffer.underruns - settled}", buffer.underruns - settled < 120)
+        assertTrue("$depth", depth / 120 < 160)
+    }
 }
