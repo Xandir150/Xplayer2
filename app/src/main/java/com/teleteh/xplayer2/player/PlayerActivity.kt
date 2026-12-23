@@ -842,7 +842,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         playerView.setControllerVisibilityListener(controllerListener)
         foldPlayerLayout = com.teleteh.xplayer2.ui.fold.FoldPlayerLayout(
             this, findViewById(R.id.foldPlayerRoot), playerView, glView,
-        ) { presentation == null && !isOnExternalDisplay() }.also { it.start() }
+            enabled = { presentation == null && !isOnExternalDisplay() },
+            onFold = ::updateFilmOrientation,
+        ).also { it.start() }
         hideSystemBars()
         updateSbsUi()
 
@@ -1710,11 +1712,14 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                                 }
                             }
                         }
-                        if (stereo != detectedSourceStereoMode) {
+                        // No tracks at all is a film being loaded anew: it is still the pair it was.
+                        if (stereo != detectedSourceStereoMode && !tracks.isEmpty) {
                             detectedSourceStereoMode = stereo
                             applyRenderMode()
                         }
                         updateHdrColorMode(isHdr)
+                        // Sound without a picture reports no size.
+                        updateFilmOrientation()
                         // The remote lists the tracks too.
                         RemoteControlActivity.currentInstance?.syncControls()
 
@@ -2660,6 +2665,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     // Backward-compat alias used by getSelectedAudioTrackIndex/selectAudioTrack remote control API
     private fun applyAudioSelection(item: TrackMenuItem) = applyTrackSelection(item, C.TRACK_TYPE_AUDIO)
 
+    /** The glasses are there, but the system gave them no window: the film is on the phone. */
+    private var panelRefused = false
     private var presentationRetries = 0
     private val presentationRetry = Runnable {
         // A film held for its glasses is behind the remote, so this window is stopped.
@@ -2735,6 +2742,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         try {
             pres.show()
             presentationRetries = 0
+            panelRefused = false
             uiHandler.removeCallbacks(presentationRetry)
             // A panel this cast has had: losing it later is an ending, and one the user can see
             // the cause of. (The reconcile records the same fact, but a presentation can be raised
@@ -2783,6 +2791,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             } else {
                 // The glasses are there and take no picture. The film stays paused where it was, and
                 // the next press of play has it on the phone.
+                panelRefused = true
                 panelLostAtMs = 0L
                 pausedForPanel = false
                 applyPcAudioMute()
@@ -2978,6 +2987,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             // and on such a device nothing else will report it.
             pcLinkOnOwnScreen = true
             applyPcLinkRenderConfig()
+        } else {
+            // Glasses that never took the picture are gone: the film on the phone may lie down now.
+            panelRefused = false
+            updateFilmOrientation()
         }
     }
 
@@ -3148,12 +3161,13 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             C.STEREO_MODE_MONO -> StereoMode.Off
             else -> null
         }
+        val onGlasses = presentation != null || activeDisplayIsUltrawide()
         return StereoMode.resolve(
             manualStereoMode, metadata,
-            SourceLayoutRule.guess(lastVideoWidth, lastVideoHeight, lastVideoRotation),
+            SourceLayoutRule.guess(lastVideoWidth, lastVideoHeight, lastVideoRotation, watched = onGlasses),
             seen = seenStereoMode,
             // On the phone the whole frame is the better picture, and nothing there corrects a wrong name.
-            named = if (presentation != null || activeDisplayIsUltrawide()) stereoFromName() else null,
+            named = if (onGlasses) stereoFromName() else null,
         )
     }
 
@@ -3190,6 +3204,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
      * active view immediately shows the right thing.
      */
     private fun applyRenderConfig() {
+        updateFilmOrientation()
         updateVideoOutput()
         val v = activeGlView() ?: return
         v.setSbsEnabled(getStereoSbs())
@@ -3244,6 +3259,33 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         )
     }
 
+    /**
+     * Only a film on the phone's own screen turns it, see [FilmOrientation]. Glasses that are
+     * plugged in take the picture in a moment, and while they change their mode they come back.
+     */
+    private fun updateFilmOrientation() {
+        if (isInPictureInPictureMode || isFinishing) return
+        val onPhone = !isPcLinkMode && presentation == null && panelLostAtMs == 0L && !isOnExternalDisplay() &&
+            isUprightDevice() && foldPlayerLayout?.halfFolded != true &&
+            (panelRefused || DisplayUtils.findUltraWideExternalDisplay(this) == null)
+        val tracks = player?.currentTracks
+        val soundOnly = tracks != null && !tracks.isEmpty && !tracks.containsType(C.TRACK_TYPE_VIDEO)
+        val wanted = when (FilmOrientation.of(onPhone, soundOnly, lastVideoWidth, lastVideoHeight, resolvedStereoMode)) {
+            FilmOrientation.UPRIGHT -> ActivityInfo.SCREEN_ORIENTATION_NOSENSOR
+            FilmOrientation.LYING -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            FilmOrientation.AS_HELD -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+            null -> return
+        }
+        if (requestedOrientation != wanted) requestedOrientation = wanted
+    }
+
+    /** Not a television, a box or glasses as the only screen: theirs lies by nature and must not turn. */
+    private fun isUprightDevice(): Boolean {
+        val screen = getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)?.mode
+            ?: return false
+        return screen.physicalHeight > screen.physicalWidth && !com.teleteh.xplayer2.ui.util.TvFocus.isTelevision(this)
+    }
+
     /** Told once the screens have settled: a new choice of size drops what is buffered. */
     private val tellVideoOutput = Runnable {
         // While the glasses change their mode there may be no screen of theirs for a moment.
@@ -3273,6 +3315,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // PC Link picks its layout from the server's `config`, never from aspect-ratio detection:
         // the desktop canvas is ultrawide by design, which the heuristic below would read as SBS.
         if (isPcLinkMode) {
+            updateFilmOrientation()
             applyPcLinkRenderConfig()
             return
         }
@@ -5014,7 +5057,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         val client = pcLinkClient ?: return
         // A cast kept without a panel is on the glasses only where there is no screen to touch: on a
         // phone it is on the phone, until the glasses' panel comes up.
-        val glassesAreOwnScreen = pcLinkPrimaryScreen || (pcLinkOnOwnScreen && com.teleteh.xplayer2.ui.util.TvFocus.isTelevision(this))
+        val glassesAreOwnScreen = pcLinkPrimaryScreen || (pcLinkOnOwnScreen &&
+            (com.teleteh.xplayer2.ui.util.TvFocus.isTelevision(this) || GlassesPresence.ownScreen(this) != GlassesPresence.OwnScreen.UPRIGHT))
         val panel = presentation?.display ?: DisplayUtils.findUltraWideExternalDisplay(this)
         val eye = StereoPanel.eye(
             externalPanel = measureDisplay(panel),
