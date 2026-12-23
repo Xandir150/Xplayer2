@@ -1,6 +1,8 @@
 package com.teleteh.xplayer2.ui
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.Canvas
 import android.graphics.Rect
 import android.graphics.Region
@@ -10,6 +12,10 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewParent
 import android.widget.CheckBox
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.teleteh.xplayer2.R
 import com.teleteh.xplayer2.ui.util.DisplayUtils
 import com.teleteh.xplayer2.ui.util.TvFocus
@@ -32,6 +38,7 @@ class SbsMirrorLayout @JvmOverloads constructor(
             field = value
             requestLayout()
             overlay?.invalidate()
+            post(::syncStatusBar)
         }
     private var toggle: CheckBox? = null
     private var primaryUltraWide = false
@@ -94,6 +101,42 @@ class SbsMirrorLayout @JvmOverloads constructor(
             child.layout(paddingLeft, paddingTop, w - paddingRight, h - paddingBottom)
         }
         overlay?.layout(0, 0, w, h)
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (hasWindowFocus) syncStatusBar()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (hasWindowFocus()) post(::syncStatusBar)
+    }
+
+    /** Set while the status bar is away on this layout's account. */
+    private var hidStatusBar = false
+
+    /**
+     * The status bar is one across both eyes, so a screen drawn as a pair goes without it, and gets it
+     * back with the single picture. A bar that the screen itself keeps hidden is left alone.
+     */
+    private fun syncStatusBar() {
+        if (width == 0) return
+        val pair = shouldMirror(width, height)
+        if (!pair && !hidStatusBar) return
+        var c: Context? = context
+        while (c is ContextWrapper && c !is Activity) c = c.baseContext
+        val window = (c as? Activity)?.window ?: return
+        val bars = WindowCompat.getInsetsController(window, this)
+        if (pair) {
+            if (ViewCompat.getRootWindowInsets(this)?.isVisible(WindowInsetsCompat.Type.statusBars()) != true) return
+            bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            bars.hide(WindowInsetsCompat.Type.statusBars())
+            hidStatusBar = true
+        } else {
+            bars.show(WindowInsetsCompat.Type.statusBars())
+            hidStatusBar = false
+        }
     }
 
     override fun dispatchDraw(canvas: Canvas) {

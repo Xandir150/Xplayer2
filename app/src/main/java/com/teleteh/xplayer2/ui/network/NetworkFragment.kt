@@ -1,5 +1,7 @@
 package com.teleteh.xplayer2.ui.network
 
+import com.teleteh.xplayer2.ui.SbsFieldEntry
+import com.teleteh.xplayer2.ui.util.AppNotice
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -130,7 +132,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
         fun tryOpen(text: String?) {
             val raw = text?.trim()
             if (raw.isNullOrBlank()) {
-                Toast.makeText(requireContext(), R.string.network_enter_url_error, Toast.LENGTH_SHORT).show()
+                AppNotice.show(requireContext(), R.string.network_enter_url_error, Toast.LENGTH_SHORT)
                 return
             }
             if (raw.equals("hughey", ignoreCase = true)) {
@@ -138,7 +140,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
                 hugheyPrefs.edit().putBoolean("unlocked", true).apply()
                 refreshHughey()
                 etUrl.setText("")
-                Toast.makeText(requireContext(), R.string.network_hughey_added, Toast.LENGTH_SHORT).show()
+                AppNotice.show(requireContext(), R.string.network_hughey_added, Toast.LENGTH_SHORT)
                 return
             }
             // Classify the link. Container types (VK playlist/group, Yandex Disk folder) are opened
@@ -157,7 +159,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
             // Not a recognized container → play as today (single VK/OK video, direct file, HLS, …).
             val uri = normalizeToUri(raw)
             if (uri == null) {
-                Toast.makeText(requireContext(), R.string.network_url_invalid, Toast.LENGTH_SHORT).show()
+                AppNotice.show(requireContext(), R.string.network_url_invalid, Toast.LENGTH_SHORT)
                 return
             }
             val i = Intent(requireContext(), PlayerActivity::class.java)
@@ -175,6 +177,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
             } else false
         }
 
+        SbsFieldEntry.attach(etUrl)
         etUrl.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_DONE) {
                 tryOpen(etUrl.text?.toString())
@@ -196,8 +199,10 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
             if (event.action == MotionEvent.ACTION_UP) {
                 v.requestFocus()
                 // Consuming the touch ourselves stops the IME auto-showing on some devices — pop it.
-                (requireContext().getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)
-                    ?.showSoftInput(v, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+                if (!com.teleteh.xplayer2.ui.Sbs3dDialog.isUltraWide(v.context)) {
+                    (v.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)
+                        ?.showSoftInput(v, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+                }
                 v.performClick(); true
             } else false
         }
@@ -382,7 +387,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
                             putExtra(VkClubActivity.EXTRA_OWNER_ID, kind.ownerId)
                         })
 
-                    else -> Toast.makeText(requireContext(), R.string.network_url_invalid, Toast.LENGTH_SHORT).show()
+                    else -> AppNotice.show(requireContext(), R.string.network_url_invalid, Toast.LENGTH_SHORT)
                 }
             }
         }
@@ -459,7 +464,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
                 val name = f[0].text?.toString()?.trim().orEmpty()
                 val uri = f[1].text?.toString()?.trim().orEmpty()
                 if (name.isBlank() || !uri.startsWith("smb://", true)) {
-                    Toast.makeText(ctx, R.string.error_invalid_input, Toast.LENGTH_SHORT).show()
+                    AppNotice.show(ctx, R.string.error_invalid_input, Toast.LENGTH_SHORT)
                     return@setPositiveButton
                 }
                 smbStorage.addOrUpdate(name, uri)

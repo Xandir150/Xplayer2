@@ -1,9 +1,7 @@
 package com.teleteh.xplayer2.ui.sheet
 
-import android.app.Activity
 import android.app.Dialog
 import android.content.Context
-import android.content.ContextWrapper
 import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -30,19 +28,24 @@ import androidx.core.widget.TextViewCompat
 import com.google.android.material.button.MaterialButton
 import com.teleteh.xplayer2.R
 import com.teleteh.xplayer2.player.RemoteStyling
+import com.teleteh.xplayer2.ui.Sbs3dDialog
+import com.teleteh.xplayer2.ui.SbsMirrorLayout
 import com.teleteh.xplayer2.ui.fold.RemoteActionRow
 import com.teleteh.xplayer2.ui.util.TvFocus
+import com.teleteh.xplayer2.ui.util.showKeepingBarsHidden
 
 /**
- * Choices and settings on a bottom sheet, for the phone screen and the D-pad. A screen that shows
- * the two eyes side by side keeps [com.teleteh.xplayer2.ui.Sbs3dDialog]: a sheet is a window of
- * its own and would stretch across both eyes.
+ * Choices and settings on a bottom sheet, for the phone screen and the D-pad. A sheet is a window of
+ * its own, so on a screen that shows the two eyes side by side it draws itself once for each eye.
  *
  * Add the rows, then [show]. [cancel] and a picked row slide the sheet away; [dismiss] from
  * outside removes it at once, as for any dialog.
  */
-class ChoiceSheet(private val host: Context, private val title: CharSequence?) :
-    Dialog(host, R.style.ThemeOverlay_XPlayer_Sheet) {
+class ChoiceSheet(
+    private val host: Context,
+    private val title: CharSequence?,
+    private val mirrored: Boolean = Sbs3dDialog.isUltraWide(host),
+) : Dialog(host, R.style.ThemeOverlay_XPlayer_Sheet) {
 
     private val density = host.resources.displayMetrics.density
     private fun dp(value: Int) = (value * density).toInt()
@@ -450,7 +453,12 @@ class ChoiceSheet(private val host: Context, private val title: CharSequence?) :
         )
         frame.attach(panel, scroll)
         frame.onDismissRequest = { cancel() }
-        setContentView(frame, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val content = if (!mirrored) frame else SbsMirrorLayout(context).apply {
+            forceMirror = true
+            addView(frame)
+            attachOverlay()
+        }
+        setContentView(content, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         window?.let { window ->
             WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -472,33 +480,10 @@ class ChoiceSheet(private val host: Context, private val title: CharSequence?) :
     }
 
     override fun show() {
-        // A film hides the system bars, and a new window would bring them back over it.
-        val hidden = hostHiddenBars()
-        val immersive = hidden != 0
-        if (immersive) window?.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
-        super.show()
-        if (immersive) window?.let { window ->
-            WindowCompat.getInsetsController(window, window.decorView).apply {
-                systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                hide(hidden)
-            }
-            window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
-        }
+        showKeepingBarsHidden(host) { super.show() }
         restartIdle()
         // The D-pad starts on what is in force now.
         (checkedRow ?: initialFocus)?.let { row -> row.post { row.requestFocus() } }
-    }
-
-    private fun hostHiddenBars(): Int {
-        var current: Context? = host
-        while (current != null && current !is Activity) current = (current as? ContextWrapper)?.baseContext
-        val decor = (current as? Activity)?.window?.decorView ?: return 0
-        val insets = ViewCompat.getRootWindowInsets(decor) ?: return 0
-        var hidden = 0
-        for (type in intArrayOf(WindowInsetsCompat.Type.statusBars(), WindowInsetsCompat.Type.navigationBars())) {
-            if (!insets.isVisible(type)) hidden = hidden or type
-        }
-        return hidden
     }
 
     /** Back, a tap outside, a swipe down. */

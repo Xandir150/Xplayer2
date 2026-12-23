@@ -102,6 +102,14 @@
                     android:text="@string/player_shift" />
 
                 <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnDepth"
+                    style="@style/Widget.XPlayer.PlayerAction"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:visibility="gone"
+                    app:icon="@drawable/ic_depth_24" />
+
+                <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnQuality"
                     style="@style/Widget.XPlayer.PlayerAction"
                     android:layout_width="match_parent"
@@ -128,50 +136,6 @@
 
             </LinearLayout>
         </ScrollView>
-    </FrameLayout>
-
-    <!-- Fullscreen tap-to-dismiss root for custom audio menu -->
-    <FrameLayout
-        android:id="@+id/audioMenuRoot"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:clickable="true"
-        android:focusable="true"
-        android:visibility="gone">
-
-        <!-- Centered menu for non-SBS mode -->
-        <LinearLayout
-            android:id="@+id/audioMenuCenter"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="center"
-            android:orientation="vertical"
-            android:background="#F2100E17"
-            android:padding="12dp" />
-
-        <!-- Left panel for SBS mode -->
-        <LinearLayout
-            android:id="@+id/audioMenuLeft"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="start|center_vertical"
-            android:layout_marginStart="24dp"
-            android:orientation="vertical"
-            android:background="#F2100E17"
-            android:padding="12dp"
-            android:visibility="gone" />
-
-        <!-- Right panel for SBS mode -->
-        <LinearLayout
-            android:id="@+id/audioMenuRight"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="end|center_vertical"
-            android:layout_marginEnd="24dp"
-            android:orientation="vertical"
-            android:background="#F2100E17"
-            android:padding="12dp"
-            android:visibility="gone" />
     </FrameLayout>
 
 </merge>

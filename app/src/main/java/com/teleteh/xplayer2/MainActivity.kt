@@ -1,5 +1,6 @@
 package com.teleteh.xplayer2
 
+import com.teleteh.xplayer2.ui.util.AppNotice
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -152,6 +153,9 @@ class MainActivity : AppCompatActivity() {
         if (!requestNotificationPermissionOnce()) requestLocalNetworkPermissionIfEnforced()
 
         val viewPager: ViewPager2 = binding.viewPager
+        // The pager's own list could hold the focus: nothing showed where it was, or the system
+        // washed every page grey, and no arrow led from there to a film.
+        viewPager.getChildAt(0).isFocusable = false
         val pagerAdapter = MainPagerAdapter(this)
         viewPager.adapter = pagerAdapter
         // Start on Recent (page 0), where swipe-to-delete lives — so paging-by-swipe is off there.
@@ -547,6 +551,8 @@ class MainActivity : AppCompatActivity() {
             this, android.Manifest.permission.POST_NOTIFICATIONS
         ) == android.content.pm.PackageManager.PERMISSION_GRANTED
         if (granted) return false
+        // The system draws this question once, across both eyes. It waits for an ordinary screen.
+        if (com.teleteh.xplayer2.ui.Sbs3dDialog.isUltraWide(this)) return false
         val prefs = getSharedPreferences("app_prefs", MODE_PRIVATE)
         if (prefs.getBoolean("notif_permission_asked", false)) return false
         prefs.edit().putBoolean("notif_permission_asked", true).apply()
@@ -826,7 +832,7 @@ class MainActivity : AppCompatActivity() {
                 // Don't leave the user at a dead toast: re-fire the system permission prompt
                 // (or, if the grant actually exists already, finish the SDK bring-up).
                 glasses.requestPermissionAgain()
-                Toast.makeText(this, R.string.glasses_needs_permission, Toast.LENGTH_SHORT).show()
+                AppNotice.show(this, R.string.glasses_needs_permission, Toast.LENGTH_SHORT)
                 return
             }
             GlassesController.ConnectionState.Disconnected -> {
@@ -885,7 +891,7 @@ class MainActivity : AppCompatActivity() {
                 glasses.setDisplayMode(mode) { ok ->
                     if (isFinishing || isDestroyed) return@setDisplayMode
                     if (ok) {
-                        Toast.makeText(this, label, Toast.LENGTH_SHORT).show()
+                        AppNotice.show(this, label, Toast.LENGTH_SHORT)
                         // The write can silently fail to take on the panel — re-query the ACTUAL mode
                         // shortly after so the toolbar chip reflects reality, not just what we sent.
                         android.os.Handler(mainLooper).postDelayed({ glasses.refreshDisplayMode() }, 400)
@@ -894,7 +900,7 @@ class MainActivity : AppCompatActivity() {
                         // RayNeo opens lazily: this is the first switch, so we ask for USB access now and
                         // the chosen mode is applied once it's granted. (Plugging the glasses in stays
                         // silent — no auto-prompt — by design.)
-                        Toast.makeText(this, label, Toast.LENGTH_SHORT).show()
+                        AppNotice.show(this, label, Toast.LENGTH_SHORT)
                     } else if (glasses.currentBrand() == GlassesController.Brand.RAYNEO) {
                         // USB toggle unavailable (e.g. Android won't surface the HID interface while DP
                         // video is active) — fall back to the physical temple-button way, which always works.
@@ -903,7 +909,7 @@ class MainActivity : AppCompatActivity() {
                             .setPositiveButton(android.R.string.ok, null)
                             .show()
                     } else {
-                        Toast.makeText(this, R.string.glasses_send_failed, Toast.LENGTH_SHORT).show()
+                        AppNotice.show(this, R.string.glasses_send_failed, Toast.LENGTH_SHORT)
                     }
                 }
                 dialog.dismiss()
