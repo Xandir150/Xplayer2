@@ -53,6 +53,7 @@ class MailCloudActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_vk_club)
+        com.teleteh.xplayer2.ui.util.TvFocus.prepareScreen(findViewById(android.R.id.content))
 
         findViewById<com.teleteh.xplayer2.ui.fold.FoldBrowserLayout>(R.id.foldBrowser).observe(this)
         val toolbar = findViewById<MaterialToolbar>(R.id.toolbar)
@@ -187,7 +188,7 @@ class MailCloudActivity : AppCompatActivity() {
         }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
-            VH(LayoutInflater.from(parent.context).inflate(R.layout.item_yadisk, parent, false))
+            VH(LayoutInflater.from(parent.context).inflate(R.layout.item_yadisk, parent, false).also(com.teleteh.xplayer2.ui.util.TvFocus::ringOnTv))
 
         override fun getItemCount() = shown.size
 

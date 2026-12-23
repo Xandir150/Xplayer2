@@ -72,9 +72,6 @@
         android:background="?android:attr/selectableItemBackgroundBorderless"
         android:contentDescription="@string/delete"
         android:focusable="true"
-        android:focusableInTouchMode="true"
-        android:clickable="true"
-        android:nextFocusLeft="@id/tvTitle"
         android:src="@android:drawable/ic_menu_delete"
         android:visibility="gone" />
 

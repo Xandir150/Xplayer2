@@ -304,7 +304,10 @@ class PcLinkPairingStore internal constructor(
      * by last contact and claim the phone had just spoken to a PC it has not. It would also drop
      * any field written by a future version of the app, which [addOrUpdate] otherwise preserves.
      */
-    fun restore(serverId: String, record: String) = pairingBacking.put(serverId, record)
+    fun restore(serverId: String, record: String) {
+        // Paired again meanwhile: the PC knows only the new key.
+        if (pairingBacking.get(serverId) == null) pairingBacking.put(serverId, record)
+    }
 
     private fun decode(serverId: String, json: String): PcLinkPairing? {
         val record = runCatching { JSONObject(json) }.getOrNull() ?: return null

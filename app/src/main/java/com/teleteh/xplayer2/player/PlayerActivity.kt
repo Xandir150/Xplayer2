@@ -139,6 +139,9 @@ import kotlinx.coroutines.withContext
 class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession.Host {
 
     companion object {
+        /** One arrow press on the seek bar. Holding the key repeats it, about 20 times a second. */
+        private const val SEEK_BAR_KEY_STEP_MS = 10_000L
+
         /**
          * Whether the desktop is hung in the world instead of filling the panel.
          *
@@ -400,6 +403,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     enum class Lazy3dStatus { Off, Starting, Active }
 
     private var audioMenuRoot: android.widget.FrameLayout? = null
+    private var trackMenuOpener: View? = null
     private var audioMenuCenter: LinearLayout? = null
     private var audioMenuLeft: LinearLayout? = null
     private var audioMenuRight: LinearLayout? = null
@@ -757,6 +761,13 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         audioMenuRoot?.setOnClickListener { hideAudioMenu() }
         // Make D-pad / TV focus visible on the overlay's top-bar controls.
         com.teleteh.xplayer2.ui.util.TvFocus.applyToButtons(overlay)
+        playerView.findViewById<View>(androidx.media3.ui.R.id.exo_controller)
+            ?.let(com.teleteh.xplayer2.ui.util.TvFocus::applyToButtons)
+        playerView.findViewById<androidx.media3.ui.DefaultTimeBar>(androidx.media3.ui.R.id.exo_progress)?.let {
+            it.foreground = androidx.core.content.ContextCompat.getDrawable(this, R.drawable.seek_focus_ring)
+            // The default step is a twentieth of the film: four minutes at a press.
+            it.setKeyTimeIncrement(SEEK_BAR_KEY_STEP_MS)
+        }
         btnBack.setOnClickListener { navigateBackToPrimary() }
         btnSbs.isCheckable = true
         btnSbs.isChecked = getStereoSbs()
@@ -782,9 +793,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             // Persist per-item shift state
             saveProgress()
         }
-        btnAudio.setOnClickListener { showAudioMenu() }
-        btnSubtitle.setOnClickListener { showSubtitleMenu() }
-        btnQuality.setOnClickListener { showQualityMenu() }
+        btnAudio.setOnClickListener { trackMenuOpener = it; showAudioMenu() }
+        btnSubtitle.setOnClickListener { trackMenuOpener = it; showSubtitleMenu() }
+        btnQuality.setOnClickListener { trackMenuOpener = it; showQualityMenu() }
         updateQualityButtonVisibility()
         // Configure controllers with same behavior
         val timeoutMs = 3000
@@ -2335,7 +2346,13 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     private fun showSubtitleMenu() = showTrackMenu(C.TRACK_TYPE_TEXT)
 
     private fun hideTrackMenu() {
-        audioMenuRoot?.visibility = View.GONE
+        val root = audioMenuRoot ?: return
+        if (root.visibility != View.VISIBLE) return
+        // Back to the row that opened it, or the focus ends up on the seek bar.
+        val opener = trackMenuOpener?.takeIf { root.hasFocus() && it.isShown }
+        trackMenuOpener = null
+        root.visibility = View.GONE
+        opener?.requestFocus()
     }
 
     private fun hideAudioMenu() = hideTrackMenu()

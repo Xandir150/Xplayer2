@@ -1,7 +1,6 @@
 package com.teleteh.xplayer2.ui.network
 
 import android.net.Uri
-import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
@@ -24,10 +23,18 @@ import com.teleteh.xplayer2.ui.util.TvFocus
 class NetworkAdapter(
     private val onClick: (NetworkItem) -> Unit,
     // Fired for the deletable rows: SMB shares, remembered web sources, SMB servers with a saved login.
-    private val onDelete: (NetworkItem) -> Unit = {}
+    private val onDelete: (NetworkItem) -> Unit = {},
+    private val onLongClick: (NetworkItem) -> Unit = {}
 ) : ListAdapter<NetworkItem, NetworkAdapter.VH>(DIFF) {
 
     companion object {
+        /** A share, a remembered web source, or a found server with a saved login to forget. */
+        fun isDeletable(item: NetworkItem): Boolean = when (item) {
+            is NetworkItem.SmbShare, is NetworkItem.WebSource -> true
+            is NetworkItem.SmbServer -> item.hasLogin
+            else -> false
+        }
+
         private val AUDIO_EXT = setOf("mp3", "flac", "m4a", "aac", "ogg", "opus", "wav")
         private val DIFF = object : DiffUtil.ItemCallback<NetworkItem>() {
             override fun areItemsTheSame(oldItem: NetworkItem, newItem: NetworkItem): Boolean {
@@ -57,7 +64,7 @@ class NetworkAdapter(
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
         val v = LayoutInflater.from(parent.context).inflate(R.layout.item_network, parent, false)
-        return VH(v, onClick, onDelete)
+        return VH(v, onClick, onDelete, onLongClick)
     }
 
     override fun onBindViewHolder(holder: VH, position: Int) {
@@ -67,7 +74,8 @@ class NetworkAdapter(
     class VH(
         itemView: View,
         private val onClick: (NetworkItem) -> Unit,
-        private val onDelete: (NetworkItem) -> Unit
+        private val onDelete: (NetworkItem) -> Unit,
+        private val onLongClick: (NetworkItem) -> Unit
     ) : RecyclerView.ViewHolder(itemView) {
         private val title: TextView = itemView.findViewById(R.id.tvTitle)
         private val sub: TextView = itemView.findViewById(R.id.tvSubtitle)
@@ -79,61 +87,42 @@ class NetworkAdapter(
         init {
             itemView.isFocusable = true
             itemView.isFocusableInTouchMode = true
-            itemView.isLongClickable = false
             itemView.setOnClickListener { current?.let(onClick) }
 
+            // A long press asks to delete; the finger lifted after it is not a tap.
+            var asked = false
+            itemView.setOnLongClickListener {
+                val item = current?.takeIf(::isDeletable)
+                asked = item != null
+                item?.let(onLongClick)
+                asked
+            }
             // Single-tap activation for consistency between touch and D-pad navigation.
             itemView.setOnTouchListener { v, event ->
-                if (event.action == MotionEvent.ACTION_UP) {
+                if (event.action == MotionEvent.ACTION_DOWN) asked = false
+                if (event.action == MotionEvent.ACTION_UP && !asked) {
+                    // The view does not see this lift, so it would go on to a long press by itself.
+                    v.cancelLongPress(); v.isPressed = false
                     v.requestFocus(); v.performClick(); true
                 } else false
             }
 
-            // D-pad RIGHT focuses the delete affordance (when visible — SMB shares only).
-            itemView.setOnKeyListener { _, keyCode, event ->
-                if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                    if (deleteButton?.visibility == View.VISIBLE) {
-                        deleteButton.requestFocus(); return@setOnKeyListener true
-                    }
-                }
-                false
-            }
-
-            deleteButton?.isFocusable = true
-            deleteButton?.isFocusableInTouchMode = true
-            if (deleteButton != null && TvFocus.isTelevision(itemView.context)) TvFocus.ring(deleteButton)
-            deleteButton?.setOnClickListener {
-                // Only the deletable rows have the button visible (SMB shares, remembered web sources).
-                when (val c = current) {
-                    is NetworkItem.SmbShare -> onDelete(c)
-                    is NetworkItem.WebSource -> onDelete(c)
-                    is NetworkItem.SmbServer -> onDelete(c)
-                    else -> {}
-                }
-            }
-            deleteButton?.setOnKeyListener { _, keyCode, event ->
-                if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
-                when (keyCode) {
-                    KeyEvent.KEYCODE_DPAD_LEFT -> { itemView.requestFocus(); true }
-                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                        deleteButton.performClick(); true
-                    }
-                    else -> false
-                }
-            }
+            TvFocus.ringOnTv(itemView)
+            deleteButton?.let { TvFocus.linkDeleteButton(itemView, it) }
+            deleteButton?.setOnClickListener { current?.takeIf(::isDeletable)?.let(onDelete) }
         }
 
         fun bind(item: NetworkItem) {
             current = item
             // A recycled row may still be loading a DLNA device's icon, which would land on this one.
             icon.dispose()
+            deleteButton?.visibility = if (isDeletable(item)) View.VISIBLE else View.GONE
             when (item) {
                 is NetworkItem.SmbShare -> {
                     title.text = item.name
                     sub.text = formatSmbSubtitle(item.uri)
                     iconBg.setImageResource(R.drawable.bg_circle_smb)
                     icon.setImageResource(R.drawable.ic_smb_24)
-                    deleteButton?.visibility = View.VISIBLE
                 }
 
                 is NetworkItem.SmbServer -> {
@@ -141,7 +130,6 @@ class NetworkAdapter(
                     sub.text = sub.context.getString(R.string.smb_server_subtitle, formatSmbSubtitle(item.uri))
                     iconBg.setImageResource(R.drawable.bg_circle_smb)
                     icon.setImageResource(R.drawable.ic_smb_24)
-                    deleteButton?.visibility = if (item.hasLogin) View.VISIBLE else View.GONE
                 }
 
                 is NetworkItem.SmbUp -> {
@@ -149,7 +137,6 @@ class NetworkAdapter(
                     sub.text = sub.context.getString(R.string.dlna_up_subtitle)
                     iconBg.setImageResource(R.drawable.bg_circle_smb)
                     icon.setImageResource(R.drawable.ic_folder_24)
-                    deleteButton?.visibility = View.GONE
                 }
 
                 is NetworkItem.SmbEntryItem -> {
@@ -164,14 +151,12 @@ class NetworkAdapter(
                             else -> R.drawable.ic_video_24
                         }
                     )
-                    deleteButton?.visibility = View.GONE
                 }
 
                 is NetworkItem.DlnaDevice -> {
                     title.text = item.friendlyName.ifBlank { title.context.getString(R.string.dlna_device_fallback) }
                     sub.text = formatHttpSubtitle(item.location)
                     iconBg.setImageResource(R.drawable.bg_circle_dlna)
-                    deleteButton?.visibility = View.GONE
                     val iurl = item.iconUrl
                     if (!iurl.isNullOrBlank()) {
                         icon.load(iurl) {
@@ -189,7 +174,6 @@ class NetworkAdapter(
                     sub.text = sub.context.getString(R.string.dlna_up_subtitle)
                     iconBg.setImageResource(R.drawable.bg_circle_dlna)
                     icon.setImageResource(R.drawable.ic_folder_24)
-                    deleteButton?.visibility = View.GONE
                 }
 
                 is NetworkItem.DlnaContainer -> {
@@ -197,14 +181,12 @@ class NetworkAdapter(
                     sub.text = sub.context.getString(R.string.dlna_folder_subtitle)
                     iconBg.setImageResource(R.drawable.bg_circle_dlna)
                     icon.setImageResource(R.drawable.ic_folder_24)
-                    deleteButton?.visibility = View.GONE
                 }
 
                 is NetworkItem.DlnaMedia -> {
                     title.text = item.title
                     sub.text = item.mime ?: item.url
                     iconBg.setImageResource(R.drawable.bg_circle_dlna)
-                    deleteButton?.visibility = View.GONE
                     val mime = item.mime ?: ""
                     icon.setImageResource(
                         if (mime.startsWith("audio")) R.drawable.ic_audio_24 else R.drawable.ic_video_24
@@ -225,7 +207,6 @@ class NetworkAdapter(
                             WebSourceType.VK_PLAYLIST, WebSourceType.VK_GROUP -> R.drawable.ic_source_vk
                         }
                     )
-                    deleteButton?.visibility = View.VISIBLE
                 }
             }
         }

@@ -12,6 +12,21 @@
         android:focusable="true"
         android:focusableInTouchMode="true" />
 
+    <!-- Shown on a TV only. -->
+    <TextView
+        android:id="@+id/tvHoldHint"
+        android:layout_width="match_parent"
+        android:layout_height="32dp"
+        android:layout_gravity="bottom"
+        android:background="@color/rc_bg"
+        android:gravity="center"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:text="@string/recent_hold_hint"
+        android:textColor="?android:attr/textColorSecondary"
+        android:textSize="14sp"
+        android:visibility="gone" />
+
     <ScrollView
         android:id="@+id/emptyRecent"
         android:layout_width="match_parent"

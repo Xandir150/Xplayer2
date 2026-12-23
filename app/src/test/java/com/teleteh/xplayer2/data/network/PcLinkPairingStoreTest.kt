@@ -325,6 +325,17 @@ class PcLinkPairingStoreTest {
         assertEquals("back where it was swiped from", listOf("Home", "Office"), s.getAll().map { it.name })
     }
 
+    @Test
+    fun undoDoesNotReplaceAKeyFromANewPairing() {
+        val s = store()
+        val office = "a".repeat(64)
+        s.addOrUpdate(office, "Office", ltk(0x01))
+        val forgotten = s.forget(office)!!
+        s.addOrUpdate(office, "Office", ltk(0x02))
+        s.restore(office, forgotten)
+        assertArrayEquals(ltk(0x02), s.get(office)!!.ltk)
+    }
+
     /** Nothing to hand back for a PC we were not paired with — the caller offers no undo. */
     @Test
     fun forgettingSomethingWeNeverHadReturnsNothing() {

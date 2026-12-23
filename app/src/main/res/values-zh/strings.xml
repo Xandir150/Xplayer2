@@ -279,6 +279,9 @@
     <string name="delete">删除</string>
     <string name="recent_deleted">已删除</string>
     <string name="recent_delete_confirm">从最近记录中移除？</string>
+    <string name="recent_hold_hint">在影片上长按 OK 键可将其从列表中移除</string>
+    <string name="source_delete_confirm">删除“%1$s”？</string>
+    <string name="smb_login_delete_confirm">删除 %1$s 的已保存登录信息？</string>
     <string name="undo">撤销</string>
     <string name="stop">停止</string>
 
@@ -374,7 +377,7 @@
     <string name="xreal_command_failed">眼镜没有接受该命令，请重试。</string>
     <string name="xreal_detail_hd">1080p · %1$d Hz</string>
     <string name="xreal_detail_sbs">3840×1080 · %1$d Hz</string>
-    <string name="files_hint">选择保存在此手机上的视频。</string>
+    <string name="files_hint">选择保存在此设备上的视频。</string>
 
     <!-- The menu in the glasses, controlled with the head -->
     <string name="head_menu_wait">请在手机上选择影片</string>

@@ -280,6 +280,9 @@
     <string name="delete">Eliminar</string>
     <string name="recent_deleted">Eliminado</string>
     <string name="recent_delete_confirm">¿Quitar de recientes?</string>
+    <string name="recent_hold_hint">Mantén pulsado OK sobre una película para quitarla de la lista</string>
+    <string name="source_delete_confirm">¿Eliminar «%1$s»?</string>
+    <string name="smb_login_delete_confirm">¿Eliminar el acceso guardado de %1$s?</string>
     <string name="undo">Deshacer</string>
     <string name="stop">Detener</string>
 
@@ -375,7 +378,7 @@
     <string name="xreal_command_failed">Las gafas no aceptaron el comando. Inténtalo de nuevo.</string>
     <string name="xreal_detail_hd">1080p · %1$d Hz</string>
     <string name="xreal_detail_sbs">3840×1080 · %1$d Hz</string>
-    <string name="files_hint">Elige un vídeo guardado en este teléfono.</string>
+    <string name="files_hint">Elige un vídeo guardado en este dispositivo.</string>
 
     <!-- The menu in the glasses, controlled with the head -->
     <string name="head_menu_wait">Elige una película en el teléfono</string>

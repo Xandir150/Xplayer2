@@ -40,6 +40,7 @@ import com.teleteh.xplayer2.player.PlayerActivity
 import com.teleteh.xplayer2.ui.Sbs3dDialog
 import com.teleteh.xplayer2.ui.SbsMirrorLayout
 import com.teleteh.xplayer2.ui.util.DisplayUtils
+import com.teleteh.xplayer2.ui.util.UndoBar
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -126,6 +127,7 @@ class PcConnectActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_pc_connect)
+        com.teleteh.xplayer2.ui.util.TvFocus.prepareScreen(findViewById(android.R.id.content))
 
         findViewById<com.teleteh.xplayer2.ui.fold.FoldBrowserLayout>(R.id.foldBrowser).observe(this)
         val toolbar = findViewById<MaterialToolbar>(R.id.toolbar)
@@ -335,10 +337,11 @@ class PcConnectActivity : AppCompatActivity() {
         adapter.notifyDataSetChanged()
     }
 
-    private fun refreshPairings() {
+    private fun refreshPairings(shown: () -> Unit = {}) {
         val store = store ?: return
         lifecycleScope.launch {
             applyPairings(withContext(Dispatchers.IO) { store.getAll() })
+            shown()
         }
     }
 
@@ -458,6 +461,7 @@ class PcConnectActivity : AppCompatActivity() {
         } else {
             View.GONE
         }
+        com.teleteh.xplayer2.ui.util.TvFocus.skipWhenEmpty(findViewById(R.id.rvPcServers), listState.isEmpty())
     }
 
     private fun showOverlay(messageRes: Int) {
@@ -481,21 +485,28 @@ class PcConnectActivity : AppCompatActivity() {
             title = getString(R.string.pclink_forget_title, pairing.name),
             message = getString(R.string.pclink_forget_body),
             positiveRes = R.string.pclink_forget,
-            onAccept = { forget(pairing) }
+            onAccept = { forget(pairing, listState.snapshot().indexOf(server)) }
         )
         return true
     }
 
-    private fun forget(pairing: PcLinkPairing) {
+    private fun forget(pairing: PcLinkPairing, position: Int) {
         val store = store ?: return
         lifecycleScope.launch {
-            withContext(Dispatchers.IO) { store.forget(pairing.serverId) }
+            val forgotten = withContext(Dispatchers.IO) { store.forget(pairing.serverId) }
             refreshPairings()
-            Toast.makeText(
-                this@PcConnectActivity,
+            if (forgotten == null) return@launch
+            UndoBar.show(
+                this@PcConnectActivity, findViewById(R.id.rvPcServers), position,
                 getString(R.string.pclink_forgotten, pairing.name),
-                Toast.LENGTH_SHORT
-            ).show()
+                whenEmpty = { findViewById(R.id.btnRefresh) },
+                undo = { shown ->
+                    lifecycleScope.launch {
+                        withContext(Dispatchers.IO) { store.restore(pairing.serverId, forgotten) }
+                        refreshPairings(shown)
+                    }
+                },
+            )
         }
     }
 
@@ -881,7 +892,7 @@ class PcConnectActivity : AppCompatActivity() {
         }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
-            VH(LayoutInflater.from(parent.context).inflate(R.layout.item_pc_server, parent, false))
+            VH(LayoutInflater.from(parent.context).inflate(R.layout.item_pc_server, parent, false).also(com.teleteh.xplayer2.ui.util.TvFocus::ringOnTv))
 
         override fun getItemCount(): Int = items.size
 

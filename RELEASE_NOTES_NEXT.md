@@ -9,6 +9,12 @@
   The same picture stands behind the remote. Pictures stay on the phone and go when the film is
   removed from the history.
 - On a TV box the remote starts at the last film, and the selected tab or button has a clear frame.
+  So do the player's buttons, the rows of a list and the buttons of a question. One press on the
+  seek bar moves 10 seconds, not a twentieth of the film. In a network folder the remote starts at
+  the first film, and going back returns to the folder you left.
+- Deleting works the same everywhere: films, network sources and computers go with a swipe or a long
+  press, and "Undo" brings them back, with the picture, the place in the film or the saved
+  password. Sources and computers also have a delete button. All of it works with a TV remote.
 
 ## 3D
 

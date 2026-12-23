@@ -30,12 +30,22 @@ class SmbStorage(context: Context) {
         prefs.edit().putString(name, uri).apply()
     }
 
-    fun remove(name: String) {
-        val uri = prefs.getString(name, null)
+    /** What [remove] took away, for [restore]. Not a data class: its text must not show the login. */
+    class Removed(val name: String, val uri: String, val host: String?, val login: String?)
+
+    fun remove(name: String): Removed? {
+        val uri = prefs.getString(name, null) ?: return null
         prefs.edit().remove(name).apply()
         // Forget the login when no other share uses the same server.
-        val host = uri?.let { hostOf(it) } ?: return
-        if (getAll().none { hostOf(it.uri) == host }) credPrefs.edit().remove(host).apply()
+        val host = hostOf(uri)
+        val login = host?.takeIf { h -> getAll().none { hostOf(it.uri) == h } }?.let(::forgetCredentials)
+        return Removed(name, uri, host, login)
+    }
+
+    /** Anything saved under the same name or for the same server since then stays. */
+    fun restore(removed: Removed) {
+        if (!prefs.contains(removed.name)) addOrUpdate(removed.name, removed.uri)
+        if (removed.host != null && removed.login != null) restoreCredentials(removed.host, removed.login)
     }
 
     fun saveCredentials(host: String, c: SmbCredentials) {
@@ -43,7 +53,16 @@ class SmbStorage(context: Context) {
         credPrefs.edit().putString(host.lowercase(), json.toString()).apply()
     }
 
-    fun forgetCredentials(host: String) = credPrefs.edit { remove(host.lowercase()) }
+    /** Returns the login as it was stored, for [restoreCredentials]. */
+    fun forgetCredentials(host: String): String? {
+        val login = credPrefs.getString(host.lowercase(), null)
+        credPrefs.edit { remove(host.lowercase()) }
+        return login
+    }
+
+    fun restoreCredentials(host: String, login: String) {
+        if (!credPrefs.contains(host.lowercase())) credPrefs.edit { putString(host.lowercase(), login) }
+    }
 
     fun credentialsFor(host: String): SmbCredentials {
         val raw = credPrefs.getString(host.lowercase(), null) ?: return SmbCredentials()

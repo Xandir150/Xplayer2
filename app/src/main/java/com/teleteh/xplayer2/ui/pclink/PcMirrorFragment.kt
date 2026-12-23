@@ -1,9 +1,6 @@
 package com.teleteh.xplayer2.ui.pclink
 
 import android.content.Intent
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -12,7 +9,6 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
-import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.DiffUtil
@@ -22,7 +18,6 @@ import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
-import com.google.android.material.snackbar.Snackbar
 import com.teleteh.xplayer2.R
 import com.teleteh.xplayer2.data.glasses.GlassesPresence
 import com.teleteh.xplayer2.data.network.PcLinkPairing
@@ -30,6 +25,9 @@ import com.teleteh.xplayer2.data.network.PcLinkPairingStore
 import com.teleteh.xplayer2.player.PcLinkSession
 import com.teleteh.xplayer2.ui.Sbs3dDialog
 import com.teleteh.xplayer2.ui.network.PcConnectActivity
+import com.teleteh.xplayer2.ui.util.SwipeToDelete
+import com.teleteh.xplayer2.ui.util.TvFocus
+import com.teleteh.xplayer2.ui.util.UndoBar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -99,12 +97,15 @@ class PcMirrorFragment : Fragment() {
         adapter = PairedAdapter(
             onClick = { connectTo(it) },
             onLongClick = { confirmForget(it) },
+            onDelete = { forget(it) },
             notSeenLabel = getString(R.string.pclink_paired_no_address)
         )
         recycler.layoutManager = LinearLayoutManager(requireContext())
         recycler.adapter = adapter
         recycler.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
-        attachSwipeToForget()
+        SwipeToDelete.attach(recycler, requireActivity().findViewById(R.id.viewPager)) { position ->
+            adapter.itemAt(position)?.let(::forget)
+        }
 
         view.findViewById<View>(R.id.btnFindPc).setOnClickListener {
             openConnect(Intent(requireContext(), PcConnectActivity::class.java))
@@ -154,7 +155,7 @@ class PcMirrorFragment : Fragment() {
 
     // --- the computers we know --------------------------------------------------------------
 
-    private fun loadPairings() {
+    private fun loadPairings(shown: () -> Unit = {}) {
         // Resolved here, on the main thread and while we are certainly attached: requireContext()
         // inside the IO block would throw if the tab were swiped away mid-read.
         val appContext = context?.applicationContext ?: return
@@ -166,13 +167,14 @@ class PcMirrorFragment : Fragment() {
             }
             if (view == null) return@launch
             store = loaded.first
-            showPairings(loaded.second)
+            showPairings(loaded.second, shown)
         }
     }
 
-    private fun showPairings(pairings: List<PcLinkPairing>) {
-        adapter.submitList(pairings)
+    private fun showPairings(pairings: List<PcLinkPairing>, shown: () -> Unit) {
+        adapter.submitList(pairings) { if (view != null) shown() }
         val empty = pairings.isEmpty()
+        TvFocus.skipWhenEmpty(recycler, empty)
         tvEmpty.visibility = if (empty) View.VISIBLE else View.GONE
         tvPairedLabel.visibility = if (empty) View.GONE else View.VISIBLE
     }
@@ -222,57 +224,7 @@ class PcMirrorFragment : Fragment() {
         }
     }
 
-    /**
-     * Swipe a row either direction to forget that PC — the same gesture, the same red-and-trash
-     * backdrop and the same undo Recent's rows have, because they are the same kind of list and
-     * nobody should have to learn it twice.
-     */
-    private fun attachSwipeToForget() {
-        val bg = ColorDrawable(ContextCompat.getColor(requireContext(), R.color.rc_danger))
-        val trash = ContextCompat.getDrawable(requireContext(), android.R.drawable.ic_menu_delete)
-            ?.mutate()?.apply { setTint(Color.BLACK) }
-        val pad = (16 * resources.displayMetrics.density).toInt()
-        val cb = object : ItemTouchHelper.SimpleCallback(0, ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT) {
-            override fun onMove(r: RecyclerView, v: RecyclerView.ViewHolder, t: RecyclerView.ViewHolder) = false
-
-            override fun onSwiped(vh: RecyclerView.ViewHolder, direction: Int) {
-                val pos = vh.bindingAdapterPosition
-                if (pos == RecyclerView.NO_POSITION) return
-                val pairing = adapter.itemAt(pos) ?: return
-                forget(pairing, withUndo = true)
-            }
-
-            override fun onChildDraw(
-                c: Canvas, rv: RecyclerView, vh: RecyclerView.ViewHolder,
-                dX: Float, dY: Float, actionState: Int, isActive: Boolean
-            ) {
-                val v = vh.itemView
-                when {
-                    dX > 0 -> bg.setBounds(v.left, v.top, v.left + dX.toInt(), v.bottom)
-                    dX < 0 -> bg.setBounds(v.right + dX.toInt(), v.top, v.right, v.bottom)
-                    else -> bg.setBounds(0, 0, 0, 0)
-                }
-                bg.draw(c)
-                trash?.let { ic ->
-                    val ih = ic.intrinsicHeight
-                    val iw = ic.intrinsicWidth
-                    val top = v.top + (v.height - ih) / 2
-                    if (dX > 0) ic.setBounds(v.left + pad, top, v.left + pad + iw, top + ih)
-                    else ic.setBounds(v.right - pad - iw, top, v.right - pad, top + ih)
-                    if (dX != 0f) ic.draw(c)
-                }
-                super.onChildDraw(c, rv, vh, dX, dY, actionState, isActive)
-            }
-        }
-        ItemTouchHelper(cb).attachToRecyclerView(recycler)
-        // A drag that starts on a row belongs to the row, everywhere else it belongs to the tabs.
-        // Without this the whole page has to give up paging so the rows can be swiped — which it
-        // did, and swiping the empty space below the last row then did nothing at all.
-        (requireActivity().findViewById<androidx.viewpager2.widget.ViewPager2>(com.teleteh.xplayer2.R.id.viewPager))
-            ?.let { com.teleteh.xplayer2.ui.PagerSwipeGate.attach(it, recycler) }
-    }
-
-    /** Long-press forget (touch or D-pad) — a confirm dialog, since there's no swipe-undo for it. */
+    /** Long press, by touch or on the OK key: a question first, for it is easy to do by accident. */
     private fun confirmForget(pairing: PcLinkPairing): Boolean {
         // The row's own second line goes in the message: with two records for the same machine the
         // title alone ("Forget \"Living Room PC\"?") is the same sentence for both of them.
@@ -285,7 +237,7 @@ class PcMirrorFragment : Fragment() {
         Sbs3dDialog.builder(requireContext())
             .setTitle(getString(R.string.pclink_forget_title, pairing.name))
             .setMessage("$subtitle\n\n${getString(R.string.pclink_forget_body)}")
-            .setPositiveButton(R.string.pclink_forget) { _, _ -> forget(pairing, withUndo = false) }
+            .setPositiveButton(R.string.pclink_forget) { _, _ -> forget(pairing) }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
         return true
@@ -294,25 +246,32 @@ class PcMirrorFragment : Fragment() {
     /**
      * Removal goes through the store, so the key is really gone and the PC's next approach earns a
      * fresh six-digit ceremony rather than a silent reconnection. Undo puts the same record back —
-     * the long-term key included, which is why the row must be held whole until the Snackbar goes.
+     * the long-term key included, which is why the row must be held whole until the bar goes.
      */
-    private fun forget(pairing: PcLinkPairing, withUndo: Boolean) {
+    private fun forget(pairing: PcLinkPairing) {
         val store = store ?: return
-        lifecycleScope.launch {
-            // The record as it was stored, held whole until the Snackbar goes: re-pairing it
+        val activity = requireActivity()
+        val position = adapter.currentList.indexOf(pairing)
+        val text = getString(R.string.pclink_forgotten, pairing.name)
+        // The activity's scope: the page may be gone while the way back is still offered.
+        activity.lifecycleScope.launch {
+            // The record as it was stored, held whole until the bar goes: re-pairing it
             // through addOrUpdate would restore the key but stamp it as seen just now, and the row
             // would come back at the top of the list instead of where it was.
             val forgotten = withContext(Dispatchers.IO) { store.forget(pairing.serverId) }
             loadPairings()
-            if (!withUndo || forgotten == null) return@launch
-            Snackbar.make(recycler, getString(R.string.pclink_forgotten, pairing.name), Snackbar.LENGTH_LONG)
-                .setAnchorView(requireActivity().findViewById<View>(R.id.bottomNav)?.takeIf { it.isShown })
-                .setAction(R.string.undo) {
-                    lifecycleScope.launch {
+            if (forgotten == null || view == null) return@launch
+            UndoBar.show(
+                activity, recycler, position, text,
+                whenEmpty = { view?.findViewById(R.id.btnFindPc) },
+                undo = { shown ->
+                    activity.lifecycleScope.launch {
                         withContext(Dispatchers.IO) { store.restore(pairing.serverId, forgotten) }
-                        loadPairings()
+                        loadPairings(shown)
                     }
-                }.show()
+                },
+                above = view?.findViewById(R.id.btnFindPc),
+            )
         }
     }
 
@@ -325,6 +284,7 @@ class PcMirrorFragment : Fragment() {
     private class PairedAdapter(
         private val onClick: (PcLinkPairing) -> Unit,
         private val onLongClick: (PcLinkPairing) -> Boolean,
+        private val onDelete: (PcLinkPairing) -> Unit,
         /** Shown instead of an address for a PC we have never recorded one for. */
         private val notSeenLabel: String
     ) : ListAdapter<PcLinkPairing, PairedAdapter.VH>(Diff) {
@@ -342,7 +302,7 @@ class PcMirrorFragment : Fragment() {
         fun itemAt(position: Int): PcLinkPairing? = currentList.getOrNull(position)
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
-            VH(LayoutInflater.from(parent.context).inflate(R.layout.item_pc_server, parent, false))
+            VH(LayoutInflater.from(parent.context).inflate(R.layout.item_pc_server, parent, false).also(TvFocus::ringOnTv))
 
         override fun onBindViewHolder(holder: VH, position: Int) {
             val item = getItem(position)
@@ -357,11 +317,18 @@ class PcMirrorFragment : Fragment() {
                 pairedRowSubtitle(item.lastHost, item.lastSeenAt, notSeenLabel, ::relativeSeen)
             holder.itemView.setOnClickListener { onClick(item) }
             holder.itemView.setOnLongClickListener { onLongClick(item) }
+            holder.delete.setOnClickListener { onDelete(item) }
         }
 
         class VH(view: View) : RecyclerView.ViewHolder(view) {
             val title: TextView = view.findViewById(R.id.tvTitle)
             val subtitle: TextView = view.findViewById(R.id.tvSubtitle)
+            val delete: View = view.findViewById(R.id.btnDelete)
+
+            init {
+                delete.visibility = View.VISIBLE
+                TvFocus.linkDeleteButton(view, delete)
+            }
         }
     }
 

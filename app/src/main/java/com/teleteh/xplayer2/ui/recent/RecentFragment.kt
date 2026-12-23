@@ -1,22 +1,16 @@
 package com.teleteh.xplayer2.ui.recent
 
 import android.content.Intent
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.View
-import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
 import androidx.viewpager2.widget.ViewPager2
-import com.google.android.material.snackbar.Snackbar
 import com.teleteh.xplayer2.R
 import com.teleteh.xplayer2.data.PosterStore
 import com.teleteh.xplayer2.data.RecentEntry
@@ -27,6 +21,9 @@ import com.teleteh.xplayer2.player.PlayerActivity
 import com.teleteh.xplayer2.ui.MainPages
 import com.teleteh.xplayer2.ui.files.registerVideoPicker
 import com.teleteh.xplayer2.ui.util.DisplayUtils
+import com.teleteh.xplayer2.ui.util.SwipeToDelete
+import com.teleteh.xplayer2.ui.util.TvFocus
+import com.teleteh.xplayer2.ui.util.UndoBar
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -35,6 +32,7 @@ import kotlinx.coroutines.withContext
 class RecentFragment : Fragment(R.layout.fragment_recent) {
     private lateinit var recycler: RecyclerView
     private lateinit var empty: View
+    private var holdHint: View? = null
     private val openVideo = registerVideoPicker()
     private lateinit var adapter: RecentAdapter
     private var titleJob: Job? = null
@@ -43,6 +41,14 @@ class RecentFragment : Fragment(R.layout.fragment_recent) {
         super.onViewCreated(view, savedInstanceState)
         recycler = view.findViewById(R.id.rvRecent)
         empty = view.findViewById(R.id.emptyRecent)
+        // Nobody finds a long press on a remote without being told. On a phone there is the swipe.
+        holdHint = view.findViewById<View>(R.id.tvHoldHint).takeIf { TvFocus.isTelevision(view.context) }
+        holdHint?.let { hint ->
+            recycler.setPadding(
+                recycler.paddingLeft, recycler.paddingTop, recycler.paddingRight,
+                recycler.paddingBottom + hint.layoutParams.height
+            )
+        }
         view.findViewById<View>(R.id.btnRecentOpen).setOnClickListener { openVideo(it) }
         view.findViewById<View>(R.id.btnRecentNetwork).setOnClickListener {
             requireActivity().findViewById<ViewPager2>(R.id.viewPager)?.setCurrentItem(MainPages.NETWORK, false)
@@ -101,7 +107,14 @@ class RecentFragment : Fragment(R.layout.fragment_recent) {
         // The large card is re-bound when the list below it appears or goes; no blink for that.
         (recycler.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
         recycler.descendantFocusability = android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS
-        attachSwipeToDelete()
+        SwipeToDelete.attach(
+            recycler,
+            requireActivity().findViewById(R.id.viewPager),
+            // The large card carries the label of the list below it: that stays uncovered.
+            bottomOf = { card ->
+                card.findViewById<View>(R.id.tvMoreLabel)?.takeIf { it.isShown }?.let { card.top + it.top } ?: card.bottom
+            },
+        ) { position -> adapter.currentList.getOrNull(position)?.let(::removeRecent) }
         loadData()
         // A film's picture can arrive while the list is away, or a moment after it is back.
         var shown = PosterStore.revision.value
@@ -120,87 +133,31 @@ class RecentFragment : Fragment(R.layout.fragment_recent) {
         adapter.hero = RecentCards.hasHero(widthDp)
     }
 
-    /** Swipe a Recent row either direction to delete it — replaces the old trash button. */
-    private fun attachSwipeToDelete() {
-        val bg = ColorDrawable(ContextCompat.getColor(requireContext(), R.color.rc_danger))
-        val trash = ContextCompat.getDrawable(requireContext(), android.R.drawable.ic_menu_delete)
-            ?.mutate()?.apply { setTint(Color.BLACK) }
-        val pad = (16 * resources.displayMetrics.density).toInt()
-        val cb = object : ItemTouchHelper.SimpleCallback(0, ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT) {
-            override fun onMove(r: RecyclerView, v: RecyclerView.ViewHolder, t: RecyclerView.ViewHolder) = false
-
-            override fun onSwiped(vh: RecyclerView.ViewHolder, direction: Int) {
-                val pos = vh.bindingAdapterPosition
-                if (pos == RecyclerView.NO_POSITION) return
-                val entry = adapter.currentList.getOrNull(pos) ?: return
-                removeRecent(entry, withUndo = true)
-            }
-
-            override fun onChildDraw(
-                c: Canvas, rv: RecyclerView, vh: RecyclerView.ViewHolder,
-                dX: Float, dY: Float, actionState: Int, isActive: Boolean
-            ) {
-                val v = vh.itemView
-                // The large card carries the label of the list below it: that stays uncovered.
-                val bottom = v.findViewById<View>(R.id.tvMoreLabel)?.takeIf { it.isShown }
-                    ?.let { v.top + it.top } ?: v.bottom
-                when {
-                    dX > 0 -> bg.setBounds(v.left, v.top, minOf(v.left + dX.toInt(), v.right), bottom)
-                    dX < 0 -> bg.setBounds(maxOf(v.right + dX.toInt(), v.left), v.top, v.right, bottom)
-                    else -> bg.setBounds(0, 0, 0, 0)
-                }
-                bg.draw(c)
-                trash?.let { ic ->
-                    val ih = ic.intrinsicHeight
-                    val iw = ic.intrinsicWidth
-                    val top = v.top + (bottom - v.top - ih) / 2
-                    if (dX > 0) ic.setBounds(v.left + pad, top, v.left + pad + iw, top + ih)
-                    else ic.setBounds(v.right - pad - iw, top, v.right - pad, top + ih)
-                    if (dX != 0f) ic.draw(c)
-                }
-                super.onChildDraw(c, rv, vh, dX, dY, actionState, isActive)
-            }
-        }
-        ItemTouchHelper(cb).attachToRecyclerView(recycler)
-        // A drag that starts on a row belongs to the row, everywhere else it belongs to the tabs.
-        // Without this the whole page has to give up paging so the rows can be swiped — which it
-        // did, and swiping the empty space below the last row then did nothing at all.
-        (requireActivity().findViewById<androidx.viewpager2.widget.ViewPager2>(com.teleteh.xplayer2.R.id.viewPager))
-            ?.let { com.teleteh.xplayer2.ui.PagerSwipeGate.attach(it, recycler) }
-    }
-
-    private fun removeRecent(entry: RecentEntry, withUndo: Boolean) {
-        val app = requireContext().applicationContext
+    private fun removeRecent(entry: RecentEntry) {
+        val activity = requireActivity()
+        val app = activity.applicationContext
+        val position = adapter.currentList.indexOfFirst { it.uri == entry.uri }
         RecentStore(app).delete(entry.uri)
         loadData()
-        // The pictures go with the film, once there is no way back and it has not come back.
-        val dropPictures = {
-            if (RecentStore(app).find(entry.uri) == null) PosterStore.delete(app, entry.uri)
-        }
-        if (!withUndo) {
-            dropPictures()
-        } else {
-            Snackbar.make(recycler, R.string.recent_deleted, Snackbar.LENGTH_LONG)
-                .setAnchorView(requireActivity().findViewById<View>(com.teleteh.xplayer2.R.id.bottomNav)?.takeIf { it.isShown })
-                .setAction(R.string.undo) {
-                    RecentStore(requireContext()).upsert(entry)
-                    loadData()
-                }
-                .addCallback(object : Snackbar.Callback() {
-                    override fun onDismissed(bar: Snackbar?, event: Int) {
-                        if (event != DISMISS_EVENT_ACTION) dropPictures()
-                    }
-                })
-                .show()
-        }
+        UndoBar.show(
+            activity, recycler, position, getString(R.string.recent_deleted),
+            whenEmpty = { empty.findViewById(R.id.btnRecentOpen) },
+            undo = { shown ->
+                // Played again meanwhile: the newer record stays.
+                if (RecentStore(app).find(entry.uri) == null) RecentStore(app).upsert(entry)
+                if (view != null) loadData(shown)
+            },
+            // The pictures go with the film, once there is no way back and it has not come back.
+            gone = { if (RecentStore(app).find(entry.uri) == null) PosterStore.delete(app, entry.uri) },
+        )
     }
 
-    /** Long-press delete (touch or D-pad) — a confirm dialog, since there's no swipe-undo for it. */
+    /** Long press, by touch or on the OK key: a question first, for it is easy to do by accident. */
     private fun confirmDelete(entry: RecentEntry) {
         com.teleteh.xplayer2.ui.Sbs3dDialog.builder(requireContext())
             .setTitle(R.string.recent_delete_confirm)
             .setMessage(entry.title)
-            .setPositiveButton(R.string.delete) { _, _ -> removeRecent(entry, withUndo = false) }
+            .setPositiveButton(R.string.delete) { _, _ -> removeRecent(entry) }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
     }
@@ -210,7 +167,7 @@ class RecentFragment : Fragment(R.layout.fragment_recent) {
         loadData()
     }
 
-    private fun loadData() {
+    private fun loadData(shown: () -> Unit = {}) {
         titleJob?.cancel()
         val items = RecentStore(requireContext()).getAll()
         val firstBefore = adapter.currentList.firstOrNull()?.uri
@@ -219,9 +176,11 @@ class RecentFragment : Fragment(R.layout.fragment_recent) {
             if (adapter.hero && adapter.itemCount > 0) adapter.notifyItemChanged(0)
             // The film just watched comes first: show it, not the card that was first before.
             if (firstBefore != null && items.firstOrNull()?.uri != firstBefore) recycler.scrollToPosition(0)
+            if (view != null) shown()
         }
         empty.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
         recycler.visibility = if (items.isEmpty()) View.GONE else View.VISIBLE
+        holdHint?.visibility = if (items.isEmpty()) View.GONE else View.VISIBLE
         if (!isResumed) return
         val resolver = requireContext().contentResolver
         titleJob = viewLifecycleOwner.lifecycleScope.launch {

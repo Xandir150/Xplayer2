@@ -1,14 +1,20 @@
 package com.teleteh.xplayer2.ui.util
 
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
 import android.widget.Button
+import android.widget.EditText
 import android.widget.ImageButton
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.floatingactionbutton.FloatingActionButton
 import com.teleteh.xplayer2.R
 
@@ -56,6 +62,85 @@ object TvFocus {
     /** Draw a bright focus ring (foreground) over a control so D-pad selection is obvious. */
     fun ring(v: View) {
         v.foreground = ContextCompat.getDrawable(v.context, R.drawable.tv_focus_ring)
+    }
+
+    /**
+     * The same mark for the buttons of a stock alert dialog: there a foreground is set but never
+     * drawn. The button's own stroke is, and it follows the button's shape.
+     */
+    fun outline(button: MaterialButton) {
+        val color = ContextCompat.getColor(button.context, R.color.focus_ring)
+        button.strokeWidth = (3 * button.resources.displayMetrics.density).toInt()
+        button.strokeColor = ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
+            intArrayOf(color, Color.TRANSPARENT),
+        )
+    }
+
+    /**
+     * [ring] for a list row. A row takes the focus on a tap too, so on a phone the ring would stay
+     * on the last row tapped.
+     */
+    fun ringOnTv(v: View) {
+        if (isTelevision(v.context)) ring(v)
+    }
+
+    /** Right leads from a row to its delete button, when it has one, and Left back to the row. */
+    fun linkDeleteButton(row: View, button: View) {
+        ringOnTv(button)
+        row.setOnKeyListener { _, keyCode, event ->
+            event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_RIGHT &&
+                button.visibility == View.VISIBLE && button.requestFocus()
+        }
+        button.setOnKeyListener { _, keyCode, event ->
+            event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_LEFT && row.requestFocus()
+        }
+    }
+
+    /** Rings on the buttons of a whole screen, on a TV only, and usable text fields everywhere. */
+    fun prepareScreen(root: View) {
+        if (isTelevision(root.context)) applyToButtons(root)
+        prepareFields(root)
+    }
+
+    /** [prepareField] for every text field under [root]. */
+    fun prepareFields(root: View) {
+        if (root is EditText) prepareField(root)
+        if (root is ViewGroup) {
+            for (i in 0 until root.childCount) prepareFields(root.getChildAt(i))
+        }
+    }
+
+    /**
+     * A one-line field on a wide screen. The keyboard must not replace the page with a white sheet
+     * that does not say which field it is. And the arrows must lead out of the field: a TextView
+     * keeps them for itself when they come from a keyboard, and many box remotes are one.
+     */
+    fun prepareField(field: EditText) {
+        field.imeOptions = field.imeOptions or
+            EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_FULLSCREEN
+        field.setOnKeyListener { v, keyCode, event ->
+            if (event.action != KeyEvent.ACTION_DOWN || !event.hasNoModifiers()) return@setOnKeyListener false
+            val direction = leaveDirection(
+                keyCode, field.selectionStart, field.selectionEnd, field.text?.length ?: 0
+            ) ?: return@setOnKeyListener false
+            val next = v.focusSearch(direction)
+            next != null && next !== v && next.requestFocus(direction)
+        }
+    }
+
+    /** Where an arrow key leads from a one-line field, or null while it still moves the cursor. */
+    internal fun leaveDirection(keyCode: Int, start: Int, end: Int, length: Int): Int? = when (keyCode) {
+        KeyEvent.KEYCODE_DPAD_UP -> View.FOCUS_UP
+        KeyEvent.KEYCODE_DPAD_DOWN -> View.FOCUS_DOWN
+        KeyEvent.KEYCODE_DPAD_LEFT -> View.FOCUS_LEFT.takeIf { start == end && end <= 0 }
+        KeyEvent.KEYCODE_DPAD_RIGHT -> View.FOCUS_RIGHT.takeIf { start == end && end >= length }
+        else -> null
+    }
+
+    /** On a TV an empty list is not a stop: the focus would sit on it and be seen nowhere. */
+    fun skipWhenEmpty(list: RecyclerView, empty: Boolean) {
+        if (isTelevision(list.context) && !list.isFocused) list.isFocusable = !empty
     }
 
     /** Recursively apply [ring] to every Button / ImageButton under [root]. */
