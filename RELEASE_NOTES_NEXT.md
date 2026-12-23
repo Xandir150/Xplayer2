@@ -13,6 +13,11 @@
 - The screen no longer drifts away.
 - Turned on for the first time, it follows you and is curved. Your own choice is kept.
 
+## Menu in the glasses
+- Much larger text, readable at a glance.
+- Always shows how to use it: nod to scroll, turn the head to change the tab, lean to the right shoulder and hold to start, to the left to go back. The row fills up while you hold, so a jerk of the head starts nothing, and the hint of a gesture lights up when it is understood.
+- It is there only while the glasses really send head readings. Otherwise the glasses say to choose a film on the phone.
+
 ## Remote
 
 - Screen lock and aspect ratio share one row.

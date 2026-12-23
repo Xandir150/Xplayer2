@@ -36,6 +36,62 @@ class HeadOrientationTrackerTest {
         return floatArrayOf(-sin(r) * cos(p), sin(p), cos(r) * cos(p))
     }
 
+    @Test
+    fun `a turn with the head bowed is not a lean, a lean is`() {
+        val tracker = HeadOrientationTracker()
+        var t = 0L
+        val pitch = 35f
+        val g = gravityAt(pitch, 0f)
+        repeat(3_000) { t += HZ_1K; tracker.accumulate(0f, 0f, 0f, g[0], g[1], g[2], t) }
+        val before = tracker.leanByGravityDeg
+        // 45 degrees about the vertical, as the glasses feel it.
+        repeat(1_000) {
+            t += HZ_1K
+            tracker.accumulate(0f, 45f * sin(pitch * DEG), 45f * cos(pitch * DEG), g[0], g[1], g[2], t)
+        }
+        assertEquals(before, tracker.leanByGravityDeg, 3f)
+        val gyroBefore = tracker.leanByGyroDeg
+        repeat(500) { i ->
+            t += HZ_1K
+            val a = gravityAt(pitch, 50f * (i + 1) / 1_000f)
+            tracker.accumulate(0f, 50f, 0f, a[0], a[1], a[2], t)
+        }
+        assertEquals(25f, tracker.leanByGravityDeg - before, 4f)
+        assertEquals(25f, tracker.leanByGyroDeg - gyroBefore, 4f)
+    }
+
+    @Test
+    fun `a turn on a reclined trunk is not a lean`() {
+        for (pitch in listOf(30f, 45f, 60f)) {
+            val tracker = HeadOrientationTracker()
+            var t = 0L
+            val g = gravityAt(pitch, 0f)
+            repeat(3_000) { t += HZ_1K; tracker.accumulate(0f, 0f, 0f, g[0], g[1], g[2], t) }
+            val before = tracker.leanByGyroDeg
+            // 40 degrees about the head's own upright axis; gravity swings round it the other way.
+            repeat(1_000) { i ->
+                t += HZ_1K
+                val a = 40f * (i + 1) / 1_000f * DEG
+                tracker.accumulate(
+                    0f, 0f, 40f,
+                    g[0] * cos(a) + g[1] * sin(a), -g[0] * sin(a) + g[1] * cos(a), g[2], t
+                )
+            }
+            assertEquals("pitch $pitch", before, tracker.leanByGyroDeg, 3f)
+        }
+    }
+
+    @Test
+    fun `a lean counts for someone lying on their back`() {
+        val tracker = HeadOrientationTracker()
+        var t = 0L
+        val g = gravityAt(85f, 0f)
+        repeat(3_000) { t += HZ_1K; tracker.accumulate(0f, 0f, 0f, g[0], g[1], g[2], t) }
+        val before = tracker.leanByGravityDeg
+        repeat(500) { t += HZ_1K; tracker.accumulate(0f, 50f, 0f, g[0], g[1], g[2], t) }
+        assertEquals(25f, tracker.leanByGravityDeg - before, 4f)
+    }
+
     // ---------------------------------------------------------------- (a) gyro alone
 
     /** The old offset estimate took a turn for an offset: half of it was lost, then taken back. */

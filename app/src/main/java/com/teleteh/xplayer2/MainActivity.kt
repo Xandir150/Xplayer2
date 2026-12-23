@@ -40,6 +40,7 @@ import com.teleteh.xplayer2.player.StereoEyeSwapIcon
 import com.teleteh.xplayer2.data.RecentEntry
 import com.teleteh.xplayer2.data.RecentStore
 import com.teleteh.xplayer2.data.SourceType
+import com.teleteh.xplayer2.player.HeadLean
 import com.teleteh.xplayer2.player.MenuMirrorPresentation
 import com.teleteh.xplayer2.ui.MainPagerAdapter
 import com.teleteh.xplayer2.ui.util.DisplayUtils
@@ -118,7 +119,6 @@ class MainActivity : AppCompatActivity() {
     // up(-)->FOCUS_UP. Yaw (gz): left(+)->previous tab, right(-)->next tab.
     private val nodRateDps = 50f
     private val turnRateDps = 80f
-    private val rollRateDps = 80f
     private val gestureMinGapNs = 250_000_000L   // debounce: ignore the rest of one spike
     private val gestureReturnNs = 850_000_000L   // ignore the opposite "return to neutral" motion
     private val gestureHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -126,8 +126,12 @@ class MainActivity : AppCompatActivity() {
     private var pitchFireNs = 0L
     private var yawDir = 0
     private var yawFireNs = 0L
-    private var rollDir = 0
-    private var rollFireNs = 0L
+    // The lean to a shoulder starts the row or goes back, once it is held: see HeadLean.
+    private val headLean = HeadLean()
+    private var lastImuNs = 0L
+    private var contentIn = CONTENT_TICKS
+    // The row the head has selected where the phone gives rows no focus (after a touch it does not).
+    private var headRow: java.lang.ref.WeakReference<View>? = null
     private var imuAskIn = IMU_ASK_TICKS
     private var imuAskEvery = IMU_ASK_TICKS
     private val gestureTick = object : Runnable {
@@ -142,41 +146,69 @@ class MainActivity : AppCompatActivity() {
                 imuAskIn = imuAskEvery
                 glasses.setImuStreaming(true, imuOwner)
             }
+            // A page fills in after it is shown (a scan, a folder, the first layout), and no focus
+            // moves when it does. Costs a walk over the page; the menu is drawn only on a change.
+            if (--contentIn <= 0) {
+                contentIn = CONTENT_TICKS
+                pushGlassesMenu()
+            }
             val imu = glasses.latestImuDebug()
-            if (imu != null && imu.size >= 3) {
-                val now = System.nanoTime()
-                val gx = imu[0] // pitch rate
-                val gz = imu[2] // yaw rate
-                val pdir = if (gx > nodRateDps) 1 else if (gx < -nodRateDps) -1 else 0
-                if (pdir != 0 && now - pitchFireNs > gestureMinGapNs &&
-                    !(pdir == -pitchDir && now - pitchFireNs < gestureReturnNs)
-                ) {
-                    stepFocus(if (pdir > 0) android.view.View.FOCUS_DOWN else android.view.View.FOCUS_UP)
-                    menuPresentation?.showGesture(if (pdir > 0) "▼" else "▲")
-                    pitchDir = pdir; pitchFireNs = now
-                }
-                val gy = imu[1] // roll rate
-                // Yaw (turn) -> paging, only when yaw dominates roll (a head tilt often adds yaw).
-                val ydir = if (gz > turnRateDps && kotlin.math.abs(gz) > kotlin.math.abs(gy)) 1
-                    else if (gz < -turnRateDps && kotlin.math.abs(gz) > kotlin.math.abs(gy)) -1 else 0
-                if (ydir != 0 && now - yawFireNs > gestureMinGapNs &&
-                    !(ydir == -yawDir && now - yawFireNs < gestureReturnNs)
-                ) {
-                    switchTab(if (ydir > 0) -1 else 1) // turn left -> previous tab, right -> next
-                    menuPresentation?.showGesture(if (ydir > 0) "◀ tab" else "tab ▶")
-                    yawDir = ydir; yawFireNs = now
-                }
-                // Roll (head tilt) -> OK / Back, only when roll dominates yaw (filters involuntary yaw).
-                val rdir = if (gy > rollRateDps && kotlin.math.abs(gy) > kotlin.math.abs(gz)) 1
-                    else if (gy < -rollRateDps && kotlin.math.abs(gy) > kotlin.math.abs(gz)) -1 else 0
-                if (rdir != 0 && now - rollFireNs > gestureMinGapNs &&
-                    !(rdir == -rollDir && now - rollFireNs < gestureReturnNs)
-                ) {
-                    if (rdir > 0) { selectFocused(); menuPresentation?.showGesture("OK ✔") } else goBack()
-                    rollDir = rdir; rollFireNs = now
-                }
+            val now = System.nanoTime()
+            val pres = menuPresentation
+            if (imu != null) {
+                lastImuNs = now
+                pres?.setHeadControl(true)
+                readHead(imu, now)
+            } else {
+                // A pause in the readings: nothing half done may go on from the other side of it.
+                headLean.reset()
+                pres?.showHold(null, 0f)
+                if (now - lastImuNs > HEAD_LOST_NS) pres?.setHeadControl(false)
             }
             gestureHandler.postDelayed(this, 50)
+        }
+    }
+
+    /** One look at the head, 20 times a second: rates in deg/s, see the thresholds above. */
+    private fun readHead(imu: FloatArray, now: Long) {
+        val lean = glasses.leanDegrees()
+        val held = if (lean != null) headLean.update(lean[0], lean[1], now / 1_000_000L) else { headLean.reset(); null }
+        menuPresentation?.showHold(headLean.side, headLean.progress)
+        when (held) {
+            HeadLean.Side.RIGHT -> {
+                menuPresentation?.showGesture(MenuMirrorPresentation.Hint.START, "✔")
+                selectFocused()
+                return
+            }
+            HeadLean.Side.LEFT -> {
+                menuPresentation?.showGesture(MenuMirrorPresentation.Hint.BACK, "↩")
+                goBack()
+                return
+            }
+            null -> Unit
+        }
+        // On the way to a shoulder the head also nods and turns a little.
+        if (headLean.busy) return
+        val gx = imu[0] // pitch rate
+        val gy = imu[1] // roll rate
+        val gz = imu[2] // yaw rate
+        val pdir = if (gx > nodRateDps) 1 else if (gx < -nodRateDps) -1 else 0
+        if (pdir != 0 && now - pitchFireNs > gestureMinGapNs &&
+            !(pdir == -pitchDir && now - pitchFireNs < gestureReturnNs)
+        ) {
+            stepFocus(if (pdir > 0) View.FOCUS_DOWN else View.FOCUS_UP)
+            menuPresentation?.showGesture(MenuMirrorPresentation.Hint.SCROLL, if (pdir > 0) "▼" else "▲")
+            pitchDir = pdir; pitchFireNs = now
+        }
+        // Yaw (turn) -> paging, only when yaw dominates roll (a head tilt often adds yaw).
+        val ydir = if (gz > turnRateDps && kotlin.math.abs(gz) > kotlin.math.abs(gy)) 1
+            else if (gz < -turnRateDps && kotlin.math.abs(gz) > kotlin.math.abs(gy)) -1 else 0
+        if (ydir != 0 && now - yawFireNs > gestureMinGapNs &&
+            !(ydir == -yawDir && now - yawFireNs < gestureReturnNs)
+        ) {
+            switchTab(if (ydir > 0) -1 else 1) // turn left -> previous tab, right -> next
+            menuPresentation?.showGesture(MenuMirrorPresentation.Hint.TABS, if (ydir > 0) "◀" else "▶")
+            yawDir = ydir; yawFireNs = now
         }
     }
 
@@ -633,14 +665,17 @@ class MainActivity : AppCompatActivity() {
             return
         }
         dismissGlassesMenu()
+        var menu: MenuMirrorPresentation? = null
         try {
-            MenuMirrorPresentation(this, ext) { glasses.latestImuDebug() }
-                .also { it.show(); menuPresentation = it }
+            menu = MenuMirrorPresentation(this, ext) { glasses.latestImuDebug() }
+            menu.show()
+            menuPresentation = menu
             menuRetries = 0
             refreshGlassesMenu()
             startGestureLoop()
         } catch (t: Throwable) {
             android.util.Log.w("MainActivity", "Menu presentation failed: ${t.message}")
+            menu?.release()
             dismissGlassesMenu()
             // Android 17 allows one presentation per display, and the player's may still be going.
             if (menuRetries++ < MENU_MAX_RETRIES) scheduleMenuRecheck()
@@ -706,7 +741,8 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             val rv = currentFragmentView()?.findViewById<RecyclerView?>(R.id.rvRecent)
-            var idx = rv?.focusedChild?.let { rv.getChildAdapterPosition(it) } ?: -1
+            val row = rv?.focusedChild ?: rv?.let { selectedControl(collectFocusableItems(it)) }
+            var idx = if (row != null && row.parent === rv) rv.getChildAdapterPosition(row) else -1
             if (idx < 0 && glassesRows.isNotEmpty()) idx = 0
             pres.render(title, glassesRows, idx)
         } else {
@@ -718,6 +754,7 @@ class MainActivity : AppCompatActivity() {
             val items = currentFragmentView()?.let { collectFocusableItems(it) } ?: emptyList()
             glassesRows = items.map { MenuMirrorPresentation.Row(labelOf(it)) }
             var idx = items.indexOfFirst { it.isFocused }
+            if (idx < 0) idx = items.indexOf(headRow?.get())
             if (idx < 0 && glassesRows.isNotEmpty()) idx = 0
             pres.render(title, glassesRows, idx)
         }
@@ -738,6 +775,7 @@ class MainActivity : AppCompatActivity() {
     /** A human label for a focusable control: its own text, else a child's text, else its description. */
     private fun labelOf(v: android.view.View): String {
         if (v is android.widget.TextView) v.text?.toString()?.takeIf { it.isNotBlank() }?.let { return it }
+        if (v is android.widget.TextView) v.hint?.toString()?.takeIf { it.isNotBlank() }?.let { return it }
         if (v is android.view.ViewGroup) firstTextIn(v)?.let { return it }
         return v.contentDescription?.toString() ?: ""
     }
@@ -783,15 +821,34 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Move focus like a D-pad: focusSearch from the current focus, then requestFocus. This is what
-     * the hardware D-pad / keyboard does via ViewRootImpl — a hand-built Activity.dispatchKeyEvent
-     * reaches the focused view but does NOT run focus navigation, so it left focus unmoved.
+     * One row up or down in the order the glasses menu shows them. Not a focus search: after a touch
+     * it passes over everything that takes no focus then, and the menu shows those rows too.
      */
     private fun stepFocus(direction: Int) {
-        val cur = currentFocus ?: return
-        val next = cur.focusSearch(direction)
-        next?.requestFocus(direction)
+        val page = currentFragmentView() as? android.view.ViewGroup ?: return
+        val step = if (direction == View.FOCUS_DOWN) 1 else -1
+        var items = collectFocusableItems(page)
+        val from = selectedControl(items) ?: return
+        var next = items.getOrNull(items.indexOf(from) + step)
+        val list = from.parent as? RecyclerView
+        if (list != null && next?.parent !== list && list.canScrollVertically(step)) {
+            // The rows beyond the edge of a list do not exist until it is scrolled.
+            list.scrollBy(0, step * from.height)
+            items = collectFocusableItems(page)
+            val at = items.indexOf(from)
+            next = if (at < 0) null else items.getOrNull(at + step)
+        }
+        if (next == null) return
+        headRow = java.lang.ref.WeakReference(next)
+        next.requestRectangleOnScreen(android.graphics.Rect(0, 0, next.width, next.height), true)
+        // A row that takes no focus must not leave it on the one we came from.
+        if (!next.requestFocus(direction) && pageHasFocusedControl()) currentFocus?.clearFocus()
+        pushGlassesMenu()
     }
+
+    /** What the glasses menu shows as selected: the focused control, else the head's own choice. */
+    private fun selectedControl(items: List<View>): View? =
+        items.firstOrNull { it.isFocused } ?: headRow?.get()?.takeIf { it in items } ?: items.firstOrNull()
 
     /** Flip the ViewPager tab (head-turn "листание"). */
     private fun switchTab(delta: Int) {
@@ -802,7 +859,8 @@ class MainActivity : AppCompatActivity() {
 
     /** "OK" — activate the focused item, like a D-pad center click. */
     private fun selectFocused() {
-        currentFocus?.performClick()
+        val items = currentFragmentView()?.let { collectFocusableItems(it) } ?: return
+        selectedControl(items)?.performClick()
     }
 
     /** "Back / cancel" via the standard back dispatcher (routed through [registerDoubleBackToExit]). */
@@ -824,7 +882,7 @@ class MainActivity : AppCompatActivity() {
                     finish()
                 } else {
                     lastBackAt = now
-                    menuPresentation?.showGesture("↩×2 exit")
+                    menuPresentation?.showGesture(MenuMirrorPresentation.Hint.BACK, "↩ ×2")
                     android.widget.Toast.makeText(
                         this@MainActivity, R.string.press_back_again_to_exit, android.widget.Toast.LENGTH_SHORT
                     ).show()
@@ -835,7 +893,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun startGestureLoop() {
         gestureHandler.removeCallbacks(gestureTick)
-        pitchDir = 0; yawDir = 0; rollDir = 0; pitchFireNs = 0L; yawFireNs = 0L; rollFireNs = 0L
+        pitchDir = 0; yawDir = 0; pitchFireNs = 0L; yawFireNs = 0L
+        headLean.reset()
+        lastImuNs = 0L
         imuAskEvery = IMU_ASK_TICKS
         imuAskIn = IMU_ASK_TICKS
         glasses.setImuStreaming(true, imuOwner)   // start the IMU only while the head-gesture menu is shown
@@ -1021,6 +1081,9 @@ class MainActivity : AppCompatActivity() {
         /** How often the menu asks for the IMU again, in 50 ms gesture ticks: 2 s, up to 30 s. */
         private const val IMU_ASK_TICKS = 40
         private const val IMU_ASK_MAX_TICKS = 600
+        private const val CONTENT_TICKS = 10
+        /** Without readings for this long, the glasses menu stops offering the head as a control. */
+        private const val HEAD_LOST_NS = 2_000_000_000L
         private const val MENU_RECHECK_MS = 500L
         private const val MENU_MAX_RETRIES = 6
 
