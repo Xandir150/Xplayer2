@@ -24,6 +24,7 @@ class DepthModelUpdateTest {
         var downloads = 0
         var broken = false
         var rejected: String? = null
+        var fetched: String? = null
         var served: ByteArray? = null
         val target: File = folder.newFile("model.tflite").apply { writeBytes(old) }
 
@@ -40,6 +41,8 @@ class DepthModelUpdateTest {
             loads = { !broken },
             rejected = { rejected },
             reject = { rejected = it },
+            fetched = { fetched },
+            remember = { fetched = it },
         ).run()
 
         fun leftovers() = target.parentFile!!.list()!!.filter { it.endsWith(".part") }
@@ -90,17 +93,46 @@ class DepthModelUpdateTest {
             loads = { true },
             rejected = { null },
             reject = {},
+            fetched = { null },
+            remember = {},
         ).run()
         assertEquals(DepthModelUpdate.Result.Failed, result)
         assertArrayEquals(old, server.target.readBytes())
         assertEquals(emptyList<String>(), server.leftovers())
     }
 
-    @Test fun bytesThatDoNotMatchThePublishedHashAreThrownAway() {
+    @Test fun aFileOtherThanTheAnnouncedOneIsUsedAndNotFetchedAgain() {
+        val other = byteArrayOf(7, 7, 7, 7)
+        val server = Server(sameSize).apply { served = other }
+        assertEquals(DepthModelUpdate.Result.Updated, server.update())
+        assertArrayEquals(other, server.target.readBytes())
+        assertEquals(DepthModelUpdate.Result.UpToDate, server.update())
+        assertEquals(1, server.downloads)
+    }
+
+    @Test fun goingBackToAnEarlierModelIsFetchedAfterAMixUp() {
         val server = Server(sameSize).apply { served = byteArrayOf(7, 7, 7, 7) }
+        server.update()
+        // The cache was filled again by another path, then the announced model is the same.
+        server.target.writeBytes(old)
+        server.served = null
+        assertEquals(DepthModelUpdate.Result.Updated, server.update())
+        assertArrayEquals(sameSize, server.target.readBytes())
+    }
+
+    @Test fun theOldFileServedAgainIsNotTakenForTheAnnouncedOne() {
+        val server = Server(sameSize).apply { served = old }
         assertEquals(DepthModelUpdate.Result.Failed, server.update())
+        server.served = null
+        assertEquals(DepthModelUpdate.Result.Updated, server.update())
+        assertArrayEquals(sameSize, server.target.readBytes())
+    }
+
+    @Test fun anUnannouncedFileThatDoesNotLoadIsNotRemembered() {
+        val server = Server(sameSize).apply { served = byteArrayOf(7, 7, 7, 7); broken = true }
+        assertEquals(DepthModelUpdate.Result.Failed, server.update())
+        assertNull(server.rejected)
         assertArrayEquals(old, server.target.readBytes())
-        assertNull("a bad transfer is tried again", server.rejected)
         assertEquals(emptyList<String>(), server.leftovers())
     }
 
@@ -155,6 +187,8 @@ class DepthModelUpdateTest {
                 loads = { true },
                 rejected = { null },
                 reject = {},
+                fetched = { null },
+                remember = {},
             ).run()
         }
         assertTrue(thrown.exceptionOrNull() is IOException)

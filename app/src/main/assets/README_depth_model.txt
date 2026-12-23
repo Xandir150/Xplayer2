@@ -14,10 +14,11 @@ The app downloads the model in the background after it starts, on an unmetered n
 or on first use (on a metered network only after you agree). After a start it also
 compares the cached copy with the published one and replaces it when they differ. The
 comparison uses the SHA-256 that GitHub states for the release file, so publishing a
-model needs no app release. When that hash cannot be read, only the size is compared.
-The old copy stays until the new one is complete and loads. "Loads" is a check on the
-CPU of the file type and of the input and output below. It does not test the GPU or
-NNAPI.
+model needs no app release. The hash only shows that another file is there. The app does
+not refuse a model because of it. When that hash cannot be read, only the size is
+compared. The old copy stays until the new one is complete and loads. "Loads" is a check
+on the CPU of the file type and of the input and output below. It does not test the GPU
+or NNAPI.
 
 The address is in DepthModelManager (release tag `models-v1`). The file name is a fixed
 slot and says nothing about the model in it.
