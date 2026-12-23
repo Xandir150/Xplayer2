@@ -3281,9 +3281,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
 
     /** Not a television, a box or glasses as the only screen: theirs lies by nature and must not turn. */
     private fun isUprightDevice(): Boolean {
-        val screen = getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)?.mode
-            ?: return false
-        return screen.physicalHeight > screen.physicalWidth && !com.teleteh.xplayer2.ui.util.TvFocus.isTelevision(this)
+        val (width, height) = DisplayUtils.naturalSize(this) ?: return false
+        return height > width && !com.teleteh.xplayer2.ui.util.TvFocus.isTelevision(this)
     }
 
     /** Told once the screens have settled: a new choice of size drops what is buffered. */
