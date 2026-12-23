@@ -214,7 +214,7 @@
     <string name="pclink_input_hint_absolute">Коснитесь точки на панели — курсор встанет туда</string>
     <string name="pclink_input_hint_captured">Мышь захвачена — «Назад» отпускает</string>
     <string name="pclink_input_hint_not_encrypted">Соединение без шифрования, управление выключено. Забудьте этот ПК и подключите заново.</string>
-    <string name="pclink_input_hint_operator_off">Включите на компьютере «разрешить этому телефону управлять».</string>
+    <string name="pclink_input_hint_operator_off">Разрешите мышь и клавиатуру в настройках XPlayer Link на компьютере.</string>
     <string name="pclink_input_surface_hint">Ведите — курсор · касание — щелчок\nДва пальца — прокрутка</string>
 
     <!-- 3D с пульта (protocol.md 2.20): две настройки, которые подбирают на глаз, и сброс. -->

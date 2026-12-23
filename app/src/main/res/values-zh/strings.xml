@@ -210,7 +210,7 @@
     <string name="pclink_input_hint_absolute">点按触控板上的位置，光标会移到那里</string>
     <string name="pclink_input_hint_captured">鼠标已捕获 — 返回键可释放</string>
     <string name="pclink_input_hint_not_encrypted">此连接未加密，因此控制功能已关闭。请忘记这台 PC 并重新配对。</string>
-    <string name="pclink_input_hint_operator_off">请在 PC 上开启“允许此手机控制我”。</string>
+    <string name="pclink_input_hint_operator_off">请在 PC 上的 XPlayer Link 设置中开启鼠标和键盘控制。</string>
     <string name="pclink_input_surface_hint">拖动移动 · 点按点击\n双指滚动</string>
 
     <!-- pclink_section_depth/depth_*、pclink_stat_pc_* 和 pclink_media_* 已经定义在本文件末尾。 -->

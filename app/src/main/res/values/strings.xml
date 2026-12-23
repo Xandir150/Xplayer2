@@ -227,7 +227,7 @@
     <string name="pclink_input_hint_absolute">Tap a spot on the pad to send the cursor there</string>
     <string name="pclink_input_hint_captured">Mouse captured — Back releases it</string>
     <string name="pclink_input_hint_not_encrypted">This connection isn\'t encrypted, so control is off. Forget this PC and pair it again.</string>
-    <string name="pclink_input_hint_operator_off">Turn on \"allow this phone to control me\" on the PC.</string>
+    <string name="pclink_input_hint_operator_off">Allow mouse and keyboard in XPlayer Link\'s settings on the PC.</string>
     <string name="pclink_input_surface_hint">Drag to move · tap to click\nTwo fingers to scroll</string>
 
     <!-- 3D from the remote (protocol.md 2.20): the two settings a person adjusts by eye, and a

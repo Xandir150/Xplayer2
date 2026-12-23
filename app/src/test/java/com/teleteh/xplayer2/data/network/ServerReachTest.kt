@@ -42,6 +42,13 @@ class ServerReachTest {
         assertFalse(e.slow)
     }
 
+    /** A media server says where it is itself, and may say a port there is none of. */
+    @Test fun aPortThereIsNoneOfIsNobodyToAsk() {
+        assertThrows(ServerUnreachableException::class.java) {
+            ServerReach.check(listOf(InetAddress.getLoopbackAddress()), ServerReach.ports("http", 99999), 1_000)
+        }
+    }
+
     @Test fun silenceEndsAfterTheTimeGiven() = silent { port ->
         val start = System.nanoTime()
         val e = assertThrows(ServerUnreachableException::class.java) {

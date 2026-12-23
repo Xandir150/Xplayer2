@@ -194,7 +194,7 @@
     <string name="pclink_input_hint_absolute">İmleci göndermek için alanda bir noktaya dokunun</string>
     <string name="pclink_input_hint_captured">Fare yakalandı — Geri tuşu serbest bırakır</string>
     <string name="pclink_input_hint_not_encrypted">Bu bağlantı şifreli değil, bu yüzden kontrol kapalı. Bu PC\'yi unutun ve yeniden eşleştirin.</string>
-    <string name="pclink_input_hint_operator_off">PC\'de \"bu telefonun beni kontrol etmesine izin ver\" seçeneğini açın.</string>
+    <string name="pclink_input_hint_operator_off">PC\'de XPlayer Link ayarlarından fare ve klavyeyi açın.</string>
     <string name="pclink_input_surface_hint">Hareket için sürükleyin · tıklamak için dokunun\nKaydırmak için iki parmak</string>
 
     <string name="pclink_section_depth">3D derinlik</string>

@@ -88,5 +88,7 @@ class NetworkRowsTest {
         assertEquals("Films", folderName("smb://nas/video/Films/"))
         assertEquals("Family Video Archive", folderName("smb://nas/Family Video Archive"))
         assertEquals("nas", folderName("smb://nas/"))
+        assertEquals("nas", folderName("smb://alex:secret@nas"))
+        assertEquals("films@home", folderName("smb://alex@nas/films@home"))
     }
 }

@@ -210,7 +210,7 @@
     <string name="pclink_input_hint_absolute">Toque un punto del panel táctil para enviar el cursor allí</string>
     <string name="pclink_input_hint_captured">Mouse capturado — Atrás lo libera</string>
     <string name="pclink_input_hint_not_encrypted">Esta conexión no está cifrada, así que el control está desactivado. Olvide este PC y vuelva a emparejarlo.</string>
-    <string name="pclink_input_hint_operator_off">Active «permitir que este teléfono me controle» en el PC.</string>
+    <string name="pclink_input_hint_operator_off">Active el ratón y el teclado en los ajustes de XPlayer Link del PC.</string>
     <string name="pclink_input_surface_hint">Arrastre para mover · toque para hacer clic\nDos dedos para desplazarse</string>
 
     <!-- pclink_section_depth/depth_*, pclink_stat_pc_* y pclink_media_* ya están definidos

@@ -71,8 +71,11 @@ internal fun folderRows(
 }
 
 /** The name of the folder at [address], as the "up" row of a network drive shows it. */
-internal fun folderName(address: String): String =
-    address.substringAfter("://").trimEnd('/').substringAfterLast('/')
+internal fun folderName(address: String): String {
+    val path = address.substringAfter("://").trimEnd('/')
+    // With no folder in it, what is left is the server, which may carry a login before its name.
+    return if ('/' in path) path.substringAfterLast('/') else path.substringAfterLast('@')
+}
 
 /** Whether nothing answered, as opposed to a server that answered and refused. */
 internal fun isUnreachable(error: Throwable): Boolean =

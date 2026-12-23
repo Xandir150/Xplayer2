@@ -119,6 +119,7 @@ internal object ServerReach {
 
     /** Where a film at [scheme] is served. An old network drive has only the second port of SMB. */
     fun ports(scheme: String?, port: Int): List<Int> = when {
+        port > 65535 -> emptyList()
         port > 0 -> listOf(port)
         scheme.equals("smb", ignoreCase = true) -> listOf(445, 139)
         scheme.equals("https", ignoreCase = true) -> listOf(443)
