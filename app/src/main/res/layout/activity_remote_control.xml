@@ -1,34 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Behind the remote: the film's picture, darkened; plain black while it has none. -->
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@color/rc_bg">
-
-<ImageView
-    android:id="@+id/ivBackdrop"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:scaleType="centerCrop"
-    android:visibility="gone"
-    android:importantForAccessibility="no" />
-
-<View
-    android:id="@+id/backdropScrim"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@drawable/backdrop_scrim"
-    android:visibility="gone" />
-
 <!-- Remote layout: a fixed touchpad zone on top (eyes-free control while wearing the goggles —
      tap/swipe gestures with haptic feedback), and the button rows below it (sighted control /
      D-pad on a TV box driving the glasses as a second screen). Sized to fit one phone screen
      with no scrolling on typical devices; the ScrollView is a safety net for small/old phones. -->
 <com.teleteh.xplayer2.ui.fold.FoldRemoteLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/foldRemoteRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:background="@color/rc_bg"
     android:orientation="vertical"
     android:fitsSystemWindows="true">
 
@@ -80,6 +61,22 @@
         app:cardElevation="0dp"
         app:strokeColor="@color/rc_outline"
         app:strokeWidth="1dp">
+
+        <!-- The film's picture, darkened, only here: everything around it stays black for OLED. -->
+        <ImageView
+            android:id="@+id/ivBackdrop"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="centerCrop"
+            android:visibility="gone"
+            android:importantForAccessibility="no" />
+
+        <View
+            android:id="@+id/backdropScrim"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/backdrop_scrim"
+            android:visibility="gone" />
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -651,4 +648,3 @@
         </LinearLayout>
     </ScrollView>
 </com.teleteh.xplayer2.ui.fold.FoldRemoteLayout>
-</FrameLayout>

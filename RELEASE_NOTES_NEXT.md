@@ -6,7 +6,7 @@
   a large card.
 - Films in the history have a picture: the poster from the source or, after some minutes of
   watching, a frame of the film.
-  The same picture stands behind the remote. Pictures stay on the phone and go when the film is
+  The same picture stands behind the touchpad of the remote. Pictures stay on the phone and go when the film is
   removed from the history.
 - On a TV box the remote starts at the last film, and the selected tab or button has a clear frame.
   So do the player's buttons, the rows of a list and the buttons of a question. One press on the
