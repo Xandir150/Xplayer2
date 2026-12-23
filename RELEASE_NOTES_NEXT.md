@@ -1,5 +1,14 @@
 # XPlayer2: next release
 
+## New look
+
+- A dark cinema look with a lavender accent. The film you stopped at comes first, on a phone as
+  a large card.
+- Films in the history have a picture: the poster from the source or, after some minutes of
+  watching, a frame of the film.
+  The same picture stands behind the remote. Pictures stay on the phone and go when the film is
+  removed from the history.
+
 ## 3D
 
 - The glasses switch between 2D and 3D by themselves when a film needs it, at the highest refresh
