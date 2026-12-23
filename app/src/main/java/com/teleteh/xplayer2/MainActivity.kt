@@ -416,6 +416,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        // The room for the keyboard depends on whose keyboard it is.
+        ViewCompat.requestApplyInsets(binding.foldBrowser)
         if (!hasFocus || useBottomNav || tvFocusPlaced) return
         tvFocusPlaced = true
         // The system has given the focus to the toolbar by now. The page is laid out a frame later.
@@ -514,7 +516,10 @@ class MainActivity : AppCompatActivity() {
         ViewCompat.setOnApplyWindowInsetsListener(binding.foldBrowser) { view, insets ->
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            val keyboard = (ime - bars.bottom).coerceAtLeast(0)
+            // The keyboard of a dialog leaves the page behind it alone: a shrunk list drops the row the
+            // remote was on, and the selection was in the toolbar when the dialog closed.
+            val typing = view.hasWindowFocus() && currentFocus?.onCheckIsTextEditor() == true
+            val keyboard = if (typing) (ime - bars.bottom).coerceAtLeast(0) else 0
             view.updatePadding(left = bars.left, right = bars.right, bottom = keyboard)
             if (useBottomNav) binding.bottomNav.visibility = if (keyboard > 0) View.GONE else View.VISIBLE
             insets

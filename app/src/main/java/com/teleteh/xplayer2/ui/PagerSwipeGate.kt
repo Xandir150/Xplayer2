@@ -26,15 +26,16 @@ object PagerSwipeGate {
     /**
      * Hands [list]'s rows the horizontal gesture and leaves the rest of the page to [pager].
      *
-     * Safe to call for a list without swipe-to-delete — it only ever narrows what the pager sees,
-     * and only while a finger is down on a row.
+     * It only ever narrows what the pager sees, and only while a finger is down on a row that
+     * [owns] the gesture.
      */
-    fun attach(pager: ViewPager2, list: RecyclerView) {
+    fun attach(pager: ViewPager2, list: RecyclerView, owns: (RecyclerView.ViewHolder) -> Boolean = { true }) {
         list.addOnItemTouchListener(object : RecyclerView.OnItemTouchListener {
             override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean {
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN ->
-                        pager.isUserInputEnabled = rv.findChildViewUnder(e.x, e.y) == null
+                        pager.isUserInputEnabled = rv.findChildViewUnder(e.x, e.y)
+                            ?.let { owns(rv.getChildViewHolder(it)) } != true
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
                         pager.isUserInputEnabled = true
                 }

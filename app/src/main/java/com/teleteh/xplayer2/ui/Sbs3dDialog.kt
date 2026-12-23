@@ -19,6 +19,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import com.teleteh.xplayer2.R
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.color.MaterialColors
 import com.teleteh.xplayer2.ui.util.TvFocus
 
@@ -92,7 +93,20 @@ object Sbs3dDialog {
             negative?.let { b.setNegativeButton(it.first, it.second) }
             b.setOnCancelListener(onCancel)
             b.setOnDismissListener(onDismiss)
-            return b.show()
+            return b.show().also(::prepareForRemote)
+        }
+
+        /** Shows which button is chosen, and starts on one. A stock dialog starts on its text. */
+        private fun prepareForRemote(dialog: AlertDialog) {
+            view?.let(TvFocus::prepareFields)
+            val buttons = listOf(DialogInterface.BUTTON_NEGATIVE, DialogInterface.BUTTON_POSITIVE)
+                .mapNotNull { dialog.getButton(it) }.filter { it.visibility == View.VISIBLE }
+            buttons.forEach { (it as? MaterialButton)?.let(TvFocus::outline) }
+            // The first arrow key after a touch finds its own way. A list has the focus by itself.
+            if (items != null) return
+            val start = view?.let { firstEditText(it) } ?: buttons.firstOrNull() ?: return
+            // Posted: before the first layout a view has no size and refuses the focus.
+            dialog.window?.decorView?.post { if (!start.isInTouchMode) start.requestFocus() }
         }
 
         private fun showMirrored(): Dialog {

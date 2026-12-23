@@ -339,6 +339,9 @@
     <string name="recent_more">Ещё из недавних</string>
     <string name="recent_deleted">Удалено</string>
     <string name="recent_delete_confirm">Убрать из недавних?</string>
+    <string name="recent_hold_hint">Чтобы убрать фильм из списка, удерживайте на нём OK</string>
+    <string name="source_delete_confirm">Удалить «%1$s»?</string>
+    <string name="smb_login_delete_confirm">Удалить сохранённый логин для %1$s?</string>
     <string name="undo">Отменить</string>
 
     <!-- Ярлык клуба 3D-фильмов Hughey во ВКонтакте (вкладка «Сеть») -->
@@ -384,7 +387,7 @@
     <string name="xreal_command_failed">Очки не приняли команду. Попробуйте ещё раз.</string>
     <string name="xreal_detail_hd">1080p · %1$d Гц</string>
     <string name="xreal_detail_sbs">3840×1080 · %1$d Гц</string>
-    <string name="files_hint">Выберите видео, сохранённое на этом телефоне.</string>
+    <string name="files_hint">Выберите видео, сохранённое на этом устройстве.</string>
 
     <!-- The menu in the glasses, controlled with the head -->
     <string name="head_menu_wait">Выберите фильм на телефоне</string>

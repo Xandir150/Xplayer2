@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Focus on the player's seek bar. The line runs along the bottom edge of its 48dp view, so a
+     whole tv_focus_ring would cover it and the thumb: this frame is open at the bottom. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <layer-list>
+            <item
+                android:bottom="-14dp"
+                android:top="18dp">
+                <shape android:shape="rectangle">
+                    <solid android:color="#22BB86FC" />
+                    <stroke
+                        android:width="3dp"
+                        android:color="@color/focus_ring" />
+                    <corners android:radius="12dp" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+</selector>

@@ -29,9 +29,19 @@ class WebSourceStore(context: Context) {
         write(list)
     }
 
-    fun remove(url: String) {
+    /** Returns the source and its place in the list, for [restore]. */
+    fun remove(url: String): IndexedValue<NetworkItem.WebSource>? {
         val norm = normalize(url)
-        write(read().filter { normalize(it.url) != norm })
+        val list = read()
+        val removed = list.withIndex().firstOrNull { normalize(it.value.url) == norm } ?: return null
+        write(list.filter { normalize(it.url) != norm })
+        return removed
+    }
+
+    fun restore(removed: IndexedValue<NetworkItem.WebSource>) {
+        val list = read()
+        if (list.any { normalize(it.url) == normalize(removed.value.url) }) return
+        write(list.toMutableList().apply { add(removed.index.coerceAtMost(size), removed.value) })
     }
 
     private fun read(): List<NetworkItem.WebSource> {

@@ -275,6 +275,9 @@
     <string name="delete">Sil</string>
     <string name="recent_deleted">Silindi</string>
     <string name="recent_delete_confirm">Son oynatılanlardan kaldırılsın mı?</string>
+    <string name="recent_hold_hint">Bir filmi listeden kaldırmak için üzerinde OK tuşunu basılı tutun</string>
+    <string name="source_delete_confirm">\"%1$s\" silinsin mi?</string>
+    <string name="smb_login_delete_confirm">%1$s için kayıtlı giriş silinsin mi?</string>
     <string name="undo">Geri al</string>
     <string name="stop">Durdur</string>
 
@@ -354,7 +357,7 @@
     <string name="xreal_command_failed">Gözlük komutu kabul etmedi. Tekrar deneyin.</string>
     <string name="xreal_detail_hd">1080p · %1$d Hz</string>
     <string name="xreal_detail_sbs">3840×1080 · %1$d Hz</string>
-    <string name="files_hint">Bu telefonda kayıtlı bir video seçin.</string>
+    <string name="files_hint">Bu cihazda kayıtlı bir video seçin.</string>
     <string name="depth_model_confirm_data">2D→3D modeli indirilsin mi (yaklaşık 65 MB)? Veri ücreti uygulanabilir.</string>
     <string name="depth_model_download">İndir</string>
     <string name="pclink_primary_prompt">Bu cihazdaki tek ekran gözlük mü? PC Link masaüstünüzü bu ekranda gösterecek.</string>

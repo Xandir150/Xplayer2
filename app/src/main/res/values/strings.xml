@@ -320,6 +320,9 @@
     <string name="delete">Delete</string>
     <string name="recent_deleted">Deleted</string>
     <string name="recent_delete_confirm">Remove from recents?</string>
+    <string name="recent_hold_hint">Hold OK on a film to remove it from the list</string>
+    <string name="source_delete_confirm">Remove \"%1$s\"?</string>
+    <string name="smb_login_delete_confirm">Remove the saved login for %1$s?</string>
     <string name="undo">Undo</string>
     <string name="stop">Stop</string>
 
@@ -402,7 +405,7 @@
     <string name="xreal_command_failed">The glasses did not accept the command. Try again.</string>
     <string name="xreal_detail_hd">1080p · %1$d Hz</string>
     <string name="xreal_detail_sbs">3840×1080 · %1$d Hz</string>
-    <string name="files_hint">Pick a video stored on this phone.</string>
+    <string name="files_hint">Pick a video stored on this device.</string>
 
     <!-- The menu in the glasses, controlled with the head -->
     <string name="head_menu_wait">Choose a film on the phone</string>

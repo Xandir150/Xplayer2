@@ -62,4 +62,16 @@
             android:text="Subtitle" />
     </LinearLayout>
 
+    <ImageButton
+        android:id="@+id/btnDelete"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:padding="6dp"
+        android:layout_marginStart="8dp"
+        android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/delete"
+        android:focusable="true"
+        android:src="@android:drawable/ic_menu_delete"
+        android:visibility="gone" />
+
 </LinearLayout>

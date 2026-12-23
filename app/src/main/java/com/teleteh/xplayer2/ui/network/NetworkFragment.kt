@@ -39,6 +39,9 @@ import com.teleteh.xplayer2.ui.MailCloudActivity
 import com.teleteh.xplayer2.ui.VkClubActivity
 import com.teleteh.xplayer2.ui.YaDiskActivity
 import com.teleteh.xplayer2.ui.util.DisplayUtils
+import com.teleteh.xplayer2.ui.util.SwipeToDelete
+import com.teleteh.xplayer2.ui.util.TvFocus
+import com.teleteh.xplayer2.ui.util.UndoBar
 import com.teleteh.xplayer2.util.WebSourceClassifier
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
@@ -64,6 +67,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
     private var multicastLock: WifiManager.MulticastLock? = null
     private var currentDlnaControlUrl: String? = null
     private var currentDlnaDeviceLocation: String? = null
+    private var currentDlnaId: String? = null // the container on screen
     private val dlnaBackStack = ArrayDeque<String>() // container IDs
     private val smbClient by lazy { SmbClient(requireContext()) }
     private val navigation = FolderNavigation()
@@ -80,25 +84,22 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
         val btnOpen: Button = view.findViewById(R.id.btnOpenUrl)
         rv = view.findViewById(R.id.rvNetwork)
         val fab: FloatingActionButton = view.findViewById(R.id.fabAddShare)
+        TvFocus.prepareField(etUrl)
 
         adapter = NetworkAdapter(
             onClick = { item -> onItemClick(item) },
-            onDelete = { item ->
-                when (item) {
-                    is NetworkItem.SmbShare -> smbStorage.remove(item.name)
-                    is NetworkItem.WebSource -> webSourceStore.remove(item.url)
-                    is NetworkItem.SmbServer -> {
-                        smbStorage.forgetCredentials(item.host)
-                        Toast.makeText(requireContext(), R.string.smb_login_forgotten, Toast.LENGTH_SHORT).show()
-                    }
-                    else -> {}
-                }
-                reloadShares()
-            }
+            onDelete = ::removeSource,
+            onLongClick = ::confirmRemove,
         )
         rv.layoutManager = LinearLayoutManager(requireContext())
         rv.adapter = adapter
         rv.descendantFocusability = android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS
+        // Not a found server: it stays in the list, only its login goes. That is the button's work.
+        fun swipeable(position: Int) = adapter.currentList.getOrNull(position)
+            ?.takeIf { it is NetworkItem.SmbShare || it is NetworkItem.WebSource }
+        SwipeToDelete.attach(
+            rv, requireActivity().findViewById(R.id.viewPager), canDelete = { swipeable(it) != null }
+        ) { swipeable(it)?.let(::removeSource) }
 
         // "Hughey" — a VK group's 3D films. Shown by default only on Russian; on other locales it
         // stays hidden until the user "adds" it by typing `hughey` into the URL field below — the
@@ -283,7 +284,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
         // YaDiskActivity persists a folder only AFTER it confirms the listing, i.e. after we've
         // already returned from tryOpen(). Rebuild on return so the new row shows up. Skip while
         // browsing a DLNA device or an SMB share so we don't drop out of that view.
-        if (currentDlnaControlUrl == null && navigation.smb == null) {
+        if (atSources()) {
             rebuildInitialList()
         }
     }
@@ -381,15 +382,35 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
     }
 
     private fun reloadShares() {
+        val left = currentDlnaDeviceLocation
+            ?: generateSequence(navigation.smb) { it.parent }.lastOrNull()?.uri
         navigation.reset()
         clearDlna()
         updateBack()
-        rebuildInitialList()
+        fillInitialList()
+        showFolder(left)
+        showSearchState()
+    }
+
+    /**
+     * Shows [items] as the folder just entered. Without this the focus stays on the row number it
+     * had in the other folder. [left] is the key of the folder left on the way up.
+     */
+    private fun showFolder(left: String?) {
+        val moveFocus = rv.hasFocus() && !rv.isInTouchMode
+        val rows = items.toList()
+        adapter.submitList(rows) {
+            val index = rowToFocus(rows, left)
+            if (!moveFocus || view == null || index < 0 || adapter.currentList != rows) return@submitList
+            rv.scrollToPosition(index)
+            rv.post { rv.findViewHolderForAdapterPosition(index)?.itemView?.requestFocus() }
+        }
     }
 
     private fun clearDlna() {
         currentDlnaControlUrl = null
         currentDlnaDeviceLocation = null
+        currentDlnaId = null
         dlnaBackStack.clear()
     }
 
@@ -482,6 +503,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
 
     /** [up]: [target] is the parent. If it doesn't open, the folder is left anyway, for the sources. */
     private fun browseSmb(target: SmbFolder, up: Boolean = false) {
+        val left = if (up) navigation.smb?.uri else null
         navigate(up) {
             val rows = try {
                 val loaded = navigation.loadSmb(target, ::promptSmbLogin) { uri ->
@@ -511,7 +533,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
             clearDlna()
             items.clear()
             items.addAll(rows)
-            adapter.submitList(items.toList())
+            showFolder(left)
         }
     }
 
@@ -595,6 +617,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
         val state = view?.findViewById<TextView>(R.id.networkState) ?: return
         val empty = currentDlnaControlUrl == null && navigation.smb == null && items.isEmpty()
         state.visibility = if (empty) View.VISIBLE else View.GONE
+        TvFocus.skipWhenEmpty(rv, empty)
         if (!empty) return
         val allowed = LocalNetworkAccess.isAllowed(state.context)
         state.setText(when {
@@ -604,7 +627,56 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
         })
     }
 
-    private fun rebuildInitialList() {
+    private fun confirmRemove(item: NetworkItem) {
+        val title = when (item) {
+            is NetworkItem.SmbShare -> getString(R.string.source_delete_confirm, item.name)
+            is NetworkItem.WebSource -> getString(R.string.source_delete_confirm, item.title)
+            is NetworkItem.SmbServer -> getString(R.string.smb_login_delete_confirm, item.name)
+            else -> return
+        }
+        com.teleteh.xplayer2.ui.Sbs3dDialog.builder(requireContext())
+            .setTitle(title)
+            .setPositiveButton(R.string.delete) { _, _ -> removeSource(item) }
+            .setNegativeButton(R.string.common_cancel, null)
+            .show()
+    }
+
+    private fun removeSource(item: NetworkItem) {
+        val position = adapter.currentList.indexOf(item)
+        val restore: () -> Unit = when (item) {
+            is NetworkItem.SmbShare -> smbStorage.remove(item.name)?.let { { smbStorage.restore(it) } }
+            is NetworkItem.WebSource -> webSourceStore.remove(item.url)?.let { { webSourceStore.restore(it) } }
+            is NetworkItem.SmbServer ->
+                smbStorage.forgetCredentials(item.host)?.let { { smbStorage.restoreCredentials(item.host, it) } }
+            else -> null
+        } ?: return
+        val text = getString(if (item is NetworkItem.SmbServer) R.string.smb_login_forgotten else R.string.recent_deleted)
+        val activity = requireActivity()
+        // It may be the very source that is being opened. And the shares also stand above the folders
+        // of a media server: from there the list goes back to the sources.
+        navigation.reset()
+        clearDlna()
+        updateBack()
+        rebuildInitialList()
+        UndoBar.show(
+            activity, rv, position, text,
+            whenEmpty = { view?.findViewById(R.id.fabAddShare) },
+            undo = { shown ->
+                restore()
+                if (view != null && atSources()) rebuildInitialList(shown)
+            },
+        )
+    }
+
+    private fun atSources() = currentDlnaControlUrl == null && navigation.smb == null
+
+    private fun rebuildInitialList(shown: () -> Unit = {}) {
+        fillInitialList()
+        adapter.submitList(items.toList()) { if (view != null) shown() }
+        showSearchState()
+    }
+
+    private fun fillInitialList() {
         // Discovery may refresh this list while a share is opening. Do not cancel its request.
         // Order: SMB shares, SMB servers and DLNA devices found on the network, remembered web sources appended at the end.
         // PC Link used to be pinned to the top here as a static row; it has its own tab now
@@ -618,8 +690,6 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
         }
         items.addAll(discoveredDevices)
         items.addAll(webSourceStore.getAll())
-        adapter.submitList(items.toList())
-        showSearchState()
     }
 
     private fun browseDlnaDevice(device: NetworkItem.DlnaDevice) {
@@ -681,7 +751,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
     private fun dlnaUp(control: String) {
         val parentId = dlnaBackStack.lastOrNull() ?: return
         navigate(up = true) {
-            if (!browseAndShow(control, parentId) { dlnaBackStack.removeLast() }) reloadShares()
+            if (!browseAndShow(control, parentId, left = currentDlnaId) { dlnaBackStack.removeLast() }) reloadShares()
         }
     }
 
@@ -690,7 +760,12 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
      * is still the latest navigation and the browse succeeded, right before the list is built.
      * Errors are shown to the user, never turned into an empty folder. False if the browse failed.
      */
-    private suspend fun browseAndShow(controlUrl: String, objectId: String, commit: () -> Unit): Boolean {
+    private suspend fun browseAndShow(
+        controlUrl: String,
+        objectId: String,
+        left: String? = null,
+        commit: () -> Unit
+    ): Boolean {
         run {
             val res = try {
                 dlnaBrowser.browse(controlUrl, objectId)
@@ -710,6 +785,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
             currentCoroutineContext().ensureActive()
             if (!isAdded) return true
             commit()
+            currentDlnaId = objectId
             if (res.truncated) {
                 Toast.makeText(requireContext(), R.string.dlna_list_truncated, Toast.LENGTH_SHORT).show()
             }
@@ -748,7 +824,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
             }
             items.clear()
             items.addAll(newList)
-            adapter.submitList(items.toList())
+            showFolder(left)
         }
         return true
     }
@@ -811,6 +887,30 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
             null
         }
     }
+}
+
+/** The folder that a row opens, as [rowToFocus] looks for it. */
+private fun folderKey(row: NetworkItem): String? = when (row) {
+    is NetworkItem.SmbShare -> row.uri
+    is NetworkItem.SmbServer -> row.uri
+    is NetworkItem.SmbEntryItem -> row.uri
+    is NetworkItem.DlnaDevice -> row.location
+    is NetworkItem.DlnaContainer -> row.id
+    else -> null
+}
+
+/**
+ * The row a remote should start at: on the way up the folder just left, otherwise the first thing in
+ * the folder. The "up" row and the shares pinned above a media server's folders are not in it.
+ * -1 when there are no rows.
+ */
+internal fun rowToFocus(rows: List<NetworkItem>, left: String?): Int {
+    if (rows.isEmpty()) return -1
+    if (left != null) rows.indexOfFirst { folderKey(it) == left }.takeIf { it >= 0 }?.let { return it }
+    val inside = rows.indexOfFirst {
+        it !is NetworkItem.SmbUp && it !is NetworkItem.DlnaUp && it !is NetworkItem.SmbShare
+    }
+    return maxOf(inside, 0)
 }
 
 /** A search this recent makes another one on resume pointless (the first is still listening). */
