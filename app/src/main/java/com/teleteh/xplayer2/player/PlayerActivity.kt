@@ -162,6 +162,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         const val SPATIAL_KEY = "spatial_audio"
         const val EXTRA_START_POSITION_MS = "start_position_ms"
         const val EXTRA_TITLE = "title"
+        /** Set by a list of films that stays open below the player: Back returns to it. */
+        const val EXTRA_FROM_LIST = "from_list"
 
         /** How far into a file its title is looked for: it comes before the film itself. */
         private const val TITLE_HEAD_BYTES = 256 * 1024
@@ -221,6 +223,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         private const val DEFAULT_CONTROL_PORT = 48631
         private const val DEFAULT_VIDEO_PORT = 48632
         private const val PCLINK_DEBUG_INTERVAL_MS = 500L
+        private const val PCLINK_NOTE_INTERVAL_MS = 1_000L
         // How long a client outlives its session so its farewell `set_audio` can leave. See
         // [disconnectPcLink].
         private const val PCLINK_FAREWELL_MS = 300L
@@ -290,6 +293,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         stopPlaybackService()
     }
 
+    /** The library would come up over the list, and hide it. */
+    internal val openedFromList: Boolean get() = intent.getBooleanExtra(EXTRA_FROM_LIST, false)
+
     private fun navigateBackToPrimary() {
         // PC Link goes back where it came from — the PC picker — not to the media library.
         if (isPcLinkMode) {
@@ -303,7 +309,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             return
         }
         // Bring MainActivity to foreground on primary display then finish this player
-        DisplayUtils.startOnPrimaryDisplay(this, libraryIntent(this))
+        if (openedFromList) stopLocalPlayback() else DisplayUtils.startOnPrimaryDisplay(this, libraryIntent(this))
         // If we explicitly leave playback, dismiss the external presentation so the second screen clears
         dismissPresentation()
         leave()
@@ -1495,6 +1501,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 // Opened while the glasses change their mode, it starts when they are back.
                 if (panelLostAtMs != 0L) pausedForPanel = play
                 exo.playWhenReady = play && panelLostAtMs == 0L
+                exo.setVideoFrameMetadataListener { _, releaseTimeNs, _, _ ->
+                    activeGlView()?.frameComesAt(releaseTimeNs)
+                }
                 // Listen for metadata/title updates to reflect in UI and Recent
                 exo.addListener(object : Player.Listener {
                     override fun onPlayerError(error: PlaybackException) {
@@ -2514,6 +2523,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             onPanelBack()
             // Same for PC Link: the decoder must follow the render target that just changed.
             if (isPcLinkMode) updatePcLinkSurface()
+            pcLinkNoteTick.run()
             updatePcLinkImu()
             if (lazy3dEnabled) reapplyLazy3dToActiveView()
         } catch (e: Throwable) {
@@ -4242,7 +4252,15 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         if (alone && begunByLink(this)) finishAndRemoveTask() else finish()
     }
 
+    /** `adb shell dumpsys activity <package>/.player.PlayerActivity`, see scripts/check_smoothness.sh. */
+    override fun dump(prefix: String, fd: java.io.FileDescriptor?, writer: java.io.PrintWriter, args: Array<out String>?) {
+        super.dump(prefix, fd, writer, args)
+        activeGlView()?.let { writer.println("$prefix${it.frameCounts()}") }
+    }
+
     fun finishAndClose() {
+        // Now, not with onDestroy some time later: the sound went on over the next screen.
+        if (!isPcLinkMode) stopLocalPlayback()
         dismissPresentation()
         leave()
     }
@@ -4526,6 +4544,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // paths. This also turns the IMU off via updatePcLinkImu() inside dismissPresentation().
         if (presentation?.isWorldFixedDesktop == true) dismissPresentation()
         pcLinkHost = null
+        pcLinkNoteTick.run()
         // The other way round: the film's world-fixed screen applies again on the presentation
         // that PC Link was using.
         updatePcLinkImu()
@@ -4620,7 +4639,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
      * * glasses presentation → the world-fixed [VirtualDesktopGlView]: canvas geometry
      *   (angular width / distance), stereo packing and frame size — head tracking does the rest;
      * * phone-local fallback → the flat [OuToSbsGlView] (a phone isn't head-tracked): a plain
-     *   full-screen picture, no OU→SBS conversion, no mono duplication, no auto-detection (which
+     *   full-screen picture, no OU→SBS conversion, no auto-detection (which
      *   would read a 32:9 canvas as side-by-side content). The one thing honoured is the server
      *   saying its stream *is* already SBS.
      *
@@ -4654,7 +4673,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // there is what put a pair of half-width desktops on a flat panel.
         v.setSbsEnabled(pcLinkSourceIsSbs && stereoPanel)
         v.setSourceIsSbs(pcLinkSourceIsSbs)
-        v.setDuplicateMonoToSbs(false)
+        // A flat desktop in glasses that stand in 3D: once for each eye. The PC sends one for a
+        // second or two after every connection, until its depth is ready, and all the time with 3D
+        // off there. Drawn once, it lay across both eyes and each of them saw a half.
+        v.setDuplicateMonoToSbs(stereoPanel && !pcLinkSourceIsSbs)
         // Never for a cast, whatever the film preference says — see StereoEyeSwap.rendererFlag.
         v.setSwapEyes(rendererSwapFlag())
         // The desktop's shape is known exactly, so stretching it to the panel is never right —
@@ -5263,7 +5285,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 recenterPcLink()
                 setPcLinkStatus(getString(R.string.pclink_recentered), dim = false)
                 uiHandler.postDelayed({
-                    if (isPcLinkMode && pcLinkClient != null) setPcLinkStatus(pcLinkStreamingStatus(), dim = true)
+                    if (isPcLinkMode && pcLinkLink == PcLinkSession.Link.STREAMING) setPcLinkStatus(pcLinkStreamingStatus(), dim = true)
                 }, 1200L)
                 true
             }
@@ -5328,7 +5350,32 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         if (pcLinkLink != PcLinkSession.Link.STREAMING || pcLinkClient?.mediaDowngraded != true) pcLinkServerName
         else "$pcLinkServerName — ${getString(R.string.pclink_state_streaming_clear)}"
 
+    /** What is wrong with the desktop, or null while all is well. */
+    private var pcLinkTrouble: String? = null
+
+    /**
+     * The viewer in the glasses does not see the phone. When the connection goes, the last picture
+     * stays, and without a word it looks as if the PC hung.
+     */
+    private val pcLinkNoteTick = object : Runnable {
+        override fun run() {
+            uiHandler.removeCallbacks(this)
+            if (!isPcLinkMode) {
+                presentation?.showNote(null)
+                return
+            }
+            val silent = pcLinkLink == PcLinkSession.Link.STREAMING &&
+                (pcLinkClient?.silentMs ?: 0L) > PcLinkClient.SILENT_MS
+            presentation?.showNote(
+                pcLinkTrouble ?: if (silent) "$pcLinkServerName — ${getString(R.string.pclink_state_reconnecting)}" else null
+            )
+            uiHandler.postDelayed(this, PCLINK_NOTE_INTERVAL_MS)
+        }
+    }
+
     private fun setPcLinkStatus(text: String, dim: Boolean) {
+        pcLinkTrouble = if (dim) null else text
+        pcLinkNoteTick.run()
         val view = pcStatusView ?: return
         view.text = text
         // Dimmed = "everything is fine": still there (and still tappable) but out of the way of

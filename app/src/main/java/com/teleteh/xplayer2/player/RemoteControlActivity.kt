@@ -409,6 +409,12 @@ class RemoteControlActivity : AppCompatActivity() {
         // video — confusing for users and looks like a second concurrent player.
         onBackPressedDispatcher.addCallback(this) {
             if (lockOverlay.isLocked) return@addCallback   // a back swipe in a pocket is not a wish
+            val player = PlayerActivity.currentInstance
+            if (player?.openedFromList == true) {
+                finish()
+                player.finishAndClose()
+                return@addCallback
+            }
             // The library ends the film when it comes up, with the position saved.
             DisplayUtils.startOnPrimaryDisplay(
                 this@RemoteControlActivity, PlayerActivity.libraryIntent(this@RemoteControlActivity)

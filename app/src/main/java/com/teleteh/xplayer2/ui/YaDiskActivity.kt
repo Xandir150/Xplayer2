@@ -170,6 +170,7 @@ class YaDiskActivity : AppCompatActivity() {
                 InternalLaunch.mark(this)   // the player takes the recents key only from us
                 action = Intent.ACTION_VIEW
                 putExtra(PlayerActivity.EXTRA_TITLE, name)
+                putExtra(PlayerActivity.EXTRA_FROM_LIST, !finishAfter)
                 // Durable identity so this lands in Recents and replays/resumes (the play URL expires).
                 if (!recentUri.isNullOrBlank()) putExtra(PlayerActivity.EXTRA_RECENT_URI, recentUri)
             }
