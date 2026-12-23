@@ -17,6 +17,13 @@ class PreferredAudioTest {
     }
 
     @Test
+    fun `the language picked last leads`() {
+        assertArrayEquals(arrayOf("ru", "en"), PreferredAudio.languages(listOf("en-US"), "ru"))
+        assertArrayEquals(arrayOf("ru", "en"), PreferredAudio.languages(listOf("en-US", "ru-RU"), "ru"))
+        assertArrayEquals(arrayOf("en"), PreferredAudio.languages(listOf("en-US"), null))
+    }
+
+    @Test
     fun `nothing usable asks for nothing`() {
         assertArrayEquals(emptyArray<String>(), PreferredAudio.languages(listOf("", "und")))
         assertArrayEquals(emptyArray<String>(), PreferredAudio.languages(emptyList()))

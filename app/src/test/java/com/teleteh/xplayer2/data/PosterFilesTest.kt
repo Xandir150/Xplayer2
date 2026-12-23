@@ -31,6 +31,20 @@ class PosterFilesTest {
         assertEquals("poster", files.find("a")?.readText())
     }
 
+    @Test fun theFirstFrameGivesWayToEveryOther() {
+        val files = PosterFiles(dir())
+        assertEquals(Kept.NOTHING, files.kept("a"))
+        files.save(files.firstFrame("a"), "first")
+        assertEquals(Kept.FIRST_FRAME, files.kept("a"))
+        assertEquals("first", files.find("a")?.readText())
+        files.save(files.frame("a"), "frame")
+        assertEquals("frame", files.find("a")?.readText())
+        files.save(files.poster("a"), "poster")
+        assertEquals(Kept.POSTER, files.kept("a"))
+        files.delete("a")
+        assertEquals(Kept.NOTHING, files.kept("a"))
+    }
+
     @Test fun removingAFilmTakesItsPicturesAndNoOthers() {
         val files = PosterFiles(dir())
         files.save(files.frame("a"), "1")

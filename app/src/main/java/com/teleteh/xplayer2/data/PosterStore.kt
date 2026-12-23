@@ -44,6 +44,8 @@ object PosterStore {
 
     fun find(context: Context, key: String): File? = files(context).find(key)
 
+    internal fun kept(context: Context, key: String): Kept = files(context).kept(key)
+
     /** A picture embedded in the film's own file, as the player reads it. */
     fun offerEmbedded(context: Context, key: String, bytes: ByteArray) {
         val files = files(context.applicationContext)
@@ -68,13 +70,16 @@ object PosterStore {
 
     /**
      * A frame of the film that is playing. [produce] makes the bitmap off the caller's thread; a
-     * black or almost black one is refused.
+     * black, almost black or plain one is refused. The [first] one only fills in until a better.
      */
-    fun offerFrame(context: Context, key: String, produce: () -> Bitmap?) {
+    fun offerFrame(context: Context, key: String, first: Boolean, produce: () -> Bitmap?) {
         val files = files(context.applicationContext)
         io.execute {
+            if (first && files.kept(key) != Kept.NOTHING) return@execute
             val bitmap = runCatching(produce).getOrNull() ?: return@execute
-            if (!isNearlyBlack(bitmap)) write(files, files.frame(key), withoutBars(bitmap))
+            if (saysNothing(bitmap)) return@execute
+            if (first) write(files, files.firstFrame(key), withoutBars(bitmap))
+            else if (write(files, files.frame(key), withoutBars(bitmap))) files.firstFrame(key).delete()
         }
     }
 
@@ -123,11 +128,11 @@ object PosterStore {
         )
     }.getOrNull()
 
-    private fun isNearlyBlack(bitmap: Bitmap): Boolean {
+    private fun saysNothing(bitmap: Bitmap): Boolean {
         val small = Bitmap.createScaledBitmap(bitmap, 64, 36, true)
         val pixels = IntArray(64 * 36)
         small.getPixels(pixels, 0, 64, 0, 0, 64, 36)
-        return FramePolicy.isNearlyBlack(pixels)
+        return FramePolicy.isNearlyBlack(pixels) || FramePolicy.isFlat(pixels)
     }
 
     private fun withoutBars(bitmap: Bitmap): Bitmap {
@@ -139,9 +144,10 @@ object PosterStore {
         return if (bar == 0) bitmap else Bitmap.createBitmap(bitmap, 0, bar, width, height - 2 * bar)
     }
 
-    private fun write(files: PosterFiles, target: File, bitmap: Bitmap) {
-        if (files.write(target) { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }) changes.value++
-        else Log.w(TAG, "Picture not saved")
+    private fun write(files: PosterFiles, target: File, bitmap: Bitmap): Boolean {
+        val written = files.write(target) { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+        if (written) changes.value++ else Log.w(TAG, "Picture not saved")
+        return written
     }
 
     private fun download(url: String): ByteArray? = runCatching {

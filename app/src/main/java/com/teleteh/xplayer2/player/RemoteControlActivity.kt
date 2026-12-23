@@ -813,6 +813,7 @@ class RemoteControlActivity : AppCompatActivity() {
 
     companion object {
         private const val SHEET_IDLE_MS = 10_000L
+        private const val BACKDROP_FADE_MS = 500L
         private const val POCKET_PREFS = "remote"
         private const val POCKET_KEY = "pocket_mode"
         private const val POCKET_EXPLAINED_KEY = "explained"
@@ -855,18 +856,32 @@ class RemoteControlActivity : AppCompatActivity() {
 
     private fun showBackdrop(picture: Drawable?) {
         val image = findViewById<ImageView>(R.id.ivBackdrop)
-        val changed = picture != null && image.drawable != null
+        val before = findViewById<ImageView>(R.id.ivBackdropBefore)
+        val shown = image.drawable
+        image.animate().cancel()
+        image.alpha = 1f
         image.setImageDrawable(picture)
+        if (picture != null && shown != null) {
+            // The frame or the poster comes in softly over what was there.
+            before.setImageDrawable(shown)
+            before.visibility = View.VISIBLE
+            image.alpha = 0f
+            image.animate().alpha(1f).setDuration(BACKDROP_FADE_MS).withEndAction { clearBackdropBefore() }.start()
+        } else {
+            clearBackdropBefore()
+        }
         image.visibility = if (picture != null) View.VISIBLE else View.GONE
         findViewById<View>(R.id.backdropScrim).visibility = image.visibility
         // Over a picture the gesture hints need more contrast than on the plain card.
         val hint = if (picture != null) 0.95f else 0.65f
         findViewById<View>(R.id.tvButtonPageHint).alpha = hint
         findViewById<View>(R.id.tvTouchHint).alpha = hint
-        if (changed) {
-            // The frame or the poster comes in over the drawn scene without a jump.
-            image.alpha = 0.3f
-            image.animate().alpha(1f).setDuration(300).start()
+    }
+
+    private fun clearBackdropBefore() {
+        findViewById<ImageView>(R.id.ivBackdropBefore).run {
+            setImageDrawable(null)
+            visibility = View.GONE
         }
     }
 

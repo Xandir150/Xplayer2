@@ -75,6 +75,15 @@
 
         <!-- The film's picture, darkened, only here: everything around it stays black for OLED. -->
         <ImageView
+            android:id="@+id/ivBackdropBefore"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="centerCrop"
+            android:visibility="gone"
+            android:importantForAccessibility="no" />
+
+        <!-- Comes in over the picture before it. -->
+        <ImageView
             android:id="@+id/ivBackdrop"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
