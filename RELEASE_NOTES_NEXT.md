@@ -42,3 +42,4 @@
 - A PC desktop without 3D is shown whole to each eye in glasses that stand in 3D.
 - When the connection to the PC is lost, the glasses say so and not only the phone.
 - PC Link is encrypted. Update the server on the PC as well.
+- PC Link sound no longer breaks up when the PC's Wi-Fi keeps pausing for a moment.

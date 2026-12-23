@@ -43,6 +43,15 @@ enum class PcAudioPull {
  * for 2 s, hard-resync above 250 ms, and treat a pts gap of two chunk durations or more as a
  * discontinuity rather than as drift (§3.3 — mute and capture restarts produce exactly that).
  *
+ * A link that stalls: some Wi-Fi stops for 65 to 150 ms a couple of times a second and then
+ * delivers everything at once, which 60 ms cannot bridge. Each time the stream ran dry and then
+ * went on where it had stopped counts as a stall; each one within 10 s of the last deepens the
+ * target by 20 ms, up to 120 ms. On such a link the sound then runs about 150 ms behind, 15 ms more
+ * than it did anyway: the gaps themselves push it back. More would be noticed against the picture,
+ * which is not delayed. A quiet minute takes 20 ms back, if the dips of that minute did not need
+ * them. The prebuffer stays as it is: the burst after a stall fills the buffer anyway, and short
+ * sounds must not get lost. On a good link none of this happens.
+ *
  * Thread-safe: [push] runs on the network reader, [pull] on the sink's feeder thread.
  */
 class PcAudioJitterBuffer(
@@ -56,7 +65,9 @@ class PcAudioJitterBuffer(
     private val hardResyncMs: Int = DEFAULT_HARD_RESYNC_MS,
     private val emaWindowMs: Int = DEFAULT_EMA_WINDOW_MS,
     /** Absolute ceiling on what may sit here across runs, so a wedged sink can't grow the heap. */
-    private val maxQueueMs: Int = DEFAULT_MAX_QUEUE_MS
+    private val maxQueueMs: Int = DEFAULT_MAX_QUEUE_MS,
+    /** How deep [targetMs] may get on a link that stalls. */
+    private val maxTargetMs: Int = DEFAULT_MAX_TARGET_MS
 ) {
 
     /** One queued piece of the stream: a payload, how much of it is left, and where it belongs. */
@@ -94,6 +105,13 @@ class PcAudioJitterBuffer(
     private var depthEmaMs = 0.0
     private var outOfBandSinceMs = -1L
     private var pendingCorrection = Correction.NONE
+
+    // Stalling links, see the class comment.
+    private var extraMs = 0
+    private var ranDry = false
+    private var lastStallMs = -1L
+    private var calmSinceMs = 0L
+    private var deepestDipMs = 0.0
 
     private enum class Correction { NONE, DROP, INSERT }
 
@@ -144,6 +162,9 @@ class PcAudioJitterBuffer(
     /** The smoothed depth the drift corrector is actually acting on. */
     val smoothedDepthMs: Double get() = synchronized(lock) { depthEmaMs }
 
+    /** The depth aimed at now: the usual one, or more on a link that stalls. */
+    val currentTargetMs: Int get() = synchronized(lock) { targetMs + extraMs }
+
     /** True once enough has arrived to be playing rather than filling. */
     val isPlaying: Boolean get() = synchronized(lock) { playing }
 
@@ -168,7 +189,17 @@ class PcAudioJitterBuffer(
         val expected = expectedPtsUs
         val startsRun = expected == null || abs(ptsUs - expected) >= 2 * chunkUs
         if (startsRun && expected != null) discontinuities++
+        if (ranDry) {
+            ranDry = false
+            // Going on where it stopped, it was late. Anywhere else, the PC had paused the sound.
+            if (!startsRun) noteStall()
+        }
         expectedPtsUs = ptsUs + durationUs(payload.size)
+        // How far the depth fell below its average. Measured here, before it goes up again: a run
+        // that ends plays out to nothing, and that says nothing about the link.
+        if (!startsRun && playing) {
+            deepestDipMs = maxOf(deepestDipMs, depthEmaMs - format.msForBytes(currentRunBytes()))
+        }
 
         queue.addLast(Segment(payload, 0, ptsUs, startsRun))
         queuedBytes += payload.size
@@ -200,6 +231,7 @@ class PcAudioJitterBuffer(
         queue.clear()
         queuedBytes = 0
         expectedPtsUs = null
+        ranDry = false
         restartPrebuffer()
     }
 
@@ -253,6 +285,7 @@ class PcAudioJitterBuffer(
             // Keep the sink alive and go back to filling: "resume when the buffer refills" means
             // refilled to the prebuffer depth, or the next pull would just underrun again.
             underruns++
+            ranDry = true
             restartPrebuffer()
             return silence(out, PcAudioPull.UNDERRUN)
         }
@@ -260,6 +293,7 @@ class PcAudioJitterBuffer(
         consume(out)
         chunksPlayed++
         measureDrift()
+        relaxTarget()
         playedMs += chunkMs
         return PcAudioPull.AUDIO
     }
@@ -313,6 +347,28 @@ class PcAudioJitterBuffer(
         }
     }
 
+    /** The stream ran dry and has gone on where it stopped. */
+    private fun noteStall() {
+        val again = lastStallMs >= 0 && playedMs - lastStallMs <= STALL_WINDOW_MS
+        lastStallMs = playedMs
+        if (again && targetMs + extraMs + TARGET_STEP_MS <= maxTargetMs) extraMs += TARGET_STEP_MS
+        startCalm()
+    }
+
+    /** Takes a step of the depth back after a calm minute that did not need it. */
+    private fun relaxTarget() {
+        if (extraMs == 0) return
+        if (playedMs - calmSinceMs < CALM_MS) return
+        // Only if the same dips would still leave a step to spare afterwards.
+        if (deepestDipMs <= targetMs + extraMs - 2 * TARGET_STEP_MS) extraMs -= TARGET_STEP_MS
+        startCalm()
+    }
+
+    private fun startCalm() {
+        calmSinceMs = playedMs
+        deepestDipMs = 0.0
+    }
+
     private fun silence(out: ByteArray, reason: PcAudioPull): PcAudioPull {
         out.fill(0.toByte(), 0, chunkBytes)
         playedMs += chunkMs
@@ -328,11 +384,12 @@ class PcAudioJitterBuffer(
     private fun measureDrift() {
         val depth = format.msForBytes(currentRunBytes()).toDouble()
         depthEmaMs += emaAlpha * (depth - depthEmaMs)
-        if (abs(depthEmaMs - targetMs) > toleranceMs) {
+        val target = targetMs + extraMs
+        if (abs(depthEmaMs - target) > toleranceMs) {
             if (outOfBandSinceMs < 0) {
                 outOfBandSinceMs = playedMs
             } else if (playedMs - outOfBandSinceMs >= driftWindowMs) {
-                pendingCorrection = if (depthEmaMs > targetMs) Correction.DROP else Correction.INSERT
+                pendingCorrection = if (depthEmaMs > target) Correction.DROP else Correction.INSERT
                 outOfBandSinceMs = -1L
             }
         } else {
@@ -383,5 +440,9 @@ class PcAudioJitterBuffer(
         const val DEFAULT_HARD_RESYNC_MS = 250
         const val DEFAULT_EMA_WINDOW_MS = 1000
         const val DEFAULT_MAX_QUEUE_MS = 2000
+        const val DEFAULT_MAX_TARGET_MS = 120
+        const val TARGET_STEP_MS = 20
+        const val STALL_WINDOW_MS = 10_000L
+        const val CALM_MS = 60_000L
     }
 }
