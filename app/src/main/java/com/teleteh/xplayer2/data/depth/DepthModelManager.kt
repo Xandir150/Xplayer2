@@ -196,6 +196,7 @@ class DepthModelManager(
             val prefs = appContext.getSharedPreferences(MODEL_PREFS, Context.MODE_PRIVATE)
             // Per app version: an app update can bring a runtime that loads what this one cannot.
             val rejectedKey = "$KEY_REJECTED${BuildConfig.VERSION_CODE}_${model.filename}"
+            val fetchedKey = KEY_FETCHED + model.filename
             try {
                 DepthModelUpdate(
                     target = cachedFile,
@@ -205,6 +206,8 @@ class DepthModelManager(
                     loads = ::loads,
                     rejected = { prefs.getString(rejectedKey, null) },
                     reject = { prefs.edit().putString(rejectedKey, it).apply() },
+                    fetched = { prefs.getString(fetchedKey, null) },
+                    remember = { prefs.edit().putString(fetchedKey, it).apply() },
                 ).run()
             } catch (e: Throwable) {
                 // Out of memory too: this runs behind the app and must not take it down.
@@ -399,6 +402,7 @@ class DepthModelManager(
         private val downloadMutex = Mutex()
 
         private const val KEY_REJECTED = "rejected_"
+        private const val KEY_FETCHED = "fetched_"
 
         private val updateCheckClaimed = AtomicBoolean(false)
 
