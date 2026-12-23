@@ -100,6 +100,36 @@ class FilmSoundTest {
         assertTrue("stood at the limit for $longest samples", longest < 12)
     }
 
+    @Test
+    fun `without the subwoofer a loud scene is mixed as before, sample for sample`() {
+        for (channels in listOf(6, 8)) {
+            // Over full scale in the sum of all speakers, with a rumble that must not be heard.
+            val x = ShortArray(rate * channels) { (30000 * sin(2 * PI * (90 + it % channels) * (it / channels) / rate)).toInt().toShort() }
+            val p = StereoFolddownAudioProcessor({ false })
+            p.configure(AudioProcessor.AudioFormat(rate, channels, C.ENCODING_PCM_16BIT))
+            p.flush(AudioProcessor.StreamMetadata.DEFAULT)
+            val b = ByteBuffer.allocateDirect(x.size * 2).order(ByteOrder.nativeOrder())
+            b.asShortBuffer().put(x)
+            p.queueInput(b)
+            val got = ArrayList<Short>()
+            fun take() = p.output.asShortBuffer().let { while (it.hasRemaining()) got += it.get() }
+            take()
+            p.queueEndOfStream()
+            take()
+            assertEquals(rate * 2, got.size)
+            var cut = 0
+            for (i in 0 until rate) for (ear in 0..1) {
+                val at = i * channels
+                var v = x[at + ear].toFloat() + x[at + 2].toFloat() * 0.7071f + x[at + 4 + ear].toFloat() * 0.7071f
+                if (channels == 8) v += x[at + 6 + ear].toFloat() * 0.7071f
+                v *= 0.59f
+                if (abs(v) > 32768) cut++
+                assertEquals("frame $i of $channels", v.coerceIn(-32768f, 32767f).toInt().toShort(), got[i * 2 + ear])
+            }
+            assertTrue("the scene was not loud enough to tell", cut > 1000)
+        }
+    }
+
     /** The way a 5.1 film uses it: a rumble in the subwoofer channel only. */
     private fun rumble(seconds: Int, channels: Int, a: Int = 6000) = ShortArray(seconds * rate * channels).also {
         for (i in 0 until seconds * rate) it[i * channels + 3] = (a * sin(2 * PI * 50 * i / rate)).toInt().toShort()
