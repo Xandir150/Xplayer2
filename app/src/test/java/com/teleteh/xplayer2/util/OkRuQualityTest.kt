@@ -20,4 +20,14 @@ class OkRuQualityTest {
         assertEquals("new", OkRuQuality.label("new"))
         assertTrue(OkRuQuality.rank("new") > OkRuQuality.rank("mobile"))
     }
+
+    @Test
+    fun thePageGivesTheNameAndThePreviewOfItsVideo() {
+        val options = """{"flashvars":{"metadata":{"movie":{"title":"A film","poster":"https://host/preview?id=1"},
+            "videos":[{"name":"hd","url":"https://host/hd"}],"hlsManifestUrl":"https://host/video.m3u8"}}}"""
+        val stream = VideoStreamExtractor.okRuStream("<div data-options=\"${options.replace("\"", "&quot;")}\">")!!
+        assertEquals("A film", stream.title)
+        assertEquals("https://host/preview?id=1", stream.posterUrl)
+        assertEquals("https://host/video.m3u8", stream.url)
+    }
 }

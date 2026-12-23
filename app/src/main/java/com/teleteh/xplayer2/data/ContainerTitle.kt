@@ -13,11 +13,8 @@ internal object MatroskaTitle {
     /** @property more the title may still come in the bytes after the ones given. */
     data class Result(val title: String?, val more: Boolean)
 
-    private const val EBML = 0x1A45DFA3L
-    private const val SEGMENT = 0x18538067L
     private const val INFO = 0x1549A966L
     private const val TITLE = 0x7BA9L
-    private const val CLUSTER = 0x1F43B675L
     private const val MAX_TITLE_BYTES = 2048L
 
     private val NOTHING = Result(null, more = false)
@@ -25,54 +22,27 @@ internal object MatroskaTitle {
 
     fun find(bytes: ByteArray, length: Int = bytes.size): Result {
         val end = length.coerceIn(0, bytes.size)
-        val head = element(bytes, 0, end) ?: return if (end < 4) CUT else NOTHING
-        if (head.id != EBML || head.size < 0) return NOTHING
+        val head = Ebml.element(bytes, 0, end) ?: return if (end < 4) CUT else NOTHING
+        if (head.id != Ebml.HEAD || head.size < 0) return NOTHING
         var at = head.next
         while (true) {
             if (at >= end) return CUT
-            val e = element(bytes, at.toInt(), end) ?: return CUT
+            val e = Ebml.element(bytes, at.toInt(), end) ?: return CUT
             when (e.id) {
-                SEGMENT, INFO -> at = e.start.toLong() // look inside
+                Ebml.SEGMENT, INFO -> at = e.start.toLong() // look inside
                 TITLE -> {
                     if (e.size !in 1..MAX_TITLE_BYTES) return NOTHING
                     if (e.next > end) return CUT
                     val text = String(bytes, e.start, e.size.toInt(), Charsets.UTF_8).trimEnd('\u0000').trim()
                     return Result(text.takeIf { it.isNotEmpty() }, more = false)
                 }
-                CLUSTER -> return NOTHING // the film itself: everything named comes before it
+                Ebml.CLUSTER -> return NOTHING // the film itself: everything named comes before it
                 else -> {
                     if (e.size < 0) return NOTHING
                     at = e.next
                 }
             }
         }
-    }
-
-    /** [size] is -1 when the file does not say it (a live recording). */
-    private class Element(val id: Long, val start: Int, val size: Long) {
-        val next: Long get() = start + size
-    }
-
-    /** The element header at [at], or null when it is damaged or not all there. */
-    private fun element(b: ByteArray, at: Int, end: Int): Element? {
-        if (at >= end) return null
-        val idLength = Integer.numberOfLeadingZeros(b[at].toInt() and 0xFF) - 23
-        if (idLength > 4 || at + idLength >= end) return null
-        var id = 0L
-        for (i in 0 until idLength) id = (id shl 8) or (b[at + i].toLong() and 0xFF)
-
-        val sizeAt = at + idLength
-        val first = b[sizeAt].toInt() and 0xFF
-        val sizeLength = Integer.numberOfLeadingZeros(first) - 23
-        if (sizeLength > 8 || sizeAt + sizeLength > end) return null
-        var size = (first and (0xFF shr sizeLength)).toLong()
-        var unknown = size == (0xFF shr sizeLength).toLong()
-        for (i in 1 until sizeLength) {
-            val v = b[sizeAt + i].toLong() and 0xFF
-            if (v != 0xFFL) unknown = false
-            size = (size shl 8) or v
-        }
-        return Element(id, sizeAt + sizeLength, if (unknown) -1 else size)
     }
 }
 

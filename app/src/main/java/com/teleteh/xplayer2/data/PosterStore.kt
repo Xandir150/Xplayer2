@@ -12,6 +12,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 /**
@@ -40,9 +41,19 @@ object PosterStore {
     /** A slow server must not hold up the files. */
     private val net = background("PosterFetch")
 
+    /** Films looked through to the end without finding a poster. */
+    private val without: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    /** The film opened last: a slow search for one before it is not worth waiting for. */
+    @Volatile private var wanted: String? = null
+
+    /** Its frame was taken before it was known whether the film is a pair. */
+    internal fun isUnsure(context: Context, key: String): Boolean = files(context).isUnsure(key)
+
     private fun files(context: Context) = PosterFiles(File(context.filesDir, DIR))
 
     fun find(context: Context, key: String): File? = files(context).find(key)
+
+    internal fun kept(context: Context, key: String): Kept = files(context).kept(key)
 
     /** A picture embedded in the film's own file, as the player reads it. */
     fun offerEmbedded(context: Context, key: String, bytes: ByteArray) {
@@ -53,28 +64,47 @@ object PosterStore {
     }
 
     /**
-     * The one small request for the poster a network source named. Nothing is asked for a film
-     * that has its poster already.
+     * Looks for the film's poster: at [url], where its source named one, else by [search]. Both run
+     * in the background, one film after another. Nothing is asked for a film that has its poster.
+     * [search] gives null when there is none, and throws when it could not find out.
      */
-    fun fetchPoster(context: Context, key: String, url: String) {
+    fun lookForPoster(context: Context, key: String, url: String?, search: () -> ByteArray?) {
         val files = files(context.applicationContext)
-        val checked = NetLimits.httpUrl(url) ?: return
+        wanted = key
         net.execute {
-            if (files.poster(key).isFile) return@execute
-            val bytes = download(checked) ?: return@execute
-            io.execute { decode(bytes)?.let { write(files, files.poster(key), it) } }
+            if (key != wanted || files.poster(key).isFile) return@execute
+            val picture = NetLimits.httpUrl(url)?.let { download(it) }?.let(::decode)
+                    // YouTube puts a wide video's preview between black bars.
+                    ?.let(::withoutBars)
+                    // Some services name a black frame. The film's own first good one is better.
+                    ?.takeUnless { FramePolicy.isFlat(sample(it)) }
+                ?: cover(key, search)
+                ?: return@execute
+            io.execute { write(files, files.poster(key), picture) }
         }
+    }
+
+    private fun cover(key: String, search: () -> ByteArray?): Bitmap? {
+        if (key in without) return null
+        val found = runCatching(search)
+        return found.getOrNull()?.let(::decode).also { if (it == null && found.isSuccess) without += key }
     }
 
     /**
      * A frame of the film that is playing. [produce] makes the bitmap off the caller's thread; a
-     * black or almost black one is refused.
+     * black, almost black or plain one is refused. The [first] one only fills in until a better.
+     * [known] says that it was clear whether the film is a pair, so that this is one eye of it.
      */
-    fun offerFrame(context: Context, key: String, produce: () -> Bitmap?) {
+    fun offerFrame(context: Context, key: String, first: Boolean, known: Boolean, produce: () -> Bitmap?) {
         val files = files(context.applicationContext)
         io.execute {
+            if (first && files.kept(key).let { it == Kept.FRAME || it == Kept.POSTER }) return@execute
             val bitmap = runCatching(produce).getOrNull() ?: return@execute
-            if (!isNearlyBlack(bitmap)) write(files, files.frame(key), withoutBars(bitmap))
+            if (saysNothing(bitmap)) return@execute
+            if (!known) files.markUnsure(key, true)
+            if (!write(files, if (first) files.firstFrame(key) else files.frame(key), withoutBars(bitmap))) return@execute
+            if (known) files.markUnsure(key, false)
+            if (!first) files.firstFrame(key).delete()
         }
     }
 
@@ -83,6 +113,7 @@ object PosterStore {
         val files = files(context.applicationContext)
         io.execute {
             files.delete(key)
+            without -= key
             changes.value++
         }
     }
@@ -123,11 +154,13 @@ object PosterStore {
         )
     }.getOrNull()
 
-    private fun isNearlyBlack(bitmap: Bitmap): Boolean {
-        val small = Bitmap.createScaledBitmap(bitmap, 64, 36, true)
+    private fun saysNothing(bitmap: Bitmap): Boolean =
+        sample(bitmap).let { FramePolicy.isNearlyBlack(it) || FramePolicy.isFlat(it) }
+
+    private fun sample(bitmap: Bitmap): IntArray {
         val pixels = IntArray(64 * 36)
-        small.getPixels(pixels, 0, 64, 0, 0, 64, 36)
-        return FramePolicy.isNearlyBlack(pixels)
+        Bitmap.createScaledBitmap(bitmap, 64, 36, true).getPixels(pixels, 0, 64, 0, 0, 64, 36)
+        return pixels
     }
 
     private fun withoutBars(bitmap: Bitmap): Bitmap {
@@ -139,37 +172,52 @@ object PosterStore {
         return if (bar == 0) bitmap else Bitmap.createBitmap(bitmap, 0, bar, width, height - 2 * bar)
     }
 
-    private fun write(files: PosterFiles, target: File, bitmap: Bitmap) {
-        if (files.write(target) { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }) changes.value++
-        else Log.w(TAG, "Picture not saved")
+    private fun write(files: PosterFiles, target: File, bitmap: Bitmap): Boolean {
+        val written = files.write(target) { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+        if (written) changes.value++ else Log.w(TAG, "Picture not saved")
+        return written
     }
 
-    private fun download(url: String): ByteArray? = runCatching {
+    /**
+     * The [length] bytes of the file at [url] that start at [from], or fewer at its end. Null when
+     * the server does not give parts: the way to the end of a film would be all of it.
+     */
+    fun downloadPart(url: String, from: Long, length: Int): ByteArray? =
+        NetLimits.httpUrl(url)?.let { download(it, from, length) }
+
+    private fun download(url: String, from: Long = 0, length: Int = 0): ByteArray? = runCatching {
         val connection = URL(url).openConnection() as HttpURLConnection
         connection.connectTimeout = TIMEOUT_MS
         connection.readTimeout = TIMEOUT_MS
         connection.setRequestProperty("User-Agent", "XPlayer2/1.0 (Android)")
+        val part = length > 0
+        if (part) connection.setRequestProperty("Range", "bytes=$from-${from + length - 1}")
+        val most = if (part) length else MAX_DOWNLOAD_BYTES
+        var whole = false
         try {
             runBlocking {
                 NetLimits.withDeadline(connection, DEADLINE_MS) { expired ->
-                    if (connection.responseCode !in 200..299) return@withDeadline null
+                    val code = connection.responseCode
+                    if (if (part) code != HttpURLConnection.HTTP_PARTIAL else code !in 200..299) return@withDeadline null
                     connection.inputStream.use { input ->
                         val out = ByteArrayOutputStream()
                         val buffer = ByteArray(8192)
                         while (true) {
                             val n = input.read(buffer)
                             if (n < 0) break
-                            if (out.size() + n > MAX_DOWNLOAD_BYTES || expired()) {
+                            if (out.size() + n > most || expired()) {
                                 return@withDeadline null
                             }
                             out.write(buffer, 0, n)
                         }
+                        whole = true
                         out.toByteArray()
                     }
                 }
             }
         } finally {
-            connection.disconnect()
+            // Read to its end, the connection serves the next part as well.
+            if (!whole) connection.disconnect()
         }
     }.getOrNull()
 }

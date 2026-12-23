@@ -5,17 +5,40 @@ import java.io.OutputStream
 import java.security.MessageDigest
 
 /**
- * The pictures of the history on disk: for each film at most a poster and a frame, named after the
- * film's history key. They stay over a restart, and go when the film leaves the history.
+ * The pictures of the history on disk: for each film at most a poster, a frame and, until there is
+ * one of these, the first frame that would do. They are named after the film's history key, stay
+ * over a restart, and go when the film leaves the history.
  */
 internal class PosterFiles(private val dir: File) {
     fun poster(key: String) = File(dir, "${hash(key)}.p.jpg")
 
     fun frame(key: String) = File(dir, "${hash(key)}.f.jpg")
 
-    /** A poster beats a frame, whichever came first. */
-    fun find(key: String): File? =
-        poster(key).takeIf { it.isFile } ?: frame(key).takeIf { it.isFile }
+    fun firstFrame(key: String) = File(dir, "${hash(key)}.e.jpg")
+
+    /** There while the frame was taken before it was known whether the film is a pair. */
+    private fun unsure(key: String) = File(dir, "${hash(key)}.u")
+
+    fun isUnsure(key: String): Boolean = unsure(key).isFile
+
+    fun markUnsure(key: String, yes: Boolean) {
+        if (yes) runCatching { dir.mkdirs(); unsure(key).createNewFile() } else unsure(key).delete()
+    }
+
+    fun kept(key: String): Kept = when {
+        poster(key).isFile -> Kept.POSTER
+        frame(key).isFile -> Kept.FRAME
+        firstFrame(key).isFile -> Kept.FIRST_FRAME
+        else -> Kept.NOTHING
+    }
+
+    /** A poster beats a frame, and a frame the first one, whichever came first. */
+    fun find(key: String): File? = when (kept(key)) {
+        Kept.POSTER -> poster(key)
+        Kept.FRAME -> frame(key)
+        Kept.FIRST_FRAME -> firstFrame(key)
+        Kept.NOTHING -> null
+    }
 
     /**
      * Writes [target] whole or not at all: [fill] writes a file beside it, which takes the name
@@ -33,6 +56,8 @@ internal class PosterFiles(private val dir: File) {
     fun delete(key: String) {
         poster(key).delete()
         frame(key).delete()
+        firstFrame(key).delete()
+        unsure(key).delete()
     }
 
     /** Drops the pictures of films that are not in [keys]. */

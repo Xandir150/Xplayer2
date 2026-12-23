@@ -96,7 +96,9 @@ class RecentStore(context: Context) {
             resizeMode = optInt("resizeMode", 0),
             stereoMode = optInt("stereoMode", -1),
             stereoAuto = optBoolean("stereoAuto", false),
-            volumeBoostMb = savedBoost(optInt("boostMb", -1), optInt("volumeBoostMb", 0))
+            volumeBoostMb = savedBoost(optInt("boostMb", -1), optInt("volumeBoostMb", 0)),
+            audioTrack = TrackChoice.fromJson(optJSONObject("audioTrack")),
+            textTrack = TrackChoice.fromJson(optJSONObject("textTrack")),
         )
     } catch (_: Throwable) {
         null
@@ -116,6 +118,8 @@ class RecentStore(context: Context) {
         if (stereoMode >= 0) put("stereoMode", stereoMode)
         if (stereoAuto) put("stereoAuto", true)
         if (volumeBoostMb > 0) put("boostMb", volumeBoostMb)
+        audioTrack?.let { put("audioTrack", it.toJson()) }
+        textTrack?.let { put("textTrack", it.toJson()) }
     }
 
     companion object {

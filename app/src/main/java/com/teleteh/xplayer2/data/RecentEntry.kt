@@ -34,6 +34,9 @@ data class RecentEntry(
     // Older entries did not record provenance. Preserve their saved overrides on reopen.
     val stereoAuto: Boolean = false,
     val completed: Boolean = false,
+    // The tracks picked by hand; null leaves the sound to the languages and the subtitles off.
+    val audioTrack: TrackChoice? = null,
+    val textTrack: TrackChoice? = null,
 ) {
     fun uriObj(): Uri = Uri.parse(uri)
     

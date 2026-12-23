@@ -45,6 +45,10 @@ class SmbClient(context: Context) {
         }
     }
 
+    /** The names in the folder that [uri], a file, lies in, without the hidden ones. */
+    fun namesBeside(uri: String): List<String> =
+        withFile(folderOf(uri)) { dir -> dir.list().orEmpty().map { it.trimEnd('/') }.filter { !it.startsWith(".") } }
+
     /**
      * Runs [block] on the file at [uri] over the shared connection to its server. Creating the file
      * object sends nothing, so all network calls that open it belong inside [block]: a stale
@@ -64,6 +68,12 @@ class SmbClient(context: Context) {
     private fun String.withTrailingSlash() = if (endsWith("/")) this else "$this/"
 
     companion object {
+        /** The folder that [uri], a file, lies in. */
+        internal fun folderOf(uri: String) = uri.substringBeforeLast('/') + "/"
+
+        /** The address of the file called [name] next to [uri]. As it is: jcifs takes no escapes. */
+        internal fun beside(uri: String, name: String) = folderOf(uri) + name
+
         /** Whether [name] looks like something the player can open. */
         fun isMedia(name: String): Boolean =
             name.substringAfterLast('.', "").lowercase() in MEDIA_EXTENSIONS
