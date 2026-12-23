@@ -1,5 +1,6 @@
 package com.teleteh.xplayer2.player
 
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
@@ -145,6 +146,38 @@ class StereoFolddownDecisionTest {
         val format = StereoFolddownAudioProcessor({ false }, { _, _ -> true })
             .configure(AudioProcessor.AudioFormat(48_000, 6, C.ENCODING_PCM_FLOAT))
         assertEquals(AudioProcessor.AudioFormat.NOT_SET, format)
-        assertTrue(true)
+    }
+
+    @Test
+    fun `what was decided can be read back`() {
+        var spatial = false
+        val p = StereoFolddownAudioProcessor({ false }, { _, _ -> spatial })
+        p.configure(pcm(6))
+        assertTrue(p.foldsSurround)
+        assertFalse(p.handsToSpatializer)
+        assertEquals(6, p.surroundChannels)
+        spatial = true
+        p.configure(pcm(8, 44_100))
+        // The subwoofer switch goes away with the fold: the platform gets that channel itself.
+        assertFalse(p.foldsSurround)
+        assertTrue(p.handsToSpatializer)
+        assertEquals(8, p.surroundChannels)
+        assertEquals(44_100, p.surroundRate)
+        p.configure(pcm(2))
+        assertFalse(p.foldsSurround)
+        assertFalse(p.handsToSpatializer)
+        assertEquals(0, p.surroundChannels)
+    }
+
+    @Test
+    fun `glasses and headphones are headphones, speakers and screens are not`() {
+        for (type in listOf(
+            AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE,
+            AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET,
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET,
+        )) assertTrue("$type", StereoFolddownAudioProcessor.isHeadphones(type))
+        for (type in listOf(
+            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, AudioDeviceInfo.TYPE_HDMI, AudioDeviceInfo.TYPE_DOCK,
+        )) assertFalse("$type", StereoFolddownAudioProcessor.isHeadphones(type))
     }
 }

@@ -24,8 +24,6 @@
 
     <!-- Volume boost -->
     <string name="volume_boost_off">Усиление: выкл</string>
-    <string name="spatial_audio_on">Объёмный звук: вкл</string>
-    <string name="spatial_audio_off">Объёмный звук: выкл</string>
     <string name="volume_boost_with_value">Усиление: +%1$d дБ</string>
 
     <!-- Stereo modes -->

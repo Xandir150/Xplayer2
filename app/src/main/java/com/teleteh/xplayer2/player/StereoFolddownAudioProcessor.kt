@@ -29,10 +29,10 @@ import java.nio.ByteBuffer
  * down:
  *  * [multichannelSinkAvailable] — a real surround sink (HDMI / USB-DAC / dock reporting ≥6
  *    channels) is attached, and the untouched 6/8-channel stream reaches it exactly as before;
- *  * [spatializerWillRender] — the platform's own spatialiser will render the track on this route
+ *  * [spatializerWillRender] — the user has spatial sound switched on in the system and the
+ *    platform will render this track on the headphones it is going out to
  *    (see [platformWillSpatialize]). Folding first would leave it a stereo pair and nothing to
- *    place, which is precisely how this processor was suppressing Android's spatial audio on XR
- *    glasses until it was measured.
+ *    place.
  *
  * Neither is a blanket exemption: both are asked again at every configure(), so a route that stops
  * being able to use six channels gets the fold-down back.
@@ -68,6 +68,20 @@ class StereoFolddownAudioProcessor(
     var foldsSurround = false
         private set
 
+    /** True while surround goes on to the platform's spatialiser. */
+    @Volatile
+    var handsToSpatializer = false
+        private set
+
+    /** Channels of the 5.1 or 7.1 film the last [configure] saw, 0 for any other sound. */
+    @Volatile
+    var surroundChannels = 0
+        private set
+
+    @Volatile
+    var surroundRate = 0
+        private set
+
     override fun onFlush() {
         foldsSurround = isActive
         if (!isActive) return
@@ -87,9 +101,15 @@ class StereoFolddownAudioProcessor(
 
     override fun onReset() {
         foldsSurround = false
+        handsToSpatializer = false
+        surroundChannels = 0
     }
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+        // A processor that stands aside is never flushed, so what it says of itself is set here.
+        foldsSurround = false
+        handsToSpatializer = false
+        surroundChannels = 0
         // The sink's built-in chain (ToInt16PcmAudioProcessor) runs before user processors, so
         // 16-bit is what we should see; anything else — stay out of the way.
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
@@ -100,6 +120,8 @@ class StereoFolddownAudioProcessor(
         if (inputAudioFormat.channelCount != 6 && inputAudioFormat.channelCount != 8) {
             return AudioProcessor.AudioFormat.NOT_SET
         }
+        surroundChannels = inputAudioFormat.channelCount
+        surroundRate = inputAudioFormat.sampleRate
         if (multichannelSinkAvailable()) {
             // A real surround sink is attached — hand the full multichannel stream through.
             return AudioProcessor.AudioFormat.NOT_SET
@@ -111,8 +133,10 @@ class StereoFolddownAudioProcessor(
             // this is the same "somebody downstream can use all six" case, and the somebody is
             // the OS. Not a blanket removal — [platformWillSpatialize] asks about *this* format
             // on *this* route, so the moment the answer is no the fold-down is back.
+            handsToSpatializer = true
             return AudioProcessor.AudioFormat.NOT_SET
         }
+        foldsSurround = true
         return AudioProcessor.AudioFormat(inputAudioFormat.sampleRate, 2, C.ENCODING_PCM_16BIT)
     }
 
@@ -214,47 +238,64 @@ class StereoFolddownAudioProcessor(
         }
 
         /**
-         * True when the platform's own spatialiser will render this track on the route it is
-         * about to go out on — i.e. when handing it the surround channels buys something.
+         * True when the user has spatial sound switched on and the platform's spatialiser will
+         * render this track on the headphones it is going out to — the glasses are such
+         * headphones. Any doubt or failure is a no, and the film is mixed to stereo here.
+         *
+         * Headphones only: on the phone's own speakers the platform may offer the same, but there
+         * our mix is what keeps speech audible, and the loudness the owner approved stands on it.
          *
          * Measured on the owner's XREAL Air 2 Pro on a Galaxy S23 Ultra: the glasses enumerate as
-         * `TYPE_USB_HEADSET`, which AOSP's `SpatializerHelper` maps to the BINAURAL mode, the
-         * phone's effect supports binaural, and the routing update says in as many words
-         * `can spatialize media 5.1:true on device: type:usb_headset`. So USB glasses are not the
-         * excluded case one might assume from iOS, where AVFoundation disqualifies them for being
-         * USB rather than a headphone jack — here they are treated as the headset they are.
+         * `TYPE_USB_HEADSET` and the platform says it can spatialise 5.1 on them. It does not turn
+         * the scene with the head: the glasses' motion sensors are not known to it.
          *
-         * What the platform does NOT do is turn the scene with the head: `mIsHeadTrackingSupported`
-         * is false for anything without its own motion sensors, which is every pair of glasses we
-         * support (we read their IMU ourselves, over USB HID, and Android has no way to be handed
-         * it). So this is a fixed virtual speaker bed, the same shape as the iOS side.
-         *
-         * Everything here is asked fresh per configure(): the answer depends on the current route,
-         * and a route can change under a running clip.
+         * Asked fresh every time: the answer depends on the current route and the system setting.
          */
         fun platformWillSpatialize(context: Context, channelCount: Int, sampleRate: Int): Boolean {
-            // Spatializer arrived in 12L. Below it the question has no answer and the fold-down
-            // is simply what happens, as it always did.
+            // Spatializer arrived in 12L.
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S_V2) return false
             val mask = spatialChannelMask(channelCount) ?: return false
-            val spatializer =
-                context.getSystemService(AudioManager::class.java)?.spatializer ?: return false
-            // `isEnabled` is the user's switch in system settings, `isAvailable` is whether the
-            // current output can be spatialised at all. Both, or there is nothing to stand aside
-            // for — and `canBeSpatialized` below can still say no for this particular format.
-            if (!spatializer.isEnabled || !spatializer.isAvailable) return false
-            // The same attributes the player builds its ExoPlayer with; asking under different
-            // ones would be asking about a different track than the one we are about to send.
-            val attributes = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
-                .build()
-            val format = AudioFormat.Builder()
-                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                .setSampleRate(sampleRate)
-                .setChannelMask(mask)
-                .build()
-            return spatializer.canBeSpatialized(attributes, format)
+            return try {
+                val am = context.getSystemService(AudioManager::class.java) ?: return false
+                val spatializer = am.spatializer
+                // `isEnabled` is the user's switch in system settings, `isAvailable` is whether
+                // the current output can be spatialised at all.
+                if (!spatializer.isEnabled || !spatializer.isAvailable) return false
+                // The same attributes the player builds its ExoPlayer with.
+                val attributes = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                    .build()
+                val format = AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(sampleRate)
+                    .setChannelMask(mask)
+                    .build()
+                playsIntoHeadphones(am, attributes) && spatializer.canBeSpatialized(attributes, format)
+            } catch (_: Throwable) {
+                false
+            }
+        }
+
+        /** Where media goes now; before Android 13 only what is connected can be asked. */
+        private fun playsIntoHeadphones(am: AudioManager, attributes: AudioAttributes): Boolean =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val route = am.getAudioDevicesForAttributes(attributes)
+                route.isNotEmpty() && route.all { isHeadphones(it.type) }
+            } else {
+                am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { isHeadphones(it.type) }
+            }
+
+        /** XR glasses are a USB headset or a USB device. */
+        fun isHeadphones(deviceType: Int): Boolean = when (deviceType) {
+            AudioDeviceInfo.TYPE_WIRED_HEADSET,
+            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+            AudioDeviceInfo.TYPE_USB_HEADSET,
+            AudioDeviceInfo.TYPE_USB_DEVICE,
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+            AudioDeviceInfo.TYPE_BLE_HEADSET,
+            -> true
+            else -> false
         }
     }
 }

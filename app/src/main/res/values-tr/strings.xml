@@ -23,8 +23,6 @@
 
     <!-- Volume boost -->
     <string name="volume_boost_off">Ses yükseltme: kapalı</string>
-    <string name="spatial_audio_on">Uzamsal ses: açık</string>
-    <string name="spatial_audio_off">Uzamsal ses: kapalı</string>
     <string name="volume_boost_with_value">Ses yükseltme: +%1$d dB</string>
 
     <!-- Stereo modes -->

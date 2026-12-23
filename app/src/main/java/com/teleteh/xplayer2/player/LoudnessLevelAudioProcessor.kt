@@ -16,7 +16,11 @@ import kotlin.math.pow
 @UnstableApi
 internal fun filmSound(
     fold: StereoFolddownAudioProcessor, level: LoudnessLevelAudioProcessor,
-): Array<AudioProcessor> = arrayOf(fold, level)
+): Array<AudioProcessor> {
+    // Configured in this order, so the fold has decided before the level is asked.
+    level.takesSurround = { fold.handsToSpatializer }
+    return arrayOf(fold, level)
+}
 
 /**
  * Brings quiet films up to the loudness of the others.
@@ -27,8 +31,9 @@ internal fun filmSound(
  * Peaks that would go over full scale are turned down smoothly a few milliseconds ahead, so a loud
  * scene is not distorted. A film that is loud enough passes through with every sample unchanged.
  *
- * Runs after [StereoFolddownAudioProcessor]. Surround that goes on to a receiver or to the
- * platform's spatialiser is left alone: there the volume is theirs.
+ * Runs after [StereoFolddownAudioProcessor]. Surround that goes on to the platform's spatialiser
+ * is measured and raised too, every speaker by the same amount. Surround that goes on to a
+ * receiver is left alone: there the volume is the receiver's.
  */
 @UnstableApi
 class LoudnessLevelAudioProcessor(private val log: (String) -> Unit = {}) : BaseAudioProcessor() {
@@ -48,17 +53,26 @@ class LoudnessLevelAudioProcessor(private val log: (String) -> Unit = {}) : Base
 
     @Volatile private var startOver = false
 
+    /** Whether 5.1 and 7.1 that reach this processor are to be raised, see [filmSound]. */
+    internal var takesSurround: () -> Boolean = { false }
+
+    /** What the film was raised by when the sound changed between stereo and surround. */
+    private var carriedDb = 0.0
+
     /** Another sound track: it is measured from the beginning. */
     fun startOver() {
         startOver = true
     }
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat =
-        if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT && inputAudioFormat.channelCount in 1..2) {
+        if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT && takes(inputAudioFormat.channelCount)) {
             inputAudioFormat
         } else {
             AudioProcessor.AudioFormat.NOT_SET
         }
+
+    private fun takes(channels: Int) =
+        channels in 1..2 || (channels == 6 || channels == 8) && takesSurround()
 
     override fun onFlush() {
         if (!isActive) return
@@ -66,7 +80,16 @@ class LoudnessLevelAudioProcessor(private val log: (String) -> Unit = {}) : Base
         val channels = inputAudioFormat.channelCount
         // A jump in the film, or sound of another shape, keeps what is known about the film.
         // So does a reset: the sink is reset when the sound goes over to another output.
-        meter?.flush(rate, channels) ?: run { meter = LoudnessMeter(rate, channels) }
+        val known = meter
+        if (known != null && (known.channels > 2) == (channels > 2)) {
+            known.flush(rate, channels)
+        } else {
+            // Our stereo mix and the surround itself are not measured on one scale: the film is
+            // measured anew, and keeps the level it has until then.
+            carriedDb = filmDb
+            settled = false
+            meter = LoudnessMeter(rate, channels)
+        }
         limiter = PeakLimiter(rate, channels)
         glide = (1.0 / (rate * GLIDE_SECONDS)).toFloat()
         gainNow = gain
@@ -88,6 +111,7 @@ class LoudnessLevelAudioProcessor(private val log: (String) -> Unit = {}) : Base
             startOver = false
             meter = LoudnessMeter(inputAudioFormat.sampleRate, channels)
             filmDb = 0.0
+            carriedDb = 0.0
             level(0.0)
             settled = false
         }
@@ -120,7 +144,7 @@ class LoudnessLevelAudioProcessor(private val log: (String) -> Unit = {}) : Base
         val loudness = meter.loudness() ?: return
         // The first seconds are often quieter than the film: the full raise takes some proof.
         val proof = ((meter.heardSeconds - PROOF_FROM) / (PROOF_TO - PROOF_FROM)).coerceIn(0.0, 1.0)
-        val most = EARLY_GAIN_DB + (MAX_GAIN_DB - EARLY_GAIN_DB) * proof
+        val most = maxOf(EARLY_GAIN_DB + (MAX_GAIN_DB - EARLY_GAIN_DB) * proof, carriedDb)
         val wantedDb = minOf(TARGET_LUFS - loudness, most).coerceAtLeast(0.0)
         val up = if (settled) SLOW_UP_DB else FIRST_UP_DB
         filmDb = wantedDb.coerceIn(filmDb - DOWN_DB, filmDb + up)

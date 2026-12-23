@@ -40,6 +40,8 @@
 
 ## Films and links
 
+- When spatial sound is switched on in the phone's settings, 5.1 and 7.1 films play through it on
+  headphones and glasses that support it.
 - Quiet films play as loud as the others. The app measures the sound and raises it by up to 15 dB,
   without distorting loud scenes. Loud films stay as they are.
 - HDR films have their real colours in the glasses, in 2D→3D and on the picture in the history. They
