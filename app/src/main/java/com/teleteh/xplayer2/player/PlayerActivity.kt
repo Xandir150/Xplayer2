@@ -4193,21 +4193,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 session.download?.start()
             }
             if (!session.isCurrent(depthSession, sourceGeneration)) return
-            // Background update check: if the cached model is older than what's on GitHub,
-            // fetch the new one in the background. Next session uses the fresh copy. Gated to
-            // (a) once per process — no point re-HEADing GitHub on every toggle — and (b) only
-            // when a cached copy actually exists: with no copy, ensureAvailable above is already
-            // downloading, and this used to kick off a SECOND download of the same file.
-            if (mgr.isCached() && mgr.canDownloadAutomatically() && DepthModelManager.claimUpdateCheck()) {
-                session.update = lifecycleScope.launch(Dispatchers.IO) {
-                    try {
-                        if (mgr.isUpdateAvailable()) {
-                            android.util.Log.i("XPlayer2", "Lazy 3D: depth model update available, refreshing in background")
-                            mgr.forceUpdate(null)
-                        }
-                    } catch (_: Throwable) { }
-                }
-            }
+            // For a start that did not go through the main screen, or had no unmetered network
+            // then. A new model is used the next time the conversion starts. Not when there is no
+            // copy yet: ensureAvailable above is already downloading it.
+            if (mgr.isCached()) DepthModelManager.keepCurrent(this)
 
             // If nothing is starting and nothing is in flight (no depth model / download), there's
             // nothing to enable — drop the toggle back off. Startup is async, so check the in-flight
@@ -4384,7 +4373,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         val session = depthSession ?: return
         // Invalidate ownership before cancellation can resume a continuation.
         depthSession = null
-        session.cancelTransfers()
+        session.cancelDownload()
         lazy3dDownloadPct = -1
         depthStarting = false
         depthStartingWorker?.requestStop()

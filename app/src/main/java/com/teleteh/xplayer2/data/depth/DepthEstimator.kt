@@ -409,7 +409,8 @@ class DepthEstimator(
                 return null
             }
             FileInputStream(file).use { fis ->
-                fis.channel.map(FileChannel.MapMode.READ_ONLY, 0, file.length())
+                // The open file, not the path: an update can put a new model there meanwhile.
+                fis.channel.map(FileChannel.MapMode.READ_ONLY, 0, fis.channel.size())
             }
         } catch (e: Throwable) {
             Log.w(TAG, "Lazy 3D: failed to map cached model ${file.path}: ${e.message}")

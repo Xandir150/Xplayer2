@@ -16,24 +16,20 @@ class DepthSessionTest {
         assertFalse(original.isCurrent(DepthSession(8L), 8L))
     }
 
-    @Test fun `replacing a movie cancels both transfers without affecting a new attempt`() {
+    @Test fun `replacing a movie cancels its download without affecting a new attempt`() {
         val original = DepthSession(1L)
         val download = Job()
-        val update = Job()
         original.download = download
-        original.update = update
         val next = DepthSession(2L)
         val nextDownload = Job()
         next.download = nextDownload
 
-        original.cancelTransfers()
-        original.cancelTransfers()
+        original.cancelDownload()
+        original.cancelDownload()
 
         assertTrue(download.isCancelled)
-        assertTrue(update.isCancelled)
         assertNull(original.download)
-        assertNull(original.update)
         assertTrue(nextDownload.isActive)
-        next.cancelTransfers()
+        next.cancelDownload()
     }
 }
