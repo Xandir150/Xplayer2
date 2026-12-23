@@ -35,8 +35,12 @@ import com.teleteh.xplayer2.ui.util.TvFocus
  */
 object GlassesPresence {
 
-    /** One external display, reduced to the three facts the rule below actually uses. */
-    data class Panel(val displayId: Int, val flags: Int, val state: Int)
+    /** One external display, reduced to the facts the rule below actually uses. */
+    data class Panel(
+        val displayId: Int, val flags: Int, val state: Int,
+        /** Part of the device itself, a rear or cover screen: nothing that was plugged in. */
+        val builtIn: Boolean = false,
+    )
 
     /**
      * Whether [panel] is a screen the user can actually see something on.
@@ -48,9 +52,10 @@ object GlassesPresence {
      * the room.
      */
     fun isUsablePanel(panel: Panel): Boolean =
-        panel.displayId != Display.DEFAULT_DISPLAY &&
-            panel.state != Display.STATE_OFF &&
-            (panel.flags and Display.FLAG_PRIVATE) == 0
+        isPluggedIn(panel) && panel.state != Display.STATE_OFF
+
+    private fun isPluggedIn(panel: Panel) = panel.displayId != Display.DEFAULT_DISPLAY &&
+        !panel.builtIn && (panel.flags and Display.FLAG_PRIVATE) == 0
 
     /** The rule: a known pair over HID, or any usable external panel. */
     fun present(hidAttached: Boolean, panels: List<Panel>): Boolean =
@@ -113,7 +118,7 @@ object GlassesPresence {
             primaryConfirmed -> Output.PRIMARY
             television -> Output.ASK_PRIMARY
             // A second screen that is only asleep will be back.
-            panels.any { it.displayId != Display.DEFAULT_DISPLAY && (it.flags and Display.FLAG_PRIVATE) == 0 } -> Output.NONE
+            panels.any(::isPluggedIn) -> Output.NONE
             else -> Output.OFFER_PRIMARY
         }
     }
@@ -146,7 +151,7 @@ object GlassesPresence {
         (dm.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION).asList() + dm.displays.asList())
             .distinctBy { it.displayId }
             .filter { it.isValid }
-            .map { Panel(it.displayId, it.flags, it.state) }
+            .map { Panel(it.displayId, it.flags, it.state, DisplayUtils.isBuiltIn(it)) }
     } catch (_: Throwable) {
         emptyList()
     }

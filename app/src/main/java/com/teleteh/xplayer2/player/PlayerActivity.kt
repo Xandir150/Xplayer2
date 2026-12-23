@@ -3281,8 +3281,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
 
     /** Not a television, a box or glasses as the only screen: theirs lies by nature and must not turn. */
     private fun isUprightDevice(): Boolean {
-        val (width, height) = DisplayUtils.naturalSize(this) ?: return false
-        return height > width && !com.teleteh.xplayer2.ui.util.TvFocus.isTelevision(this)
+        val screen = getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)?.mode
+            ?: return false
+        return screen.physicalHeight > screen.physicalWidth && !com.teleteh.xplayer2.ui.util.TvFocus.isTelevision(this)
     }
 
     /** Told once the screens have settled: a new choice of size drops what is buffered. */
@@ -5057,7 +5058,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // A cast kept without a panel is on the glasses only where there is no screen to touch: on a
         // phone it is on the phone, until the glasses' panel comes up.
         val glassesAreOwnScreen = pcLinkPrimaryScreen || (pcLinkOnOwnScreen &&
-            (com.teleteh.xplayer2.ui.util.TvFocus.isTelevision(this) || GlassesPresence.ownScreen(this) == GlassesPresence.OwnScreen.ULTRA_WIDE))
+            (com.teleteh.xplayer2.ui.util.TvFocus.isTelevision(this) || GlassesPresence.ownScreen(this) != GlassesPresence.OwnScreen.UPRIGHT))
         val panel = presentation?.display ?: DisplayUtils.findUltraWideExternalDisplay(this)
         val eye = StereoPanel.eye(
             externalPanel = measureDisplay(panel),

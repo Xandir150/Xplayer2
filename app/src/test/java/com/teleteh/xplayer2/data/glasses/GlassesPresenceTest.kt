@@ -166,4 +166,12 @@ class GlassesPresenceTest {
             assertEquals(Output.NONE, output(OwnScreen.ULTRA_WIDE, television = true, confirmed = true, panels = screens))
         }
     }
+
+    @Test
+    fun `a second screen of the phone itself is no pair of glasses`() {
+        val rear = panel().copy(builtIn = true)
+        assertFalse(GlassesPresence.present(hidAttached = false, panels = listOf(main, rear)))
+        assertEquals(Output.NONE, output(OwnScreen.UPRIGHT, panels = listOf(main, rear)))
+        assertEquals(Output.EXTERNAL, output(OwnScreen.UPRIGHT, panels = listOf(main, rear, panel(displayId = 3))))
+    }
 }

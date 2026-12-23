@@ -78,7 +78,7 @@ object DisplayUtils {
      * A display that gives neither sign is taken to be external: glasses on an unusual host
      * should still work, and the worst case is the behaviour there was before this check.
      */
-    private fun isBuiltIn(d: Display): Boolean {
+    fun isBuiltIn(d: Display): Boolean {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val sink = d.deviceProductInfo?.connectionToSinkType
