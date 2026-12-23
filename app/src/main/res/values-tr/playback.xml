@@ -3,6 +3,8 @@
     <string name="recent_completed">İzlendi</string>
     <string name="playback_error_title">Oynatma durdu</string>
     <string name="playback_network_failure">Video akışı okunamadı. Ağı ve sunucuyu kontrol edip tekrar deneyin.</string>
+    <string name="playback_server_unavailable">Sunucuya şu anda ulaşılamıyor.</string>
+    <string name="playback_not_on_server">Bu film şu anda sunucuda yok.</string>
     <string name="playback_incomplete_file">Dosya eksik ve burada bitiyor. Kalanı indirildiğinde yeniden açın.</string>
     <string name="playback_partial_file">Dosya eksik. Bittiği yere kadar oynatılır, ileri veya geri sarılamaz.</string>
     <string name="playback_link_failure">Bağlantının süresi dolmuş veya erişim reddedilmiş olabilir.</string>

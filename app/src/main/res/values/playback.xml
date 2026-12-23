@@ -3,6 +3,8 @@
     <string name="recent_completed">Watched</string>
     <string name="playback_error_title">Playback stopped</string>
     <string name="playback_network_failure">Cannot read the stream. Check the network and server, then try again.</string>
+    <string name="playback_server_unavailable">The server is not available now.</string>
+    <string name="playback_not_on_server">This film is not on the server now.</string>
     <string name="playback_incomplete_file">The file is incomplete and ends here. Open it again when the rest is downloaded.</string>
     <string name="playback_partial_file">This file is not complete. It plays up to where it ends, and cannot be rewound.</string>
     <string name="playback_link_failure">The link may have expired or access was denied.</string>

@@ -43,4 +43,12 @@ class NetworkBufferTest {
             assertEquals("$host", 2_000, NetworkBuffer.resumeMs("https", host))
         }
     }
+
+    @Test fun whatIsOnTheDeviceIsNoServerAtHome() {
+        org.junit.Assert.assertFalse(NetworkBuffer.isHome("content", "media"))
+        org.junit.Assert.assertFalse(NetworkBuffer.isHome("file", null))
+        org.junit.Assert.assertFalse(NetworkBuffer.isHome("https", "example.com"))
+        org.junit.Assert.assertTrue(NetworkBuffer.isHome("HTTP", "192.168.1.100"))
+        org.junit.Assert.assertTrue(NetworkBuffer.isHome("smb", "NAS"))
+    }
 }

@@ -8,7 +8,11 @@ import jcifs.context.BaseContext
 import jcifs.smb.NtlmPasswordAuthenticator
 import jcifs.smb.SmbAuthException
 import jcifs.smb.SmbFile
+import java.net.InetAddress
+import java.net.UnknownHostException
 import java.util.Properties
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.ExecutorCompletionService
 
 /** A folder or file inside a share. [uri] is a plain `smb://host/share/path` with no login in it. */
 data class SmbEntry(val name: String, val uri: String, val isDirectory: Boolean, val size: Long)
@@ -83,15 +87,38 @@ class SmbClient(context: Context) {
             "vob", "iso", "3gp", "ogv", "mp3", "flac", "m4a", "aac", "ogg", "opus", "wav"
         )
 
-        // Shared by all clients: the browser and every player build their own SmbClient.
-        private val contexts = SmbContextCache<CIFSContext>(create = ::newContext)
+        /**
+         * The addresses of [host], also of one that only the old way of NetBIOS knows. Both ways are
+         * tried at once, since a name server can take long to say that it does not know a name.
+         * Contexts of their own: jcifs remembers for a while that a name was not found.
+         */
+        internal fun addressesOf(host: String): List<InetAddress> {
+            // NetBIOS has short names only.
+            val ways = if ('.' in host || ':' in host) listOf("DNS") else listOf("DNS", "BCAST")
+            val found = ExecutorCompletionService<List<InetAddress>> { Thread(it, "smb-name").apply { isDaemon = true }.start() }
+            for (way in ways) found.submit {
+                newContext(SmbCredentials(), way).nameServiceClient.getAllByName(host, true).map { it.toInetAddress() }
+            }
+            var reason: Throwable? = null
+            repeat(ways.size) {
+                try {
+                    return found.take().get()
+                } catch (e: ExecutionException) {
+                    reason = e.cause
+                }
+            }
+            throw reason ?: UnknownHostException(host)
+        }
 
-        private fun newContext(c: SmbCredentials): CIFSContext {
+        // Shared by all clients: the browser and every player build their own SmbClient.
+        private val contexts = SmbContextCache<CIFSContext> { newContext(it) }
+
+        private fun newContext(c: SmbCredentials, resolveOrder: String = "DNS,BCAST"): CIFSContext {
             val props = Properties().apply {
                 setProperty("jcifs.smb.client.minVersion", "SMB1")
                 setProperty("jcifs.smb.client.maxVersion", "SMB311")
                 // Name lookup: DNS first, then NetBIOS, so both "nas.local" and "NAS" resolve.
-                setProperty("jcifs.resolveOrder", "DNS,BCAST")
+                setProperty("jcifs.resolveOrder", resolveOrder)
                 // Very old devices have SMB on the NetBIOS port only.
                 setProperty("jcifs.smb.client.port139.enabled", "true")
                 setProperty("jcifs.smb.client.responseTimeout", "15000")

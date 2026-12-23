@@ -90,6 +90,8 @@
 
 ## Network
 
+- Away from home, or with the server switched off, a film from the history says within seconds that
+  the server is not available. Its place, tracks and picture stay for the next time.
 - Old network drives are found again. Logins for network sources are saved.
 - The PC desktop is shown at its true size, so small text is sharper.
 - A link to a page without a video, and a shared text without a link, now say so.

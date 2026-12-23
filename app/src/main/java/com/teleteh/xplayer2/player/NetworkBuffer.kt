@@ -22,8 +22,16 @@ object NetworkBuffer {
 
     /** How much of the film is gathered before it goes on after a stop. */
     fun resumeMs(scheme: String?, host: String?): Int =
-        if (scheme.equals("smb", ignoreCase = true) || isHomeHost(host)) RESUME_MS
-        else RESUME_INTERNET_MS
+        if (isHome(scheme, host)) RESUME_MS else RESUME_INTERNET_MS
+
+    /** Whether a film is read from a server in the network at home. */
+    fun isHome(scheme: String?, host: String?): Boolean =
+        when (scheme?.lowercase()) {
+            "smb" -> true
+            "http", "https" -> isHomeHost(host)
+            // content://media/… is on the device, though "media" could be the name of a server.
+            else -> false
+        }
 
     private fun isHomeHost(host: String?): Boolean {
         val name = host.orEmpty().trim('[', ']').lowercase()
