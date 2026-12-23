@@ -2736,6 +2736,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     /** An external panel has been up at some point during this cast — see [ExternalPanelPolicy]. */
     private var pcLinkSawPanel = false
     private var pcLinkPrimaryScreen = false
+    /** This cast goes on without an external panel: the glasses are this device's own screen. */
+    private var pcLinkOnOwnScreen = false
 
     // Coalesce the hot-plug burst: both add and remove reschedule the SAME check, so it never
     // gets starved by a trailing event and fires once the dust settles.
@@ -2760,6 +2762,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             (dm?.getDisplay(ext.displayId)?.state ?: Display.STATE_ON) != Display.STATE_OFF
         if (extAlive) {
             pcLinkSawPanel = true
+            pcLinkOnOwnScreen = false
             // Panel present (e.g. glasses connected after starting on the phone): move the
             // picture to the goggles, push the saved mode and bring up the remote.
             val shownBefore = presentation
@@ -2812,6 +2815,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             // and this window is not a fallback but the cast itself. Push the render config once
             // — the panel's shape is the only thing that says whether the PC should send stereo,
             // and on such a device nothing else will report it.
+            pcLinkOnOwnScreen = true
             applyPcLinkRenderConfig()
         }
     }
@@ -4461,6 +4465,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // cast, and it decides both whether losing it is an ending and whether that ending needs
         // explaining. A presentation already on screen is a panel already seen.
         pcLinkSawPanel = presentation != null
+        pcLinkOnOwnScreen = false
         pcLinkPrimaryScreen = intent.getBooleanExtra(PcConnectActivity.EXTRA_PCLINK_PRIMARY_SCREEN, false)
         // Not a media item: nothing to resume, nothing to put in Recents (saveProgress() bails on a
         // null sourceUri, which is exactly what we want).
@@ -4541,6 +4546,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // asking for audio, because `hello` carrying caps is itself the request. Re-assert a mute
         // the user made before, or the PC would resume spending 1.5 Mbit/s on sound we discard.
         if (pcAudioMuted) client.setAudioEnabled(false)
+        reportPcLinkEye()   // before `hello`, which is what carries it
         client.connect(lifecycleScope)
         // Say what the glasses are showing straight away (protocol.md §2.16). The PC decides what
         // to do with it — with its own setting on "follow the glasses", being told "3d" is what
@@ -4771,6 +4777,23 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         remembered3d = acquiredGlasses?.let { GlassesProtocol.is3DMode(it.lastMode()) } ?: false,
     )
 
+    /**
+     * Tells the PC how many pixels one eye is shown. The phone's own screen does not count, only
+     * one that is the glasses; the panel does before anything is drawn on it.
+     */
+    private fun reportPcLinkEye() {
+        val client = pcLinkClient ?: return
+        // A cast kept without a panel is on the glasses only where there is no screen to touch: on a
+        // phone it is on the phone, until the glasses' panel comes up.
+        val glassesAreOwnScreen = pcLinkPrimaryScreen || (pcLinkOnOwnScreen && com.teleteh.xplayer2.ui.util.TvFocus.isTelevision(this))
+        val panel = presentation?.display ?: DisplayUtils.findUltraWideExternalDisplay(this)
+        val eye = StereoPanel.eye(
+            externalPanel = measureDisplay(panel),
+            ownScreen = if (glassesAreOwnScreen) measureDisplay(ownDisplay()) else null,
+        ) ?: return
+        client.reportEye(eye.widthPx, eye.heightPx)
+    }
+
     /** [display]'s real pixel size, or null when there is no such display or it will not answer. */
     private fun measureDisplay(display: Display?): StereoPanel.Size? = display?.let {
         try {
@@ -4811,6 +4834,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // apart again. Cheap to repeat: the client sends `glasses` only when the answer changed
         // (and once more after a reconnect, which starts with the server knowing nothing).
         pcLinkClient?.reportGlasses(stereoPanel)
+        reportPcLinkEye()
         presentation?.desktopView?.let { desktop ->
             pcLinkConfig?.let { c -> desktop.setCanvas(c.canvasAngularWidthDeg, c.canvasDistanceM) }
             desktop.setSourceIsSbs(pcLinkSourceIsSbs)

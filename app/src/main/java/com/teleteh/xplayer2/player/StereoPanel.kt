@@ -38,4 +38,22 @@ object StereoPanel {
         val panel = externalPanel?.takeIf { it.measured } ?: ownScreen?.takeIf { it.measured }
         return panel?.let { VirtualDesktopMath.panelIsStereo(it.widthPx, it.heightPx) } ?: remembered3d
     }
+
+    /**
+     * What one eye is shown, in pixels, for the PC to size its extra screen by (protocol.md §2.1):
+     * a double-width panel is two eyes side by side, so the answer is the same in 2D and in 3D.
+     *
+     * [ownScreen] is this device's screen only where it is known to be the glasses. Null when there
+     * is nothing to measure, or when it is no shape a PC would make a screen of.
+     */
+    fun eye(externalPanel: Size?, ownScreen: Size?): Size? {
+        val panel = externalPanel?.takeIf { it.measured } ?: ownScreen?.takeIf { it.measured } ?: return null
+        val eye = if (VirtualDesktopMath.panelIsStereo(panel.widthPx, panel.heightPx)) {
+            Size(panel.widthPx / 2, panel.heightPx)
+        } else panel
+        return eye.takeIf {
+            it.widthPx in 640..3840 && it.heightPx in 360..2160 &&
+                it.widthPx.toDouble() / it.heightPx in 1.2..2.5
+        }
+    }
 }
