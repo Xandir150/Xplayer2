@@ -56,6 +56,7 @@ def pc(text):
     found = re.findall(r'pc (\w+)=(\d+) from=(\d+) now=(\d+) steps=(\S+) long=(\S*)', text)
     return {n: (int(c), int(f), int(t), [int(x) for x in s.split('/')], [x for x in l.split(',') if x]) for n, c, f, t, s, l in found}
 old, new = pc(os.environ['PC_BEFORE']), pc(os.environ['PC_AFTER'])
+if mode == 'pc' and old.keys() - new.keys(): sys.exit('The PC picture ended during the check. Repeat it.')
 if mode == 'pc' and new:
     print('pictures a second and their steps in ms: under 8, 8-24, 25-41, 42-74, 75 and more')
 for name, (count, began, now, steps, long) in new.items() if mode == 'pc' else ():
