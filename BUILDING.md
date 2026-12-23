@@ -128,4 +128,5 @@ minutes:
    in 2D and in 3D.
 
 Each run says `ok` or `FAIL` for every limit. The limits: 1 % of pictures dropped by the display; for
-a film also 2 % of frames lost, 3 % drawn late and 2 % uneven steps (5 % with 3DoF).
+a film also 2 % of frames lost, 3 % drawn late and 2 % uneven steps (5 % with 3DoF). For a PC it also
+tells how many pictures a second arrived, were decoded and were shown, and when the long steps ended.

@@ -265,6 +265,12 @@ class PcStreamDecoder(private val listener: Listener) {
 
     val droppedFrames: Long get() = synchronized(lock) { queue.droppedFrames }
 
+    private val arrived = PictureSteps("arrived")
+    private val decoded = PictureSteps("decoded")
+
+    /** For scripts/check_smoothness.sh: how evenly the pictures come, and come out of the codec. */
+    fun pictureSteps(): List<String> = listOf(arrived.report(), decoded.report())
+
     /**
      * Points the decoder at a stream format (the server's `config`). A format change tears the
      * codec down; the server always follows `config` with a codec-config frame, which rebuilds it.
@@ -311,6 +317,7 @@ class PcStreamDecoder(private val listener: Listener) {
      * async mode, so this only enqueues and opportunistically fills a free input buffer).
      */
     fun submit(frame: PcVideoFrame) {
+        arrived.mark()
         var requestIdr = false
         synchronized(lock) {
             if (released) return
@@ -575,6 +582,7 @@ class PcStreamDecoder(private val listener: Listener) {
             try {
                 // Render NOW: the server does the pacing, so anything we hold back is pure latency.
                 c.releaseOutputBuffer(index, true)
+                decoded.mark()
                 framesRendered++
                 lastRenderedPtsUs = info.presentationTimeUs
                 synchronized(lock) {
