@@ -4,12 +4,13 @@ import com.teleteh.xplayer2.player.FilmOrientation.AS_HELD
 import com.teleteh.xplayer2.player.FilmOrientation.LYING
 import com.teleteh.xplayer2.player.FilmOrientation.UPRIGHT
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class FilmOrientationTest {
 
     private fun phone(width: Int, height: Int, stereo: StereoMode = StereoMode.Off) =
-        FilmOrientation.of(onPhone = true, width, height, stereo)
+        FilmOrientation.of(onPhone = true, soundOnly = false, width, height, stereo)
 
     @Test
     fun `a wide film lies down`() {
@@ -37,19 +38,19 @@ class FilmOrientationTest {
     @Test
     fun `with the picture in the glasses the phone is an upright remote`() {
         for (stereo in listOf(StereoMode.Off, StereoMode.Sbs, StereoMode.Ou)) {
-            assertEquals(UPRIGHT, FilmOrientation.of(onPhone = false, 3840, 1080, stereo))
+            assertEquals(UPRIGHT, FilmOrientation.of(onPhone = false, soundOnly = false, 3840, 1080, stereo))
         }
     }
 
     @Test
-    fun `glasses plugged in and removed during a film turn the phone up and back`() {
-        assertEquals(LYING, FilmOrientation.of(onPhone = true, 1920, 1080, StereoMode.Off))
-        assertEquals(UPRIGHT, FilmOrientation.of(onPhone = false, 1920, 1080, StereoMode.Off))
-        assertEquals(LYING, FilmOrientation.of(onPhone = true, 1920, 1080, StereoMode.Off))
+    fun `while the size is unknown the screen stays as it is, for a film loaded anew must not turn it`() {
+        assertNull(phone(0, 0))
+        assertEquals("but not for the glasses", UPRIGHT, FilmOrientation.of(false, false, 0, 0, StereoMode.Off))
     }
 
     @Test
-    fun `before the size is known nothing turns`() {
-        assertEquals(UPRIGHT, phone(0, 0))
+    fun `sound without a picture is upright, also after a film that lay`() {
+        assertEquals(UPRIGHT, FilmOrientation.of(onPhone = true, soundOnly = true, 0, 0, StereoMode.Off))
+        assertEquals(UPRIGHT, FilmOrientation.of(onPhone = true, soundOnly = true, 1920, 1080, StereoMode.Off))
     }
 }

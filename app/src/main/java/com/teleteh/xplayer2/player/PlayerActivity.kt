@@ -1715,6 +1715,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                             applyRenderMode()
                         }
                         updateHdrColorMode(isHdr)
+                        // Sound without a picture reports no size.
+                        updateFilmOrientation()
                         // The remote lists the tracks too.
                         RemoteControlActivity.currentInstance?.syncControls()
 
@@ -2660,6 +2662,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     // Backward-compat alias used by getSelectedAudioTrackIndex/selectAudioTrack remote control API
     private fun applyAudioSelection(item: TrackMenuItem) = applyTrackSelection(item, C.TRACK_TYPE_AUDIO)
 
+    /** The glasses are there, but the system gave them no window: the film is on the phone. */
+    private var panelRefused = false
     private var presentationRetries = 0
     private val presentationRetry = Runnable {
         // A film held for its glasses is behind the remote, so this window is stopped.
@@ -2735,6 +2739,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         try {
             pres.show()
             presentationRetries = 0
+            panelRefused = false
             uiHandler.removeCallbacks(presentationRetry)
             // A panel this cast has had: losing it later is an ending, and one the user can see
             // the cause of. (The reconcile records the same fact, but a presentation can be raised
@@ -2783,6 +2788,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             } else {
                 // The glasses are there and take no picture. The film stays paused where it was, and
                 // the next press of play has it on the phone.
+                panelRefused = true
                 panelLostAtMs = 0L
                 pausedForPanel = false
                 applyPcAudioMute()
@@ -2978,6 +2984,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             // and on such a device nothing else will report it.
             pcLinkOnOwnScreen = true
             applyPcLinkRenderConfig()
+        } else {
+            // Glasses that never took the picture are gone: the film on the phone may lie down now.
+            panelRefused = false
+            updateFilmOrientation()
         }
     }
 
@@ -3252,13 +3262,23 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     private fun updateFilmOrientation() {
         if (isInPictureInPictureMode || isFinishing) return
         val onPhone = !isPcLinkMode && presentation == null && panelLostAtMs == 0L && !isOnExternalDisplay() &&
-            DisplayUtils.findUltraWideExternalDisplay(this) == null
-        val wanted = when (FilmOrientation.of(onPhone, lastVideoWidth, lastVideoHeight, stereoMode)) {
+            isUprightDevice() && (panelRefused || DisplayUtils.findUltraWideExternalDisplay(this) == null)
+        val tracks = player?.currentTracks
+        val soundOnly = tracks != null && !tracks.isEmpty && !tracks.containsType(C.TRACK_TYPE_VIDEO)
+        val wanted = when (FilmOrientation.of(onPhone, soundOnly, lastVideoWidth, lastVideoHeight, stereoMode)) {
             FilmOrientation.UPRIGHT -> ActivityInfo.SCREEN_ORIENTATION_NOSENSOR
             FilmOrientation.LYING -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             FilmOrientation.AS_HELD -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+            null -> return
         }
         if (requestedOrientation != wanted) requestedOrientation = wanted
+    }
+
+    /** Not a television, a box or glasses as the only screen: theirs lies by nature and must not turn. */
+    private fun isUprightDevice(): Boolean {
+        val screen = getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)?.mode
+            ?: return false
+        return screen.physicalHeight > screen.physicalWidth && !com.teleteh.xplayer2.ui.util.TvFocus.isTelevision(this)
     }
 
     /** Told once the screens have settled: a new choice of size drops what is buffered. */
