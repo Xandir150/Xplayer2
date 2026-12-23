@@ -308,7 +308,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        prefetchDepthModelIfNeeded()
+        // The first copy, or a newly published one. Never over a metered or unknown network.
+        DepthModelManager.keepCurrent(this)
         registerDoubleBackToExit()
         selectTabFromIntent(intent)
     }
@@ -419,14 +420,6 @@ class MainActivity : AppCompatActivity() {
         // user back to this tab all over again.
         intent.removeExtra(EXTRA_TAB)
         binding.viewPager.setCurrentItem(tab, false)
-    }
-
-    /** Keep the first 2D session free of automatic downloads on a metered or unknown network. */
-    private fun prefetchDepthModelIfNeeded() {
-        lifecycleScope.launch(Dispatchers.IO) {
-            val mgr = DepthModelManager(applicationContext)
-            if (!mgr.isAvailable() && mgr.canDownloadAutomatically()) mgr.ensureAvailable()
-        }
     }
 
     // --- Android TV / D-pad keyboard navigation ---

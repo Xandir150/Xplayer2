@@ -23,6 +23,7 @@
 - 3D films without a tag in the name are recognised from the picture.
 - 2D→3D is deeper than before, and the remote has a new depth control (100 to 225%), asked for in issue 13.
 - On the phone held upright, a 3D film is shown as one normal picture.
+- A new 2D→3D model now arrives by itself, without an app update.
 
 ## Screen that stays in place (3DoF)
 
