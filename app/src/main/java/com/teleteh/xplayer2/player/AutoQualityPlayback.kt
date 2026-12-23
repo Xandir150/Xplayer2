@@ -1,3 +1,5 @@
+@file:androidx.annotation.OptIn(UnstableApi::class)
+
 package com.teleteh.xplayer2.player
 
 import android.content.Context
@@ -17,10 +19,8 @@ import com.teleteh.xplayer2.util.VideoStreamExtractor
 /** The player's side of "Auto", see [AutoQuality]. */
 
 /** One for the process: the next film starts at the speed the last one measured. */
-@androidx.annotation.OptIn(UnstableApi::class)
 private var autoMeter: DefaultBandwidthMeter? = null
 
-@androidx.annotation.OptIn(UnstableApi::class)
 fun autoBandwidthMeter(context: Context): DefaultBandwidthMeter =
     autoMeter ?: DefaultBandwidthMeter.Builder(context.applicationContext)
         .setInitialBitrateEstimate(AutoQuality.START_BITRATE)
@@ -35,7 +35,6 @@ fun MediaItem.Builder.setVariant(variant: VideoStreamExtractor.StreamVariant?): 
  * YouTube lists the HDR and the SDR picture of a film under one codec, and the player would change
  * between them as the speed changes. Keeps it to SDR, see [AutoQuality.sdrOnly].
  */
-@androidx.annotation.OptIn(UnstableApi::class)
 fun Player.keepSdrRenditions(tracks: Tracks) {
     for (group in tracks.groups) {
         if (group.type != C.TRACK_TYPE_VIDEO || group.length < 2) continue
