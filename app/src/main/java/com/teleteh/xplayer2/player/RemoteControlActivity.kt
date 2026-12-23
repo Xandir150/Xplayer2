@@ -922,7 +922,7 @@ class RemoteControlActivity : AppCompatActivity() {
      * until there is one the drawn scene. Looked at twice a second, loaded only on a change.
      */
     private fun updateBackdrop() {
-        val wanted = PlayerActivity.currentInstance?.pictureKey() to PosterStore.revision
+        val wanted = PlayerActivity.currentInstance?.pictureKey() to PosterStore.revision.value
         if (wanted == backdropFor) return
         val sameFilm = backdropFor?.first == wanted.first
         backdropFor = wanted

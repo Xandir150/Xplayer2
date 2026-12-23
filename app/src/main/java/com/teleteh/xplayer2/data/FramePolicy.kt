@@ -18,13 +18,33 @@ internal object FramePolicy {
     fun captureAfterMs(durationMs: Long): Long =
         if (durationMs > 0) minOf(AT_MS, (durationMs * SHARE).toLong()) else AT_MS
 
+    /** Darker than this in every pixel, a row belongs to a black bar. */
+    private const val BAR = 24
+
+    /** How many rows a wide film's black bars take at the top and at the bottom alike; 0 without any. */
+    fun barHeight(argb: IntArray, width: Int): Int {
+        if (width <= 0 || argb.size < width) return 0
+        val height = argb.size / width
+        fun black(row: Int): Boolean {
+            for (i in row * width until (row + 1) * width) if (luma(argb[i]) >= BAR) return false
+            return true
+        }
+        // More than a quarter on each side is a dark picture, not a bar.
+        val most = height / 4
+        var bar = 0
+        while (bar <= most && black(bar) && black(height - 1 - bar)) bar++
+        return if (bar > most) 0 else bar
+    }
+
+    private fun luma(p: Int): Int =
+        (((p shr 16) and 0xFF) * 54 + ((p shr 8) and 0xFF) * 183 + (p and 0xFF) * 19) shr 8
+
     /** Whether [argb] pixels are black or almost black. */
     fun isNearlyBlack(argb: IntArray): Boolean {
         if (argb.isEmpty()) return true
         var lit = 0
         for (p in argb) {
-            val luma = (((p shr 16) and 0xFF) * 54 + ((p shr 8) and 0xFF) * 183 + (p and 0xFF) * 19) shr 8
-            if (luma >= LIT) lit++
+            if (luma(p) >= LIT) lit++
         }
         return lit < argb.size * MIN_LIT_SHARE
     }

@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log
 import com.teleteh.xplayer2.data.network.NetLimits
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -26,9 +28,8 @@ object PosterStore {
     private const val DEADLINE_MS = 10_000L
 
     /** Goes up with every change, for a screen that shows pictures to notice. */
-    @Volatile
-    var revision = 0
-        private set
+    private val changes = MutableStateFlow(0)
+    val revision: StateFlow<Int> = changes
 
     private fun background(name: String) = Executors.newSingleThreadExecutor { r ->
         Thread(r, name).apply { isDaemon = true; priority = Thread.MIN_PRIORITY }
@@ -73,7 +74,7 @@ object PosterStore {
         val files = files(context.applicationContext)
         io.execute {
             val bitmap = runCatching(produce).getOrNull() ?: return@execute
-            if (!isNearlyBlack(bitmap)) write(files, files.frame(key), bitmap)
+            if (!isNearlyBlack(bitmap)) write(files, files.frame(key), withoutBars(bitmap))
         }
     }
 
@@ -82,7 +83,7 @@ object PosterStore {
         val files = files(context.applicationContext)
         io.execute {
             files.delete(key)
-            revision++
+            changes.value++
         }
     }
 
@@ -129,8 +130,17 @@ object PosterStore {
         return FramePolicy.isNearlyBlack(pixels)
     }
 
+    private fun withoutBars(bitmap: Bitmap): Bitmap {
+        val width = bitmap.width
+        val height = bitmap.height
+        val pixels = IntArray(width * height)
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+        val bar = FramePolicy.barHeight(pixels, width)
+        return if (bar == 0) bitmap else Bitmap.createBitmap(bitmap, 0, bar, width, height - 2 * bar)
+    }
+
     private fun write(files: PosterFiles, target: File, bitmap: Bitmap) {
-        if (files.write(target) { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }) revision++
+        if (files.write(target) { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }) changes.value++
         else Log.w(TAG, "Picture not saved")
     }
 

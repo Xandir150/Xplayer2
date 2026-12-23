@@ -119,4 +119,21 @@ class StereoFrameDetectorTest {
             assertNull("$name", StereoMode.fromName(name))
         }
     }
+
+    @Test fun `one frame says what is kept as the picture`() {
+        // Whatever the name says ("SBS" is a broadcaster too).
+        assertEquals(StereoMode.Off, StillCut.layout(flat(1), n, n))
+        assertEquals(StereoMode.Sbs, StillCut.layout(sbs(1), n, n))
+        assertEquals(StereoMode.Ou, StillCut.layout(ou(1), n, n))
+        assertNull(StillCut.layout(IntArray(n * n) { 255 shl 24 }, n, n))
+    }
+
+    @Test fun `the first eye keeps its own shape`() {
+        assertNull(StillCut.firstEye(640, 360, StereoMode.Off))
+        // Half-width and half-height pairs are widened back to 16:9.
+        assertEquals(StillCut.Eye(320, 360, 640), StillCut.firstEye(640, 360, StereoMode.Sbs))
+        assertEquals(StillCut.Eye(640, 180, 320), StillCut.firstEye(640, 360, StereoMode.Ou))
+        // A full-width pair already has two whole pictures.
+        assertEquals(StillCut.Eye(320, 180, 320), StillCut.firstEye(640, 180, StereoMode.Sbs))
+    }
 }

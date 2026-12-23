@@ -2879,13 +2879,28 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             (width * shrink).toInt().coerceAtLeast(1), (height * shrink).toInt().coerceAtLeast(1),
             Bitmap.Config.ARGB_8888
         )
+        // On the phone a film that only its name calls a pair is shown whole. Its picture is one
+        // eye, if the frame bears the name out. The viewer and the file's own mark know better.
+        val nameDecides = manualStereoMode == null && seenStereoMode == null && detectedSourceStereoMode == null
+        val named = if (nameDecides) stereoFromName() else null
         runCatching {
             PixelCopy.request(surfaceView, bitmap, { result ->
                 if (result == PixelCopy.SUCCESS && key == pictureKey()) {
-                    PosterStore.offerFrame(app, key) { bitmap }
+                    PosterStore.offerFrame(app, key) { oneEye(bitmap, named) }
                 }
             }, uiHandler)
         }
+    }
+
+    /** Null for a frame that does not say whether the name is right: the next look takes another. */
+    private fun oneEye(frame: Bitmap, named: StereoMode?): Bitmap? {
+        if (named == null) return frame
+        val pixels = IntArray(frame.width * frame.height)
+        frame.getPixels(pixels, 0, frame.width, 0, 0, frame.width, frame.height)
+        val layout = StillCut.layout(pixels, frame.width, frame.height) ?: return null
+        val cut = StillCut.firstEye(frame.width, frame.height, layout) ?: return frame
+        val eye = Bitmap.createBitmap(frame, 0, 0, cut.width, cut.height)
+        return Bitmap.createScaledBitmap(eye, cut.shownWidth, cut.height, true)
     }
 
     private fun saveProgress() {
