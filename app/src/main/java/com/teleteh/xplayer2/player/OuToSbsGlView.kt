@@ -27,6 +27,7 @@ import javax.microedition.khronos.egl.EGL10
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.egl.EGLDisplay
 import javax.microedition.khronos.opengles.GL10
+import kotlin.math.roundToInt
 
 /**
  * GLSurfaceView that accepts video frames from ExoPlayer via SurfaceTexture
@@ -220,12 +221,83 @@ class OuToSbsGlView @JvmOverloads constructor(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         updateVsync()
+        postDelayed(loadTick, PictureLoad.WINDOW_MS)
     }
 
     override fun onDetachedFromWindow() {
         vsyncActive = false
         choreographer.removeFrameCallback(vsyncCallback)
+        removeCallbacks(loadTick)
+        load?.restart()
         super.onDetachedFromWindow()
+    }
+
+    // --- A device that cannot keep up -------------------------------------------------------------
+
+    /** How large the picture is drawn for the kind of work of [loadKey], see [PictureLoad]. */
+    private var load: PictureLoad? = null
+    private var loadKey = ""
+    private val loadStore by lazy {
+        context.getSharedPreferences("picture_load", Context.MODE_PRIVATE).apply {
+            // What was learned holds for this build: another may draw faster.
+            val installed = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+            if (getLong("installed", 0) != installed) edit().clear().putLong("installed", installed).apply()
+        }
+    }
+    private val loadTick = object : Runnable {
+        override fun run() {
+            watchLoad()
+            postDelayed(this, PictureLoad.WINDOW_MS)
+        }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        // A size set for the old width would stretch the picture: the glasses changed to or from 3D.
+        post(::watchLoad)
+    }
+
+    private fun watchLoad() {
+        if (width <= 0 || height <= 0) return
+        if (!isShown || windowVisibility != VISIBLE) {
+            load?.restart()
+            return
+        }
+        // A PC's desktop names no moments for its pictures and there is text on it: always full size.
+        if (renderer.untimed > UNTIMED_DESKTOP) {
+            load = null
+            holder.setSizeFromLayout()
+            return
+        }
+        // Each kind of work costs its own, so each has its own size.
+        val key = "${width}x$height hdr=${renderer.colorSource != HdrToneMap.Source.SDR} " +
+            "depth=${renderer.lazy3dStereoEnabled.get()}"
+        val current = load
+        if (current == null || key != loadKey) {
+            loadKey = key
+            load = PictureLoad(
+                PictureLoad.Memory(loadStore.getInt("$key level", 0), loadStore.getInt("$key failed", 0))
+            ).also { drawAt(it.scale) }
+            return
+        }
+        val before = current.memory
+        val changed = current.sample(
+            android.os.SystemClock.uptimeMillis(), renderer.released, renderer.drawn, display?.refreshRate ?: 0f
+        )
+        if (current.memory != before) {
+            loadStore.edit().putInt("$key level", current.memory.level)
+                .putInt("$key failed", current.memory.failedProbes).apply()
+        }
+        if (changed) {
+            android.util.Log.w("OuToSbsGlView", "Picture drawn at ${current.scale} of $key")
+            drawAt(current.scale)
+        }
+    }
+
+    /** The display stretches a smaller picture over the view; both sides shrink, so shapes hold. */
+    private fun drawAt(scale: Float) {
+        if (scale < 1f) holder.setFixedSize((width * scale).roundToInt(), (height * scale).roundToInt())
+        else holder.setSizeFromLayout()
     }
 
     fun setOnSurfaceReadyListener(listener: (Surface) -> Unit) {
@@ -574,6 +646,8 @@ class OuToSbsGlView @JvmOverloads constructor(
         val moments = ConcurrentLinkedQueue<FrameMoment>()
         @Volatile var released = 0
         @Volatile var drawn = 0
+        /** New pictures in a row that came without a moment to show them at. */
+        @Volatile var untimed = 0
         /** Drawn after their moment had passed. */
         @Volatile var late = 0
         /** Redrawn with the head: drawn at another distance from their moment than the frame before. */
@@ -1159,6 +1233,7 @@ class OuToSbsGlView @JvmOverloads constructor(
                 it.getTransformMatrix(texMatrix)
                 hasFrame = true
                 shown.mark()
+                untimed = if (next == null) untimed + 1 else 0
                 if (next != null) {
                     drawn++
                     if (it.timestamp < System.nanoTime()) late++
@@ -1574,6 +1649,8 @@ class OuToSbsGlView @JvmOverloads constructor(
 
 private const val TONE_MAP_UNIT = 2
 private const val NOISE_UNIT = 3
+/** More pictures than a film's first ones or a seek bring without a moment. */
+private const val UNTIMED_DESKTOP = 30
 
 private fun floatBufferOf(vararg floats: Float): FloatBuffer =
     ByteBuffer.allocateDirect(floats.size * 4)
