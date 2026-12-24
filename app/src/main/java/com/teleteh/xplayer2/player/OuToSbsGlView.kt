@@ -21,6 +21,7 @@ import java.nio.IntBuffer
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import com.teleteh.xplayer2.data.glasses.isXrealHost
 import javax.microedition.khronos.egl.EGL10
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.egl.EGLDisplay
@@ -46,12 +47,12 @@ class OuToSbsGlView @JvmOverloads constructor(
 
     private val renderer: OuToSbsRenderer
 
-    /** Bits per colour channel of the chosen framebuffer: 10 (RGBA1010102) where supported, else 8. */
+    /** Bits per colour channel of the chosen framebuffer: 10 (RGBA1010102) where it helps, else 8. */
     private var fbBitsPerChannel = 8
 
     init {
         // Prefer a 10-bit framebuffer (RGBA1010102) so HDR/10-bit sources aren't truncated to
-        // 8 bits, falling back to RGBA8888. Without an explicit chooser some drivers default to
+        // 8 bits, falling back to RGBA8888. XREAL hosts take RGBA8888, see below. Without an explicit chooser some drivers default to
         // RGB565 (heavy banding). Against banding on smooth gradients the shaders also need their
         // video sampler above lowp and dither to 8 bits: see DITHER_GLSL.
         setEGLConfigChooser(object : EGLConfigChooser {
@@ -77,7 +78,9 @@ class OuToSbsGlView @JvmOverloads constructor(
                     }
                     return cfgs[0]
                 }
-                choose(10, 10, 10, 2)?.let { fbBitsPerChannel = 10; return it }
+                // Not on an XREAL host: its display hardware cannot show a 10-bit surface itself,
+                // the GPU has to compose it, and film frames then stay a refresh too long.
+                if (!isXrealHost()) choose(10, 10, 10, 2)?.let { fbBitsPerChannel = 10; return it }
                 fbBitsPerChannel = 8
                 return choose(8, 8, 8, 8)
                     ?: throw IllegalStateException("No suitable RGBA8888 EGL config")
