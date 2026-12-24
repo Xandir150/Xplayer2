@@ -1145,7 +1145,7 @@ internal class PcLinkCast(
             append("\nfps ").append("%.1f".format(pcStatsFps))
             append("  drop ").append(decoder?.droppedFrames ?: 0L)
             append("  frames ").append(frames)
-            append("\nrate ").append("%.1f".format(pcStatsMbps)).append(" Mbps")
+            append("\nrate ").append("%.1f".format(pcStatsMbps)).append(if (client?.overUdp == true) " Mbps UDP" else " Mbps")
             append("  resync ").append(client?.resyncBytes?.get() ?: 0L).append(" B")
             append("\nlat +").append(pcLatencyUs / 1000L).append(" ms")
             append("  rtt ").append("%.1f".format((client?.lastRttUs ?: 0L) / 1000f)).append(" ms")
