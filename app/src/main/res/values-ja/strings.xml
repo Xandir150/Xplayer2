@@ -220,7 +220,7 @@
     <!-- PC Link pairing -->
     <string name="pclink_pair_title">「%1$s」とペアリングしますか？</string>
     <string name="pclink_pair_body">PCに同じコードが表示されていることを確認してください:</string>
-    <string name="pclink_pair_hint">コードが違う場合や、PCにコードが表示されない場合は「キャンセル」をタップしてください。</string>
+    <string name="pclink_pair_hint">コードが違う場合や、PCにコードが表示されない場合は「キャンセル」を選んでください。</string>
     <string name="pclink_pair_code_description">ペアリングコード</string>
     <string name="pclink_pair_accept">ペアリング</string>
     <string name="pclink_pairing_progress">ペアリング中…</string>
