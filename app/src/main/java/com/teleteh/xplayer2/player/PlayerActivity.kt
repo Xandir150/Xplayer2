@@ -1628,8 +1628,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
                 applyVideoPipeline()
                 val play = resumePlayWhenReady && !pausedForLifecycle
                 // Opened while the glasses change their mode, it starts when they are back.
-                if (glasses.isAway) glasses.playsWhenBack = play
-                exo.playWhenReady = play && !glasses.isAway
+                if (glasses.isHolding) glasses.playsWhenBack = play
+                exo.playWhenReady = play && !glasses.isHolding
                 var colorsOf: Pair<Format, android.media.MediaFormat?>? = null
                 exo.setVideoFrameMetadataListener { _, releaseTimeNs, format, decoded ->
                     val view = activeGlView()
@@ -1729,7 +1729,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
                     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                         // From a key, the notification or a retry: without a panel it only says what
                         // happens when the panel is back.
-                        if (player === exo && playWhenReady && glasses.isAway) {
+                        if (player === exo && playWhenReady && glasses.isHolding) {
                             glasses.playsWhenBack = true
                             exo.pause()
                             return
@@ -3435,11 +3435,11 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
     override fun getDuration(): Long = player?.duration?.takeIf { it > 0 } ?: 0L
 
     /** While the film is held for the glasses: whether it goes on when they are back. */
-    override fun isPlaying(): Boolean = if (glasses.isAway) glasses.playsWhenBack else player?.isPlaying ?: false
+    override fun isPlaying(): Boolean = if (glasses.isHolding) glasses.playsWhenBack else player?.isPlaying ?: false
 
     override fun togglePlayPause() {
         // Held until the glasses are back: the press says what happens then.
-        if (glasses.isAway) {
+        if (glasses.isHolding) {
             glasses.playsWhenBack = !glasses.playsWhenBack
             PlayerLink.remote?.onTransportChanged()
             return

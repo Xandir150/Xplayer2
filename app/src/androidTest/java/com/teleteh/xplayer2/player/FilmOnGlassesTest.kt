@@ -98,6 +98,73 @@ class FilmOnGlassesTest {
         assertNull("no remote without its film", remote())
     }
 
+    /** The power button turns the glasses off with the phone. That is not taking them off. */
+    @Test fun thePowerButtonHoldsTheFilmUntilThePhoneIsAwake() {
+        val player = start()
+        try {
+            bench.shell("input keyevent KEYCODE_SLEEP")
+            SystemClock.sleep(PAST_A_MODE_CHANGE_MS)
+            assertFalse("the film waits", player.isFinishing || player.isDestroyed)
+            val at = onMain { player.getCurrentPosition() }
+            // A button on headphones must not start a film that nobody sees.
+            bench.shell("cmd media_session dispatch play")
+            SystemClock.sleep(1_500)
+            assertTrue("silent and dark", onMain { player.getCurrentPosition() } < at + 200)
+            bench.shell("input keyevent KEYCODE_WAKEUP")
+            if (bench.locked()) {
+                SystemClock.sleep(PAST_A_MODE_CHANGE_MS)
+                assertTrue("silent behind the lock screen", onMain { player.getCurrentPosition() } < at + 200)
+            }
+            bench.shell("wm dismiss-keyguard")
+            await("the film going on") { onMain { player.getCurrentPosition() } > at }
+            assertTrue("from the same place", onMain { player.getCurrentPosition() } in at..at + 5_000)
+            assertSame(player, bench.player())
+            assertTrue(onMain { player.holdsPanel })
+            await("the remote in front") { bench.resumed(remote()) }
+        } finally {
+            bench.shell("input keyevent KEYCODE_WAKEUP")
+            bench.shell("wm dismiss-keyguard")
+        }
+    }
+
+    @Test fun glassesUnpluggedInSleepEndTheFilmOnceThePhoneIsAwake() {
+        val player = start()
+        try {
+            bench.shell("input keyevent KEYCODE_SLEEP")
+            SystemClock.sleep(3_000)
+            bench.panel(null)
+            SystemClock.sleep(PAST_A_MODE_CHANGE_MS)
+            assertFalse("the film waits", player.isFinishing || player.isDestroyed)
+            bench.shell("input keyevent KEYCODE_WAKEUP")
+            bench.shell("wm dismiss-keyguard")
+            await("the end of the film") { player.isFinishing }
+            assertFalse(onMain { isSounding(player) })
+        } finally {
+            bench.shell("input keyevent KEYCODE_WAKEUP")
+            bench.shell("wm dismiss-keyguard")
+        }
+    }
+
+    @Test fun anotherFilmOpenedRightAfterSleepWaitsForTheGlasses() {
+        val player = start()
+        try {
+            bench.shell("input keyevent KEYCODE_SLEEP")
+            SystemClock.sleep(3_000)
+            bench.panel(null)
+            SystemClock.sleep(PAST_A_MODE_CHANGE_MS)
+            bench.shell("input keyevent KEYCODE_WAKEUP")
+            bench.shell("wm dismiss-keyguard")
+            bench.openFilm("Another film")
+            SystemClock.sleep(2_500)
+            assertFalse("it waits", player.isFinishing || player.isDestroyed)
+            bench.panel(GlassesBench.FLAT)
+            await("the other film on the glasses") { onMain { bench.player()?.let { it.holdsPanel && isSounding(it) } == true } }
+        } finally {
+            bench.shell("input keyevent KEYCODE_WAKEUP")
+            bench.shell("wm dismiss-keyguard")
+        }
+    }
+
     @Test fun aTelevisionDoesNotTakeTheFilmFromTheGlasses() = bench.withOtherScreen {
         val player = start()
         assertEquals("1920x1080", bench.filmOnPanel()?.second)
