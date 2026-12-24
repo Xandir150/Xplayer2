@@ -26,6 +26,8 @@
   switched to 3D.
 - On the phone held upright, a 3D film is shown as one normal picture.
 - A new 2D→3D model now arrives by itself, without an app update.
+- 2D→3D is steadier: the depth no longer flickers with the grain of a film, and black bars no longer
+  take a part of the depth.
 
 ## Screen that stays in place (3DoF)
 

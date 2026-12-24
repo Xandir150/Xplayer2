@@ -100,6 +100,7 @@ import com.teleteh.xplayer2.data.usefulTitle
 import com.teleteh.xplayer2.data.depth.DepthEstimator
 import com.teleteh.xplayer2.data.depth.DepthFrameWorker
 import com.teleteh.xplayer2.data.depth.DepthModelManager
+import com.teleteh.xplayer2.data.depth.PictureBars
 import com.teleteh.xplayer2.data.depth.DepthThermalGovernor
 import com.teleteh.xplayer2.data.glasses.GlassesController
 import com.teleteh.xplayer2.ui.Sbs3dDialog
@@ -343,6 +344,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
     // Timestamp of the depth map most recently pushed to the GL view by the depth tick. Reset on
     // view switches so the (possibly thermally-frozen) latest map is re-sent to the new view.
     private var depthTickLastTs = 0L
+    /** Of the present film, also when its picture moves to another screen. */
+    private val pictureBars = PictureBars()
     // Startup runs off the main thread (GPU model load is slow), so this flags the in-flight
     // phase and drives the remote's "starting…" indicator.
     @Volatile private var depthStarting: Boolean = false
@@ -944,6 +947,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         sourceOpened = false
         // A frame asked for and not yet read belongs to the film that is going.
         activeGlView()?.forgetStill()
+        pictureBars.reset()
         // Detach depth from both render targets before either can receive the next movie.
         stopLazy3d()
         sourceGeneration++
@@ -3021,7 +3025,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         val detector = stereoDetector ?: StereoFrameDetector().also { it.pairExpected = pairExpected(); stereoDetector = it }
         val generation = sourceGeneration
         view.setDepthReadbackIntervalNanos(watchInterval())
-        view.setOnFrameReadbackListener { pixels, w, h, _ ->
+        view.setOnFrameReadbackListener { pixels, w, h, _, _ ->
             if (!watchBusy.compareAndSet(false, true)) return@setOnFrameReadbackListener
             try { watchWorker.execute {
                 val seen = try { if (detector.add(pixels, w, h)) detector.layout else null } finally { watchBusy.set(false) }
@@ -3527,7 +3531,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         getSharedPreferences(LAZY3D_PREFS, MODE_PRIVATE).edit().putInt(LAZY3D_STRENGTH_KEY, next).apply()
         lazy3dDivergence = LAZY3D_DIVERGENCE * lazy3dModelScale * next / 100f
         // A paused film gets no new depth map that would bring the value along.
-        activeGlView()?.setStereoParams(lazy3dDivergence, depthEstimator?.dynamicConvergence ?: 0.5f)
+        activeGlView()?.setStereoParams(lazy3dDivergence, depthWorker?.latest?.convergence ?: 0.5f)
         activeGlView()?.requestRender()
     }
 
@@ -3686,10 +3690,11 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
             depthEstimator = estimator
             depthWorker = worker
             activeGlView()?.setLazy3dStereoEnabled(true)
-            activeGlView()?.setStereoParams(divergence = lazy3dDivergence, convergence = estimator.dynamicConvergence)
-            activeGlView()?.setOnFrameReadbackListener { pixels, w, h, ts ->
+            activeGlView()?.setStereoParams(divergence = lazy3dDivergence, convergence = worker.latest?.convergence ?: 0.5f)
+            activeGlView()?.setPictureBars(pictureBars)
+            activeGlView()?.setOnFrameReadbackListener { pixels, w, h, ts, rect ->
                 // Called on the GL thread when a fresh source snapshot is ready.
-                worker.submit(pixels, w, h, ts)
+                worker.submit(pixels, w, h, ts, rect)
             }
             // Resuming after both eyes showed one picture must not blend in the old scene's depth.
             activeGlView()?.setOnDepthResumedListener { estimator.resetTemporal() }
@@ -3743,24 +3748,22 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
                     (estimator.avgInferenceMs * 1_000_000).toLong()
                 ))
                 maybeHintThermal(thermal)
-                // Push only NEW inferences (latestDepth is a slot, not a queue — it stays set):
+                // Push only NEW inferences (it is a slot, not a queue — it stays set):
                 // re-uploading the same map re-ran the GL bilateral refine pass at 30 Hz for
                 // nothing, and kept the readback→inference loop spinning even while the video
                 // was PAUSED. Gating on the timestamp lets the whole pipeline idle with playback.
-                // Timestamp is read BEFORE the depth: the worker publishes depth-then-ts, so this
-                // order can at worst re-push one map, never record a ts for a map it didn't push.
-                val depthTs = worker.latestDepthTimestampNanos
-                val depth = worker.pollLatestDepth()
-                if (depth != null && depthTs != depthTickLastTs) {
-                    depthTickLastTs = depthTs
+                val latest = worker.latest
+                if (latest != null && latest.timestampNanos != depthTickLastTs) {
+                    depthTickLastTs = latest.timestampNanos
+                    val depth = latest.depth
                     val bytes = ByteArray(depth.size)
                     for (i in depth.indices) {
                         bytes[i] = (depth[i].coerceIn(0f, 1f) * 255f).toInt().toByte()
                     }
-                    activeGlView()?.setDepthMap(bytes, estimator.inputSize, estimator.inputSize)
+                    activeGlView()?.setDepthMap(bytes, estimator.inputSize, estimator.inputSize, latest.rect)
                     // Follow the dynamic convergence (slow-EMA'd subject depth) so the screen
                     // plane stays locked to the subject as scenes change. Two float stores — cheap.
-                    activeGlView()?.setStereoParams(lazy3dDivergence, estimator.dynamicConvergence)
+                    activeGlView()?.setStereoParams(lazy3dDivergence, latest.convergence)
                 }
                 if (++ticks % 60 == 0) {
                     android.util.Log.i("XPlayer2", "Lazy 3D: avg depth inference ${"%.1f".format(estimator.avgInferenceMs)} ms")
@@ -3856,8 +3859,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         val worker = depthWorker
         if (depthEstimator?.isReady() == true && worker != null) {
             v.setLazy3dStereoEnabled(true)
-            v.setStereoParams(divergence = lazy3dDivergence, convergence = depthEstimator?.dynamicConvergence ?: 0.5f)
-            v.setOnFrameReadbackListener { pixels, w, h, ts -> worker.submit(pixels, w, h, ts) }
+            v.setStereoParams(divergence = lazy3dDivergence, convergence = worker.latest?.convergence ?: 0.5f)
+            v.setPictureBars(pictureBars)
+            v.setOnFrameReadbackListener(worker::submit)
             v.setOnDepthResumedListener { depthEstimator?.resetTemporal() }
             // Carry the thermal pacing over (a fresh view defaults to full rate), and re-arm the
             // tick to re-push the latest depth map — with inference throttled/paused there may be
