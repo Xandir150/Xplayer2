@@ -681,8 +681,10 @@ class OuToSbsGlView @JvmOverloads constructor(
             for (p in intArrayOf(program, lazy3dProgram)) {
                 GLES20.glUseProgram(p)
                 GLES20.glUniform1i(GLES20.glGetUniformLocation(p, "uToneMap"), TONE_MAP_UNIT)
+                GLES20.glUniform1i(GLES20.glGetUniformLocation(p, "uNoise"), NOISE_UNIT)
             }
             GLES20.glUseProgram(0)
+            setupDitherNoise()
             toneMapTexture = 0
             appliedColorSource = HdrToneMap.Source.SDR
 
@@ -754,6 +756,23 @@ class OuToSbsGlView @JvmOverloads constructor(
             }
             GLES20.glUseProgram(0)
             android.util.Log.i("OuToSbsGlView", "Colours of the film: $source")
+        }
+
+        /** Nothing else uses its unit, so the noise stays bound for as long as the context lives. */
+        private fun setupDitherNoise() {
+            val tex = IntArray(1)
+            GLES20.glGenTextures(1, tex, 0)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0 + NOISE_UNIT)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex[0])
+            GLES20.glTexImage2D(
+                GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, DitherNoise.SIZE, DitherNoise.SIZE, 0,
+                GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, ByteBuffer.wrap(DitherNoise.pixels())
+            )
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_NEAREST)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_NEAREST)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_REPEAT)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_REPEAT)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         }
 
         private fun setupReadbackFbo() {
@@ -1554,6 +1573,7 @@ class OuToSbsGlView @JvmOverloads constructor(
 }
 
 private const val TONE_MAP_UNIT = 2
+private const val NOISE_UNIT = 3
 
 private fun floatBufferOf(vararg floats: Float): FloatBuffer =
     ByteBuffer.allocateDirect(floats.size * 4)
@@ -1626,17 +1646,11 @@ vec3 forScreen(vec3 c) {
 
 // A triangular-PDF dither of one step of 8 bits. The framebuffer may hold 10 bits, but the link to
 // the glasses and most panels carry 8, and the system need not dither on the way down. Pure black
-// and pure white get no noise, so that black stays off on an OLED panel.
-private const val DITHER_GLSL = """float h21(vec2 p) {
-  vec3 q = fract(vec3(p.xyx) * 0.1031);
-  q += dot(q, q.yzx + 33.33);
-  return fract((q.x + q.y) * q.z);
-}
+// and pure white get no noise, so that black stays off on an OLED panel. The noise itself is read
+// from a texture (DitherNoise): worked out here it was the dearest part of a frame.
+private const val DITHER_GLSL = """uniform mediump sampler2D uNoise;
 vec3 dithered(vec3 c) {
-  vec2 fc = gl_FragCoord.xy;
-  vec3 a = vec3(h21(fc), h21(fc + 11.3), h21(fc + 23.7));
-  vec3 b = vec3(h21(fc + 5.1), h21(fc + 17.9), h21(fc + 31.5));
-  vec3 noise = a + b - 1.0; // triangular PDF in [-1, 1] per channel
+  vec3 noise = texture2D(uNoise, gl_FragCoord.xy / ${DitherNoise.SIZE}.0).rgb * 2.0 - 1.0;
   vec3 room = clamp(min(c, 1.0 - c) * 255.0, 0.0, 1.0);
   return c + noise * room / 255.0;
 }
