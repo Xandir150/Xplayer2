@@ -299,6 +299,7 @@ class PcLinkUdpTest {
         val sentAt = java.util.TreeMap<Long, Long>()
         var next = 0L
         var held = 0
+        var shown = 0L
         var confirmedAt = 0L
         fun frame(n: Long) = cut(if (n == 0L) PcLinkProtocol.FLAG_IDR else 0, n, n, payload(n, 40_000))
         for (step in 0L until 20 * 2_000) {
@@ -331,11 +332,12 @@ class PcLinkUdpTest {
             val due = down.filter { it.first <= now }
             down = down.filter { it.first > now }
             due.forEach { client.take(now, it.second) }
-            while (client.nextPicture(now) != null) Unit
+            while (client.nextPicture(now) != null) shown++
             while (true) { val packet = client.nextPacket(now) ?: break; if (!lost()) up = up + (now + 4_000 to packet) }
         }
         assertEquals(0, held)
         assertTrue("$next", next > 1200)
+        assertTrue("$shown of $next: none was given up", shown >= next - 3)
     }
 
     // ---- probes and reports --------------------------------------------------------------------

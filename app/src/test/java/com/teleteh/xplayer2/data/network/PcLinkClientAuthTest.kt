@@ -658,8 +658,10 @@ class PcLinkClientAuthTest {
                 fun send(kind: Int, text: ByteArray) = sealer.seal(kind, text)!!.let {
                     socket.send(DatagramPacket(it, it.size, packet.socketAddress))
                 }
-                // Anyone can send something there.
-                socket.send(DatagramPacket(ByteArray(40) { 9 }, 40, packet.socketAddress))
+                // Anyone can send something there, with the right number of the session too.
+                for (junk in listOf(ByteArray(40) { 9 }, java.nio.ByteBuffer.allocate(40).put(1).putInt(UDP_ID.toInt()).array())) {
+                    socket.send(DatagramPacket(junk, junk.size, packet.socketAddress))
+                }
                 fun part(n: Int) = udpPicture.copyOfRange(n * PcLinkUdp.PART_LEN, minOf(udpPicture.size, (n + 1) * PcLinkUdp.PART_LEN)).let {
                     send(PcLinkUdp.MEDIA, java.nio.ByteBuffer.allocate(PcLinkUdp.MEDIA_HEADER_LEN + it.size)
                         .put(3).putInt(0).putShort(n.toShort()).putShort(3).putLong(77).put(it).array())
