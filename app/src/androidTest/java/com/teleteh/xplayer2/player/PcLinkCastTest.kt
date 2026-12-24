@@ -20,6 +20,8 @@ import com.teleteh.xplayer2.data.network.PcLinkProtocol
 import com.teleteh.xplayer2.ui.network.PcConnectActivity
 import com.teleteh.xplayer2.ui.pclink.PcLinkRemoteActivity
 import java.io.File
+import java.io.PrintWriter
+import java.io.StringWriter
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -31,6 +33,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -96,18 +99,20 @@ class PcLinkCastTest {
 
     @Test fun aCastWhoseGlassesNeverComeUpEndsAfterItsGrace() {
         panel(null)
+        val launched = SystemClock.elapsedRealtime()
         launch(null)
         await("streaming") { stats()?.link == PcLinkSession.Link.STREAMING }
         val player = player()!!
-        SystemClock.sleep(3_000)
-        assertFalse("the glasses still have time", player.isFinishing)
         await("the end of the cast") { player.isFinishing }
+        val lasted = SystemClock.elapsedRealtime() - launched
+        assertTrue("the glasses had only $lasted ms", lasted >= ExternalPanelPolicy.ENTRY_GRACE_MS)
         await("the goodbye") { pc.last("set_audio")?.optBoolean("enabled", true) == false }
         await("no session") { stats() == null }
     }
 
     @Test fun aCastWithoutGlassesRestsInTheBackgroundAndKeepsItsMute() {
         panel(null)
+        val launched = SystemClock.elapsedRealtime()
         launch(null)
         await("streaming") { stats()?.link == PcLinkSession.Link.STREAMING }
         val session = stats()!!.sessionId
@@ -116,6 +121,9 @@ class PcLinkCastTest {
         shell("input keyevent KEYCODE_HOME")
         await("the link at rest") { pc.openControls == 0 }
         context.getSystemService(ActivityManager::class.java).appTasks.first().moveToFront()
+        // Without glasses the cast ends by itself soon: a slow machine has nothing left to look at.
+        val left = launched + ExternalPanelPolicy.ENTRY_GRACE_MS - SystemClock.elapsedRealtime()
+        assumeTrue("too slow for the grace of a cast", left > 2_500)
         await("streaming again") { pc.sessions == 2 && stats()?.link == PcLinkSession.Link.STREAMING }
         assertEquals(session, stats()!!.sessionId)
         await("the mute told again") { pc.last("set_audio", 2)?.optBoolean("enabled", true) == false }
@@ -224,6 +232,7 @@ class PcLinkCastTest {
         assertEquals("127.0.0.1", connect.getStringExtra(PcConnectActivity.EXTRA_PCLINK_HOST))
         assertEquals(SERVER_ID, connect.getStringExtra(PcConnectActivity.EXTRA_PCLINK_SERVER_ID))
         await("no session") { stats() == null }
+        SystemClock.sleep(1_500)
         assertEquals("a refusal is not retried", 1, pc.sessions)
     }
 
@@ -265,10 +274,18 @@ class PcLinkCastTest {
         await("the sound") { stats()?.audioRateHz == 48_000 }
     }
 
-    /** New frames reach the screen that is up now. */
+    /** New frames are drawn on the glasses, not only handed to some surface. */
     private fun awaitPicture() {
-        val before = stats()?.framesRendered ?: 0L
-        await("a moving picture") { (stats()?.framesRendered ?: 0L) >= before + 5 }
+        await("the picture on the glasses") { onMain { player()?.holdsPanel == true } }
+        val before = drawn()
+        await("a moving picture on the glasses") { drawn() >= before + 5 }
+    }
+
+    /** How many pictures the view that is live now has drawn, as the smoothness script reads it. */
+    private fun drawn(): Long = onMain {
+        val out = StringWriter()
+        player()?.dump("", null, PrintWriter(out), null)
+        Regex("""^pc shown=(\d+)""", RegexOption.MULTILINE).find(out.toString())?.groupValues?.get(1)?.toLong() ?: 0L
     }
 
     private fun launch(serverId: String?) {
