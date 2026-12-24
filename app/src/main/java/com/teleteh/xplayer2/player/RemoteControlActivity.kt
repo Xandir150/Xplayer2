@@ -166,7 +166,7 @@ class RemoteControlActivity : AppCompatActivity(), PlayerRemote {
         setContentView(R.layout.activity_remote_control)
         findViewById<com.teleteh.xplayer2.ui.fold.FoldRemoteLayout>(R.id.foldRemoteRoot).observe(this)
         // Keep the *device* awake for the whole session. The glasses are a DisplayPort output, so
-        // if the phone times out and sleeps, the goggles lose signal and playback dies. This stops
+        // if the phone times out and sleeps, the goggles go dark and the film waits. This stops
         // the OS screen-timeout while the remote is up; the phone can still dim to black (below)
         // and keep feeding the glasses. (Pressing the hardware power button still sleeps the whole
         // device — that's an OS limitation we can't override.)

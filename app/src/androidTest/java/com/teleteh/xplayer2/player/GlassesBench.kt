@@ -1,5 +1,6 @@
 package com.teleteh.xplayer2.player
 
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.PixelFormat
@@ -138,6 +139,9 @@ class GlassesBench(private val first: String? = FLAT) : ExternalResource() {
             SystemClock.sleep(50)
         }
     }
+
+    fun locked(): Boolean = ApplicationProvider.getApplicationContext<Context>()
+        .getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
     fun shell(command: String): String =
         ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command))
