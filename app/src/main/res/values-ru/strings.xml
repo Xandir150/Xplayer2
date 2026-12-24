@@ -242,7 +242,7 @@
     <!-- Сопряжение PC Link: код из 6 цифр и всё вокруг него -->
     <string name="pclink_pair_title">Подключить «%1$s»?</string>
     <string name="pclink_pair_body">Убедитесь, что на компьютере показан такой же код:</string>
-    <string name="pclink_pair_hint">Если коды не совпадают или на компьютере нет кода — нажмите «Отмена».</string>
+    <string name="pclink_pair_hint">Если коды не совпадают или на компьютере нет кода — выберите «Отмена».</string>
     <string name="pclink_pair_code_description">Код сопряжения</string>
     <string name="pclink_pair_accept">Подключить</string>
     <string name="pclink_pairing_progress">Сопряжение…</string>

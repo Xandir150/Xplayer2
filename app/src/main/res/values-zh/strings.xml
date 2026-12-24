@@ -218,7 +218,7 @@
     <!-- PC Link 配对：6 位比对码（SAS）及其相关状态 -->
     <string name="pclink_pair_title">要与“%1$s”配对吗？</string>
     <string name="pclink_pair_body">请确认您的 PC 显示相同的配对码：</string>
-    <string name="pclink_pair_hint">如果配对码不一致，或 PC 上没有出现配对码，请点按“取消”。</string>
+    <string name="pclink_pair_hint">如果配对码不一致，或 PC 上没有出现配对码，请选择“取消”。</string>
     <string name="pclink_pair_code_description">配对码</string>
     <string name="pclink_pair_accept">配对</string>
     <string name="pclink_pairing_progress">正在配对…</string>

@@ -217,7 +217,7 @@
     <!-- PC Link pairing -->
     <string name="pclink_pair_title">\"%1$s\" ile eşleştirilsin mi?</string>
     <string name="pclink_pair_body">PC\'nizde aynı kodun göründüğünden emin olun:</string>
-    <string name="pclink_pair_hint">Kodlar farklıysa veya PC\'de kod görünmüyorsa İptal\'e dokunun.</string>
+    <string name="pclink_pair_hint">Kodlar farklıysa veya PC\'de kod görünmüyorsa İptal\'i seçin.</string>
     <string name="pclink_pair_code_description">Eşleştirme kodu</string>
     <string name="pclink_pair_accept">Eşleştir</string>
     <string name="pclink_pairing_progress">Eşleştiriliyor…</string>

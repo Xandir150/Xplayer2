@@ -219,7 +219,7 @@
     <!-- Emparejamiento de PC Link: el código de comparación de 6 dígitos (SAS) y sus estados -->
     <string name="pclink_pair_title">¿Emparejar con «%1$s»?</string>
     <string name="pclink_pair_body">Compruebe que su PC muestra el mismo código:</string>
-    <string name="pclink_pair_hint">Si los códigos no coinciden, o no aparece ningún código en el PC, toque Cancelar.</string>
+    <string name="pclink_pair_hint">Si los códigos no coinciden, o no aparece ningún código en el PC, elija Cancelar.</string>
     <string name="pclink_pair_code_description">Código de emparejamiento</string>
     <string name="pclink_pair_accept">Emparejar</string>
     <string name="pclink_pairing_progress">Emparejando…</string>
