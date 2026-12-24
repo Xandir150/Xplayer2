@@ -3,6 +3,8 @@ package com.teleteh.xplayer2.player
 import android.app.ActivityManager
 import android.app.Instrumentation
 import android.content.Intent
+import android.os.Build
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import androidx.media3.common.util.UnstableApi
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -11,6 +13,8 @@ import androidx.media3.ui.PlayerView
 import com.teleteh.xplayer2.R
 import com.teleteh.xplayer2.data.network.PcLinkPairingStore
 import com.teleteh.xplayer2.data.network.PcLinkProtocol
+import com.teleteh.xplayer2.data.network.PcPadOffer
+import com.teleteh.xplayer2.data.network.PcPadState
 import com.teleteh.xplayer2.ui.network.PcConnectActivity
 import com.teleteh.xplayer2.ui.pclink.PcLinkRemoteActivity
 import java.net.InetAddress
@@ -144,6 +148,74 @@ class PcLinkCastTest {
         onMain { PcLinkSession.setAudioToGlasses(true) }
         await("set_audio true") { pc.last("set_audio")?.optBoolean("enabled", false) == true }
         await("sound again") { stats()?.audioRateHz == 48_000 }
+    }
+
+    /**
+     * A controller as the kernel shows an Xbox one, all the way to the PC. The offer is made here,
+     * because the real one comes only over an encrypted link, which this PC does not speak.
+     */
+    @Test fun aGameControllerPlaysOnThePc() {
+        assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+        start()
+        await("the remote") { resumed(PcLinkRemoteActivity.currentInstance) }
+        onMain { PcLinkSession.pads()!!.onConfig(PcPadOffer(4, rumble = true)) }
+        VirtualPad(instrumentation).use { pad ->
+            await("the controller") { pc.input("ga").lastOrNull()?.optString("kind") == "xbox360" }
+            await("its state") { pc.input("g").isNotEmpty() }
+            fun state() = pc.input("g").last()
+
+            pad.send(VirtualPad.KEY, VirtualPad.B, 1)
+            await("B held") { state().getInt("b") == PcPadState.B }
+            val held = pc.input("g").size
+            await("B repeated") { pc.input("g").size >= held + 3 }
+            assertEquals(PcPadState.B, state().getInt("b"))
+            pad.send(VirtualPad.KEY, VirtualPad.B, 0)
+            await("B let go") { state().getInt("b") == 0 }
+
+            pad.send(VirtualPad.AXIS, VirtualPad.Y, -32768)
+            await("the stick up") { state().getInt("ly") > 32_000 }
+            // The link goes while the game is played: B is still not Back.
+            pc.silent = true
+            pc.drop()
+            await("a second connection") { pc.sessions >= 2 }
+            pad.send(VirtualPad.KEY, VirtualPad.B, 1)
+            pad.send(VirtualPad.KEY, VirtualPad.B, 0)
+            SystemClock.sleep(1_000)
+            assertTrue(resumed(PcLinkRemoteActivity.currentInstance))
+            assertNotNull(stats())
+            pc.silent = false
+            pc.drop()
+            await("a third connection") { pc.sessions >= 3 }
+            await("streaming again") { stats()?.link == PcLinkSession.Link.STREAMING }
+
+            onMain { PcLinkSession.pads()!!.onConfig(PcPadOffer(4, rumble = true)) }
+            pad.send(VirtualPad.AXIS, VirtualPad.Y, -20000)
+            await("the stick again") { state().getInt("ly") in 19_000..21_000 }
+            onMain { PcLinkRemoteActivity.currentInstance!!.onWindowFocusChanged(false) }
+            await("everything let go") { state().getInt("ly") == 0 }
+        }
+        await("the controller gone") { pc.input("gx").isNotEmpty() }
+    }
+
+    /** The same axes from a maker Android has no layout for. */
+    @Test fun aControllerWithoutALayoutHasItsTriggersAndSticksInPlace() {
+        assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+        start()
+        await("the remote") { resumed(PcLinkRemoteActivity.currentInstance) }
+        onMain { PcLinkSession.pads()!!.onConfig(PcPadOffer(4, rumble = true)) }
+        VirtualPad(instrumentation, vendor = 0x1234, product = 0x5678).use { pad ->
+            await("the controller") { pc.input("ga").lastOrNull()?.optString("kind") == "generic" }
+            fun state() = pc.input("g").last()
+            pad.send(VirtualPad.AXIS, VirtualPad.Y, -32768)
+            await("the left stick") { state().getInt("ly") > 32_000 }
+            assertEquals(0 to 0, state().getInt("lt") to state().getInt("rt"))
+            pad.send(VirtualPad.AXIS, VirtualPad.LEFT_TRIGGER, 255)
+            await("the left trigger") { state().getInt("lt") == 255 }
+            assertEquals(0 to 0, state().getInt("rx") to state().getInt("rt"))
+            pad.send(VirtualPad.AXIS, VirtualPad.RIGHT_X, 32767)
+            await("the right stick") { state().getInt("rx") > 32_000 }
+            assertEquals(255, state().getInt("lt"))
+        }
     }
 
     @Test fun disconnectHandsThePcItsSpeakersBack() {
@@ -290,6 +362,8 @@ class PcLinkCastTest {
 
         @Volatile var forgotPhone = false
         @Volatile var dropAtChallenge = false
+        /** Takes the connection and says nothing. */
+        @Volatile var silent = false
         @Volatile var sessions = 0
         @Volatile var videoConnections = 0
 
@@ -323,6 +397,12 @@ class PcLinkCastTest {
 
         fun last(type: String, session: Int? = null): JSONObject? = all(type, session).lastOrNull()
 
+        /** The input events of one kind, in the order they came. */
+        fun input(kind: String): List<JSONObject> = all("input").flatMap { batch ->
+            val events = batch.getJSONArray("ev")
+            (0 until events.length()).map(events::getJSONObject).filter { it.optString("t") == kind }
+        }
+
         /** Both connections at once, as when the network goes. */
         fun drop() = (controls + videos).forEach { runCatching { it.close() } }
 
@@ -348,7 +428,7 @@ class PcLinkCastTest {
                 val message = JSONObject(lines.readLine() ?: return)
                 heard += session to message
                 when (message.optString("type")) {
-                    "hello" -> if (!forgotPhone && !dropAtChallenge) socket.say(config(audio = true))
+                    "hello" -> if (!forgotPhone && !dropAtChallenge && !silent) socket.say(config(audio = true))
                     "auth_challenge" ->
                         if (dropAtChallenge) return socket.close()
                         else socket.say(JSONObject().put("type", "auth_fail").put("reason", "unknown_client"))
@@ -367,6 +447,49 @@ class PcLinkCastTest {
 
         private fun Socket.say(message: JSONObject) = synchronized(this) {
             getOutputStream().write((message.toString() + "\n").toByteArray())
+        }
+    }
+
+    /** A controller with the buttons and axes of the kernel's Xbox driver, made by the shell's own tool. */
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.S)
+    private class VirtualPad(instrumentation: Instrumentation, vendor: Int = 0x045e, product: Int = 0x028e) :
+        AutoCloseable {
+        private val pipes = instrumentation.uiAutomation.executeShellCommandRw("uinput -")
+        private val tool = ParcelFileDescriptor.AutoCloseOutputStream(pipes[1])
+
+        init {
+            val keys = listOf(304, 305, 307, 308, 310, 311, 314, 315, 316, 317, 318)
+            val axes = listOf(0, 1, 2, 3, 4, 5, 16, 17)
+            say(
+                """{"id":1,"command":"register","name":"Test pad","vid":$vendor,"pid":$product,"bus":"usb","configuration":[
+                    {"type":100,"data":[1,3]},{"type":101,"data":$keys},{"type":103,"data":$axes}],"abs_info":[""" +
+                    axes.joinToString(",") { code ->
+                        val (from, to) = when (code) { 2, 5 -> 0 to 255; 16, 17 -> -1 to 1; else -> -32768 to 32767 }
+                        """{"code":$code,"info":{"value":0,"minimum":$from,"maximum":$to,"fuzz":0,"flat":0,"resolution":0}}"""
+                    } + "]}"
+            )
+        }
+
+        fun send(type: Int, code: Int, value: Int) =
+            say("""{"id":1,"command":"inject","events":[$type,$code,$value,0,0,0]}""")
+
+        private fun say(line: String) {
+            tool.write((line + "\n").toByteArray())
+            tool.flush()
+        }
+
+        override fun close() {
+            tool.close()
+            pipes[0].close()
+        }
+
+        companion object {
+            const val KEY = 1
+            const val AXIS = 3
+            const val B = 305
+            const val Y = 1
+            const val LEFT_TRIGGER = 2
+            const val RIGHT_X = 3
         }
     }
 

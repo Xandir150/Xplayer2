@@ -105,6 +105,7 @@ class PcLinkRemoteActivity : AppCompatActivity() {
     private lateinit var tvSurfaceHint: TextView
 
     private lateinit var inputSurface: PcLinkInputSurface
+    private val gamepads by lazy { PcLinkGamepads(this) { PcLinkSession.pads() } }
     private lateinit var textInput: PcTextInputView
 
     /**
@@ -314,9 +315,7 @@ class PcLinkRemoteActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this) {
             // A black screen swallows every other input and turns it into a wake (see
             // [dispatchTouchEvent] and [dispatchKeyEvent]); Back must not be the exception that
-            // tears the cast down instead. It cannot reuse those guards: at targetSdk 35+ the
-            // platform intercepts Back before the view tree and routes it straight here, so
-            // dispatchKeyEvent is never consulted for it.
+            // tears the cast down instead.
             if (dim.isDimmed) {
                 haptics.tick()
                 dim.wake()
@@ -443,6 +442,7 @@ class PcLinkRemoteActivity : AppCompatActivity() {
             onTap = { haptics.tick() },
             onDragStart = { haptics.heavy() }
         )
+        gamepads.start()
 
         // The IME's landing place. Built here rather than in the layout because it is a mechanism,
         // not a control: it is never seen and nothing navigates to it.
@@ -981,7 +981,12 @@ class PcLinkRemoteActivity : AppCompatActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
+        gamepads.onMotion(event) || super.dispatchGenericMotionEvent(event)
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Before the dark screen's own rule: a game is played with the phone dark.
+        if (gamepads.onKey(event)) return true
         // The D-pad equivalent: without this, a TV box with no touchscreen would dim after 5 s and
         // navigation would look frozen.
         if (event.action == KeyEvent.ACTION_DOWN) {
@@ -1017,6 +1022,7 @@ class PcLinkRemoteActivity : AppCompatActivity() {
         // Focus can be reported before the views exist on a window that never finished coming up.
         if (!::inputSurface.isInitialized) return
         if (!hasFocus) {
+            gamepads.rest()
             inputSurface.releaseHeld()
         } else {
             syncPointerCapture()
@@ -1042,6 +1048,7 @@ class PcLinkRemoteActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        gamepads.rest()
         // Whatever this pad is holding on the PC goes with it. The session survives a pause — the
         // desktop is still on the glasses — so nothing on the PC would otherwise let go, and a Ctrl
         // held at the moment a call came in would turn every later keystroke on that computer into
@@ -1060,6 +1067,7 @@ class PcLinkRemoteActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        gamepads.stop()
         glassesSheet.drop()
         if (currentInstance === this) currentInstance = null
     }
@@ -1077,6 +1085,8 @@ class PcLinkRemoteActivity : AppCompatActivity() {
             leave()
             return
         }
+        // The session may be another one than a second ago.
+        gamepads.sync()
         applyStats(stats)
     }
 

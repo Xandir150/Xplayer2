@@ -153,6 +153,9 @@ object PcLinkSession {
          */
         fun pcLinkInput(): com.teleteh.xplayer2.data.network.PcLinkInputSender? = null
 
+        /** The game controllers of this host's session, or null when it has none. */
+        fun pcLinkPads(): com.teleteh.xplayer2.data.network.PcLinkPads? = null
+
         /**
          * The 3D-slider path of this host's session (`protocol.md` §2.20.3), or null when it has
          * none. Handed out like [pcLinkInput] and for the same reason: a drag is a stream of values,
@@ -205,6 +208,9 @@ object PcLinkSession {
      * asking, and nothing that can be sent once it answers null.
      */
     fun input(): com.teleteh.xplayer2.data.network.PcLinkInputSender? = liveHost()?.first?.pcLinkInput()
+
+    /** Where the phone's game controllers go in the live session, or null when there is none. */
+    fun pads(): com.teleteh.xplayer2.data.network.PcLinkPads? = liveHost()?.first?.pcLinkPads()
 
     /**
      * The live session's 3D-slider path (§2.20.3), or null when there is no session. Whether there is

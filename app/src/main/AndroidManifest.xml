@@ -308,8 +308,10 @@
         <!-- PC Link's own remote, brought up where the film player brings up its one. Same
              adaptive-and-singleTop shape: it is a thing you hold, and a second copy of it must
              not stack up behind the first. -->
+        <!-- Back has to reach the screen as a key: on some game controllers it is a button of the game. -->
         <activity
             android:name=".ui.pclink.PcLinkRemoteActivity"
+            android:enableOnBackInvokedCallback="false"
             android:exported="false"
             android:screenOrientation="portrait"
             android:launchMode="singleTop"

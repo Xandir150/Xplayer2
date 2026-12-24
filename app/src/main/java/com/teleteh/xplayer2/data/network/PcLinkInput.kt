@@ -75,7 +75,8 @@ object PcLinkInputProtocol {
     val CLIENT_OFFER = PcInputOffer(
         pointer = listOf(POINTER_REL, POINTER_ABS),
         keys = listOf(KEYS_HID, KEYS_TEXT, KEYS_MEDIA),
-        wheel = true
+        wheel = true,
+        pads = PcPadOffer(PcLinkPads.MOST, rumble = true)
     )
 
     /**
@@ -321,6 +322,33 @@ sealed class PcInputEvent {
             sb.append("{\"t\":\"c\",\"u\":").append(u).append(",\"d\":").append(d).append('}')
         }
     }
+
+    /** The whole state of game controller [i]. The first one plugs it in on the PC. */
+    data class Pad(val i: Int, val state: PcPadState) : PcInputEvent() {
+        override fun appendTo(sb: StringBuilder) {
+            sb.append("{\"t\":\"g\",\"i\":").append(i)
+                .append(",\"b\":").append(state.buttons)
+                .append(",\"lt\":").append(state.leftTrigger).append(",\"rt\":").append(state.rightTrigger)
+                .append(",\"lx\":").append(state.leftX).append(",\"ly\":").append(state.leftY)
+                .append(",\"rx\":").append(state.rightX).append(",\"ry\":").append(state.rightY).append('}')
+        }
+    }
+
+    /** What controller [i] is ([PcPadKind]). Comes before its first [Pad]. */
+    data class PadKind(val i: Int, val kind: String) : PcInputEvent() {
+        override fun appendTo(sb: StringBuilder) {
+            sb.append("{\"t\":\"ga\",\"i\":").append(i).append(",\"kind\":")
+            PcLinkInputProtocol.appendJsonString(sb, kind)
+            sb.append('}')
+        }
+    }
+
+    /** Controller [i] is gone. */
+    data class PadGone(val i: Int) : PcInputEvent() {
+        override fun appendTo(sb: StringBuilder) {
+            sb.append("{\"t\":\"gx\",\"i\":").append(i).append('}')
+        }
+    }
 }
 
 /**
@@ -334,7 +362,9 @@ sealed class PcInputEvent {
 data class PcInputOffer(
     val pointer: List<String>,
     val keys: List<String>,
-    val wheel: Boolean
+    val wheel: Boolean,
+    /** Game controllers, or null from a server that knows nothing about them. */
+    val pads: PcPadOffer? = null
 ) {
     val hasRelative: Boolean get() = pointer.contains(PcLinkInputProtocol.POINTER_REL)
     val hasAbsolute: Boolean get() = pointer.contains(PcLinkInputProtocol.POINTER_ABS)
@@ -349,6 +379,7 @@ data class PcInputOffer(
         .put("pointer", JSONArray().also { a -> pointer.forEach(a::put) })
         .put("keys", JSONArray().also { a -> keys.forEach(a::put) })
         .put("wheel", wheel)
+        .also { obj -> pads?.let { obj.put("pads", it.toJson()) } }
 
     companion object {
         /**
@@ -366,7 +397,8 @@ data class PcInputOffer(
             return PcInputOffer(
                 pointer = strings(obj.optJSONArray("pointer")),
                 keys = strings(obj.optJSONArray("keys")),
-                wheel = obj.optBoolean("wheel", false)
+                wheel = obj.optBoolean("wheel", false),
+                pads = PcPadOffer.parse(obj.opt("pads"))
             )
         }
 
