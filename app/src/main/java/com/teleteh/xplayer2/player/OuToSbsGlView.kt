@@ -22,6 +22,7 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import com.teleteh.xplayer2.data.glasses.isXrealBeam
+import com.teleteh.xplayer2.data.network.PcLinkPacking
 import javax.microedition.khronos.egl.EGL10
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.egl.EGLDisplay
@@ -250,6 +251,12 @@ class OuToSbsGlView @JvmOverloads constructor(
      */
     fun setSourceIsSbs(enabled: Boolean) {
         renderer.sourceIsSbs.set(enabled)
+        requestRender()
+    }
+
+    /** What the PC says about the pair it casts; only [RESIZE_MODE_SOURCE_ASPECT] uses it. */
+    fun setCastPacking(packing: PcLinkPacking?) {
+        renderer.castPacking = packing
         requestRender()
     }
 
@@ -591,6 +598,8 @@ class OuToSbsGlView @JvmOverloads constructor(
         @Volatile private var resizeMode: Int = 0
         /** See [SourceLayoutRule.namesFullPair]. */
         @Volatile var namedFullPair = false
+        /** What the PC says about its pair, null when it does not say or this is not a cast. */
+        @Volatile var castPacking: PcLinkPacking? = null
         @Volatile private var videoAspectRatio: Float = 16f / 9f
         // The same size in pixels, for [RESIZE_MODE_SOURCE_ASPECT]'s exact-integer fit
         // ([PcLinkFrameLayout]); 16:9 until told, like the ratio above, so the two never disagree.
@@ -1469,7 +1478,7 @@ class OuToSbsGlView @JvmOverloads constructor(
          * right half.
          */
         private fun castRect(viewport: IntArray, sbs: Boolean, eye: Int): FitRect {
-            val r = PcLinkFrameLayout.eyeRects(videoWidth, videoHeight, sbs, viewport[2], viewport[3])[eye]
+            val r = PcLinkFrameLayout.eyeRects(videoWidth, videoHeight, sbs, viewport[2], viewport[3], castPacking)[eye]
             return FitRect(viewport[0] + r.x, viewport[1] + r.y, r.width, r.height)
         }
 

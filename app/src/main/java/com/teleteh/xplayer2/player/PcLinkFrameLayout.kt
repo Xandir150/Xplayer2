@@ -1,5 +1,7 @@
 package com.teleteh.xplayer2.player
 
+import com.teleteh.xplayer2.data.network.PcLinkPacking
+
 /**
  * Where a PC Link frame lands on the panel, in pixels. Pure — no GL, no Android types — so the
  * rule is checked on the JVM rather than discovered in the glasses.
@@ -18,10 +20,10 @@ package com.teleteh.xplayer2.player
  *   half to its own *pixel* aspect instead is what put a square-ish desktop in each eye
  *   (issue #13): a 16:9 desktop fills its eye at either width, a 16:10 one keeps its shape.
  *
- * The one misread, known and accepted: a desktop already wider than 2.5:1 (a 32:9
- * super-ultrawide) cast at half width is a frame shaped like a full-width pair, and is drawn as
- * one — two 16:9 eyes, the desktop squeezed into each. That is the price of the layout not being
- * on the wire; the day `config` carries it, [eyeShape] is where it plugs in.
+ * A server that names the packing (`config.packing`) is believed instead. For the others there is
+ * one misread, known and accepted: a desktop already wider than 2.5:1 (a 32:9 super-ultrawide) cast
+ * at half width is a frame shaped like a full-width pair, and is drawn as one — two 16:9 eyes, the
+ * desktop squeezed into each.
  */
 object PcLinkFrameLayout {
 
@@ -49,11 +51,12 @@ object PcLinkFrameLayout {
         frameHeight: Int,
         sbs: Boolean,
         panelWidth: Int,
-        panelHeight: Int
+        panelHeight: Int,
+        packing: PcLinkPacking? = null
     ): List<Rect> {
         if (!sbs) return listOf(fit(frameWidth, frameHeight, panelWidth, panelHeight))
         val eyeWidth = panelWidth / 2
-        val desktop = eyeShape(frameWidth, frameHeight)
+        val desktop = eyeShape(frameWidth, frameHeight, packing)
         val left = fit(desktop.width, desktop.height, eyeWidth, panelHeight)
         return listOf(left, left.copy(x = left.x + eyeWidth))
     }
@@ -69,8 +72,8 @@ object PcLinkFrameLayout {
     }
 
     /**
-     * The shape of the desktop one eye of a packed pair sees — the frame's layout, read off its
-     * width, since the protocol does not say.
+     * The shape of the desktop one eye of a packed pair sees: from [packing] when the server names
+     * it, else read off the frame's width.
      *
      * A frame at least as wide as the stereo panel's 2.5:1 — the same threshold, deliberately,
      * as [VirtualDesktopMath.panelIsStereo], so the app has one notion of "two eyes wide", not
@@ -79,9 +82,14 @@ object PcLinkFrameLayout {
      * shape: the squeezed eye stretched back out. See the class doc for the one shape this
      * misreads.
      */
-    fun eyeShape(frameWidth: Int, frameHeight: Int): Shape =
-        if (VirtualDesktopMath.panelIsStereo(frameWidth, frameHeight)) Shape(frameWidth / 2, frameHeight)
-        else Shape(frameWidth, frameHeight)
+    fun eyeShape(frameWidth: Int, frameHeight: Int, packing: PcLinkPacking? = null): Shape {
+        val full = when (packing) {
+            PcLinkPacking.FULL -> true
+            PcLinkPacking.HALF -> false
+            null -> VirtualDesktopMath.panelIsStereo(frameWidth, frameHeight)
+        }
+        return Shape(if (full) frameWidth / 2 else frameWidth, frameHeight)
+    }
 
     /**
      * [frameWidth]×[frameHeight] fitted inside [panelWidth]×[panelHeight] at its own aspect and

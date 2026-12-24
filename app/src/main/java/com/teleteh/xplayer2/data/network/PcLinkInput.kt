@@ -176,10 +176,11 @@ object PcLinkInputProtocol {
      * An `sbs` stream is a double-width frame carrying left|right, and what the viewer sees — and
      * what a coordinate is a fraction of — is one of them. Getting this wrong halves or doubles
      * every horizontal position, which looks like a cursor that tracks at the wrong speed rather
-     * than like a bug in a coordinate map.
+     * than like a bug in a coordinate map. A pair the server names half-width is the exception: its
+     * eyes are squeezed, and stretched back out each has the width of the whole frame.
      */
     fun contentWidthOf(config: PcLinkStreamConfig): Int =
-        if (config.isSbs) config.width / 2 else config.width
+        if (config.isSbs && config.packing != PcLinkPacking.HALF) config.width / 2 else config.width
 
     /**
      * Scales a normalized delta into the units a *sender* thinks in — the inverse of the server's

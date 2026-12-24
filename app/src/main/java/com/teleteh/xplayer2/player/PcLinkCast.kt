@@ -22,6 +22,7 @@ import com.teleteh.xplayer2.data.network.PcDepthState
 import com.teleteh.xplayer2.data.network.PcLinkAuth
 import com.teleteh.xplayer2.data.network.PcLinkClient
 import com.teleteh.xplayer2.data.network.PcLinkDepthSender
+import com.teleteh.xplayer2.data.network.PcLinkInputProtocol
 import com.teleteh.xplayer2.data.network.PcLinkInputSender
 import com.teleteh.xplayer2.data.network.PcLinkPairingCrypto
 import com.teleteh.xplayer2.data.network.PcLinkPairingStore
@@ -569,7 +570,7 @@ internal class PcLinkCast(
         }
         screen.presentation?.desktopView?.let { desktop ->
             pcConfig?.let { c -> desktop.setCanvas(c.canvasAngularWidthDeg, c.canvasDistanceM) }
-            desktop.setSourceIsSbs(sourceIsSbs)
+            desktop.setSourceIsSbs(sourceIsSbs, pcConfig?.packing)
             // What the panel is, which is a different question from how the stream is packed:
             // glasses sitting in 2D are an ordinary flat display and must be drawn once.
             desktop.setPanelIsStereo(stereoPanel)
@@ -596,6 +597,7 @@ internal class PcLinkCast(
         // A side-by-side pair gets the same treatment per eye, once the desktop's shape has been
         // read back off the frame: the server packs the pair at the desktop's own width as
         // readily as at twice it and announces both as "sbs" — see PcLinkFrameLayout.
+        v.setCastPacking(pcConfig?.packing)
         v.updateResizeMode(RESIZE_MODE_SOURCE_ASPECT)
         if (pcVideoWidth > 0 && pcVideoHeight > 0) {
             v.updateVideoAspectRatio(pcVideoWidth, pcVideoHeight)
@@ -753,6 +755,7 @@ internal class PcLinkCast(
             width = pcConfig?.width ?: 0,
             height = pcConfig?.height ?: 0,
             stereo = pcConfig?.stereo,
+            contentWidth = pcConfig?.let(PcLinkInputProtocol::contentWidthOf) ?: 0,
             audioRateHz = audio?.format?.rate ?: 0,
             audioChannels = audio?.format?.channels ?: 0,
             audioBufferedMs = buffer?.bufferedMs ?: 0,
@@ -883,7 +886,7 @@ internal class PcLinkCast(
             android.util.Log.i(
                 "XPlayer2",
                 "PC Link config: ${config.mime} ${config.width}x${config.height}@${config.fps} " +
-                    "${config.stereo} audio=${config.audio?.let { "${it.codec} ${it.rate}/${it.channels}" } ?: "none"}"
+                    "${config.stereo} packing=${config.packing?.wire ?: "none"} audio=${config.audio?.let { "${it.codec} ${it.rate}/${it.channels}" } ?: "none"}"
             )
         }
 

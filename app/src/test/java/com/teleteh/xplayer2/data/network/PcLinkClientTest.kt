@@ -386,6 +386,19 @@ class PcLinkClientTest {
     }
 
     @Test
+    fun `takes the packing of a pair only when it is said and known`() {
+        fun packing(extra: String, stereo: String = "sbs") =
+            (PcLinkProtocol.parseControlLine(configLine(stereo = stereo, extra = extra)) as PcControlMessage.Config)
+                .config.packing
+
+        assertEquals(PcLinkPacking.FULL, packing(""","packing":"full""""))
+        assertEquals(PcLinkPacking.HALF, packing(""","packing":"half""""))
+        assertNull(packing(""))
+        for (odd in listOf("\"quarter\"", "\"\"", "null", "2", "{}")) assertNull(odd, packing(""","packing":$odd"""))
+        assertNull("a flat desktop has none", packing(""","packing":"half"""", stereo = "mono"))
+    }
+
+    @Test
     fun `ignores unknown message types`() {
         assertSame(
             PcControlMessage.Unknown,

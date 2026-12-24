@@ -1,5 +1,6 @@
 package com.teleteh.xplayer2.player
 
+import com.teleteh.xplayer2.data.network.PcLinkPacking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -81,6 +82,10 @@ class VirtualDesktopMathTest {
         assertEquals(3840f / 1080f, VirtualDesktopMath.contentAspect(3840, 1080, sbs = false), eps)
         // Unknown size falls back to 16:9 rather than dividing by zero.
         assertEquals(16f / 9f, VirtualDesktopMath.contentAspect(0, 0, sbs = true), eps)
+        // A server that names its pair: squeezed eyes have the shape of the frame.
+        assertEquals(16f / 9f, VirtualDesktopMath.contentAspect(1920, 1080, true, PcLinkPacking.HALF), eps)
+        assertEquals(16f / 9f, VirtualDesktopMath.contentAspect(3840, 1080, true, PcLinkPacking.FULL), eps)
+        assertEquals(16f / 9f, VirtualDesktopMath.contentAspect(1920, 1080, false, PcLinkPacking.HALF), eps)
     }
 
     @Test

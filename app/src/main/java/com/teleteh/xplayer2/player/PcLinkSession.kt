@@ -63,6 +63,8 @@ object PcLinkSession {
         val height: Int,
         /** `sbs` or `mono` — how the server packs the stream. */
         val stereo: String?,
+        /** The width of the desktop one eye sees, see `PcLinkInputProtocol.contentWidthOf`. */
+        val contentWidth: Int,
         /** Sample rate of the PC's sound as we are playing it, or 0 when no sound is arriving. */
         val audioRateHz: Int,
         val audioChannels: Int,

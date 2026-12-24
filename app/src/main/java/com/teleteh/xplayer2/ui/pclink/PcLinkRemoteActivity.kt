@@ -675,9 +675,8 @@ class PcLinkRemoteActivity : AppCompatActivity() {
      */
     private fun desktopContentSize(): Pair<Int, Int>? {
         val stats = PcLinkSession.stats() ?: return null
-        if (stats.width <= 0 || stats.height <= 0) return null
-        val width = if (stats.stereo == PC_STEREO_SBS) stats.width / 2 else stats.width
-        return width to stats.height
+        if (stats.contentWidth <= 0 || stats.height <= 0) return null
+        return stats.contentWidth to stats.height
     }
 
     /** What the pad does right now, in the faint line under it. */
@@ -1410,8 +1409,6 @@ class PcLinkRemoteActivity : AppCompatActivity() {
 
         // Same store and key the PC-Mirror tab used for this door, so a user who opened it there
         // finds it open here.
-        /** `config.stereo` for a packed left|right frame — the case an absolute tap must halve. */
-        private const val PC_STEREO_SBS = "sbs"
 
         private const val PREFS = "pc_mirror"
         private const val PREF_DETAILS_OPEN = "details_open"

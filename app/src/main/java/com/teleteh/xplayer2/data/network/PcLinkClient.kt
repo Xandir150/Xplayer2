@@ -114,6 +114,20 @@ data class PcAudioFormat(
         if (bytesPerSecond == 0) 0 else (bytes.toLong() * 1000L / bytesPerSecond).toInt()
 }
 
+/** `config.packing`: how the two eyes of an `"sbs"` frame are packed. */
+enum class PcLinkPacking(val wire: String) {
+    /** Each eye has its full width: the desktop is half the frame. */
+    FULL("full"),
+
+    /** Both eyes are squeezed into the desktop's own width: the desktop has the frame's shape. */
+    HALF("half");
+
+    companion object {
+        fun of(wire: String): PcLinkPacking? =
+            wire.trim().lowercase().let { name -> entries.firstOrNull { it.wire == name } }
+    }
+}
+
 /**
  * The server's `config` message: the format of the video stream that follows, the geometry of the
  * virtual canvas, and the one-shot [videoToken] admitting our video connection.
@@ -147,7 +161,13 @@ data class PcLinkStreamConfig(
      * silently retract it — which also means its *disappearance* from a later `config` is the
      * operator switching input off, and is acted on as such.
      */
-    val input: PcInputOffer? = null
+    val input: PcInputOffer? = null,
+    /**
+     * How a side-by-side pair is packed, or null when the server does not say (every server before
+     * the field) or says something this app does not know. Null keeps the guess from the frame's
+     * shape. Only ever set with `"sbs"`.
+     */
+    val packing: PcLinkPacking? = null
 ) {
     val isSbs: Boolean get() = stereo == PcLinkProtocol.STEREO_SBS
 }
@@ -473,7 +493,8 @@ object PcLinkProtocol {
             // Absent is the default and means "no input" — never an error, and never a reason to
             // refuse the `config` that carries the picture (§2.19.1, and the same reasoning as
             // `audio`: a capability that fails to negotiate must not take the desktop down).
-            input = PcInputOffer.parse(obj.optJSONObject("input"))
+            input = PcInputOffer.parse(obj.optJSONObject("input")),
+            packing = if (stereo == STEREO_SBS) PcLinkPacking.of(obj.optString("packing")) else null
         )
     }
 
