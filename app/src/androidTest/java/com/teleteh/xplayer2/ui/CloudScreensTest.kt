@@ -78,10 +78,13 @@ class CloudScreensTest {
     @After fun tearDown() {
         instrumentation.runOnMainSync { screens().forEach { it.finish() } }
         // Or the next test would read the rows of the screen that is going away.
-        await("the screens to close") { screens().isEmpty() }
-        instrumentation.removeMonitor(player)
-        CloudHttp.open = realOpen
-        forget()
+        try {
+            await("the screens to close") { screens().isEmpty() }
+        } finally {
+            instrumentation.removeMonitor(player)
+            CloudHttp.open = realOpen
+            forget()
+        }
     }
 
     // ----- Yandex Disk -----
