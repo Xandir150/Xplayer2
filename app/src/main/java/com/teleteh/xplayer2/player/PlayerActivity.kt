@@ -837,7 +837,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         playerView.findViewById<View>(androidx.media3.ui.R.id.exo_controller)
             ?.let(com.teleteh.xplayer2.ui.util.TvFocus::applyToButtons)
         playerView.findViewById<androidx.media3.ui.DefaultTimeBar>(androidx.media3.ui.R.id.exo_progress)?.let {
-            it.foreground = androidx.core.content.ContextCompat.getDrawable(this, R.drawable.seek_focus_ring)
+            it.foreground = ContextCompat.getDrawable(this, R.drawable.seek_focus_ring)
             // The default step is a twentieth of the film: four minutes at a press.
             it.setKeyTimeIncrement(SEEK_BAR_KEY_STEP_MS)
         }
@@ -2258,7 +2258,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         }
         val intent = Intent(this, PlaybackService::class.java)
         try {
-            // ContextCompat routes to startForegroundService() on API 26+ (PlaybackService
+            // This is startForegroundService() (PlaybackService
             // promotes ITSELF in onStartCommand, inside the 5s window, even if this bind never
             // connects) — plain startService() here used to throw
             // BackgroundServiceStartNotAllowedException / "app is in background" because this is
@@ -2268,7 +2268,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
             // ForegroundServiceStartNotAllowedException) — if so, playback on the external
             // display continues regardless (the service only owns the persistent notification,
             // not the ExoPlayer instance), we just skip the notification rather than crash.
-            ContextCompat.startForegroundService(this, intent)
+            PlaybackService.start(this)
             serviceStartRequested = true
             // Track the bind REQUEST, not just the connect: unbinding must happen for any
             // successful bindService() call even if onServiceConnected never fired (activity
@@ -2289,7 +2289,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
             // We started the (now-foreground) service but never got a binder to stopSelf()
             // through — covers both "bind still pending" and "bindService returned false".
             // Without this the service and its notification would outlive the player.
-            try { stopService(Intent(this, PlaybackService::class.java)) } catch (_: Throwable) { }
+            try { PlaybackService.stop(this) } catch (_: Throwable) { }
         }
         serviceStartRequested = false
         serviceBindRequested = false

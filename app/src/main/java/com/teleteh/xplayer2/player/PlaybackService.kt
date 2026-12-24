@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Binder
@@ -30,6 +31,29 @@ class PlaybackService : Service() {
         const val NOTIFICATION_ID = 1
         const val ACTION_STOP = "com.teleteh.xplayer2.STOP_PLAYBACK"
         const val ACTION_REOPEN = "com.teleteh.xplayer2.REOPEN_PLAYBACK"
+
+        /** Starts asked for that [onStartCommand] has not seen yet. Main thread only. */
+        private var starting = 0
+
+        /** The last start that is under way is not wanted any more. */
+        private var endWhenStarted = false
+
+        fun start(context: Context) {
+            // No name comes back when Android quietly ignores the start: no command will come either.
+            context.startForegroundService(Intent(context, PlaybackService::class.java)) ?: return
+            starting++
+            endWhenStarted = false
+        }
+
+        /**
+         * The end of a service that has not told the player of itself. Android kills the whole app when
+         * a service goes before it has shown its notification, and glasses can be taken off in the very
+         * moment the player leaves the screen: a start still under way is let through first.
+         */
+        fun stop(context: Context) {
+            if (starting > 0) endWhenStarted = true
+            else context.stopService(Intent(context, PlaybackService::class.java))
+        }
     }
 
     private var mediaSession: MediaSession? = null
@@ -51,6 +75,7 @@ class PlaybackService : Service() {
             stopPlayback()
             return START_NOT_STICKY
         }
+        if (starting > 0) starting--
         // We're started via startForegroundService(), which puts a hard ~5 s deadline on calling
         // startForeground() — miss it and the OS kills the whole app with
         // ForegroundServiceDidNotStartInTimeException. Promotion used to happen only in
@@ -66,6 +91,10 @@ class PlaybackService : Service() {
             android.util.Log.w("PlaybackService", "Cannot start foreground; stopping", e)
             stopSelf()
             return START_NOT_STICKY
+        }
+        if (starting == 0 && endWhenStarted) {
+            endWhenStarted = false
+            end()
         }
         // Not sticky: after the process dies there is no player to rebuild, and a restart would only
         // post an orphan "playing" notification that nothing manages.
@@ -177,13 +206,21 @@ class PlaybackService : Service() {
         // that is streaming gets the same ending an eviction gives it (the PC Link goodbye that
         // hands the computer its own speakers back, the presentation dropped, the window finished).
         GlassesStage.claim(null)
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        end()
     }
 
     fun stopForegroundPlayback() {
         mediaSession?.release()
         mediaSession = null
+        end()
+    }
+
+    /** While another start is under way, only when that one is here: see [stop]. */
+    private fun end() {
+        if (starting > 0) {
+            endWhenStarted = true
+            return
+        }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
