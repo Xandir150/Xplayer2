@@ -87,6 +87,19 @@ object WebSourceClassifier {
         s.isNotEmpty() && (s.toLongOrNull() != null)
 
     /**
+     * The screen of a saved cloud folder: it is already remembered, so nothing is saved again.
+     * Null for the other kinds of source.
+     */
+    fun savedFolderIntent(context: Context, type: WebSourceType, url: String): Intent? = when (type) {
+        WebSourceType.YADISK_FOLDER -> Intent(context, YaDiskActivity::class.java)
+            .putExtra(YaDiskActivity.EXTRA_PUBLIC_KEY, url)
+        // MailCloudActivity normalises a full share URL to its weblink.
+        WebSourceType.MAILRU_FOLDER -> Intent(context, MailCloudActivity::class.java)
+            .putExtra(MailCloudActivity.EXTRA_PUBLIC_KEY, url)
+        else -> null
+    }
+
+    /**
      * Build the Intent that opens [kind], and (for the remembered container kinds) persist it to
      * [WebSourceStore] first so it shows up in the Sources tab next time. Returns null for
      * [Kind.Other] and [Kind.VkVideo] — the caller plays those as it does today. YaDisk is routed

@@ -9,7 +9,6 @@ import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
-import java.net.URL
 import java.net.URLEncoder
 
 /**
@@ -83,7 +82,7 @@ object MailCloudApi {
     private fun encSeg(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
     private fun httpGetJson(urlStr: String): JSONObject? = try {
-        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+        val conn = CloudHttp.open(urlStr).apply {
             requestMethod = "GET"
             connectTimeout = 15000
             readTimeout = 20000
