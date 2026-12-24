@@ -4,6 +4,11 @@ import android.app.ActivityManager
 import android.app.Instrumentation
 import android.content.Intent
 import android.os.SystemClock
+import android.view.Display
+import android.view.View
+import android.view.ViewGroup
+import android.view.inspector.WindowInspector
+import androidx.core.view.children
 import androidx.media3.common.util.UnstableApi
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -95,6 +100,8 @@ class PcLinkCastTest {
         val session = stats()!!.sessionId
         onMain { PcLinkSession.setAudioToGlasses(false) }
         await("set_audio false") { pc.last("set_audio", 1)?.optBoolean("enabled", true) == false }
+        weak(true)
+        await("the sign over the desktop") { onMain { ownCorner()?.isShown == true } }
         shell("input keyevent KEYCODE_HOME")
         await("the link at rest") { pc.openControls == 0 }
         // Without glasses the cast ends by itself soon: a slow machine has nothing left to look at.
@@ -104,6 +111,7 @@ class PcLinkCastTest {
         await("streaming again") { pc.sessions == 2 && stats()?.link == PcLinkSession.Link.STREAMING }
         assertEquals(session, stats()!!.sessionId)
         await("the mute told again") { pc.last("set_audio", 2)?.optBoolean("enabled", true) == false }
+        assertFalse("the PC has not said it again", onMain { cast().lowSignal || ownCorner()!!.isShown })
     }
 
     @Test fun aFilmOpenedDuringACastTakesItsPlace() {
@@ -160,6 +168,36 @@ class PcLinkCastTest {
         assertTrue("the remote must go with its session", remote.isFinishing)
         SystemClock.sleep(1_500)
         assertEquals("nothing may connect again", 1, pc.sessions)
+    }
+
+    @Test fun aWeakLinkShowsInTheCornerWhileThePictureRuns() {
+        start()
+        assertFalse(lowSignal())
+        weak(true)
+        assertTrue(lowSignal())
+        val before = onMain { corner().alpha }
+        await("the blinking") { onMain { corner().alpha } != before }
+
+        panel("3840x1080/240")
+        awaitPicture()
+        await("the sign on the new screen") { onMain { corner().run { isShown && rootView.width == 3840 } } }
+        val place = onMain { IntArray(2).also(corner()::getLocationInWindow)[0] + corner().width }
+        assertTrue("drawn for one eye, the mirror adds the other: $place", place in 1700..1920)
+
+        weak(false)
+        assertFalse(lowSignal())
+    }
+
+    @Test fun aLinkThatBreaksTakesTheWeakSignAway() {
+        start()
+        weak(true)
+        val before = pc.sessions
+        pc.drop()
+        await("the break") { !lowSignal() }
+        await("a new connection") { pc.sessions > before }
+        await("streaming") { stats()?.link == PcLinkSession.Link.STREAMING }
+        awaitPicture()
+        assertFalse("the PC has not said it again", lowSignal())
     }
 
     @Test fun glassesTakenOffEndTheCast() {
@@ -220,6 +258,26 @@ class PcLinkCastTest {
     }
 
     // --- harness ---------------------------------------------------------------------------------
+
+    /** What the PC will say of the link; there is no message for it yet. */
+    private fun weak(low: Boolean) = onMain { cast().lowSignal = low }
+
+    private fun cast(): PcLinkCast = PlayerActivity::class.java.getDeclaredField("pcLink")
+        .apply { isAccessible = true }.get(player()!!) as PcLinkCast
+
+    /** The sign in the glasses' own window. */
+    private fun corner(): LowSignalView = WindowInspector.getGlobalWindowViews()
+        .filter { it.display?.displayId != Display.DEFAULT_DISPLAY }
+        .firstNotNullOf { it.findViewById(R.id.presentationLowSignal) }
+
+    /** The one in the player's own window, for a device whose only screen is the glasses. */
+    private fun ownCorner(): LowSignalView? {
+        fun find(view: View): LowSignalView? = view as? LowSignalView
+            ?: (view as? ViewGroup)?.children?.firstNotNullOfOrNull(::find)
+        return player()?.window?.decorView?.let(::find)
+    }
+
+    private fun lowSignal(): Boolean = onMain { corner().isShown }
 
     /** Waits for the screen that offers to pair again, and closes it whatever the test then finds. */
     private fun awaitPairingScreen(monitor: Instrumentation.ActivityMonitor): Intent {

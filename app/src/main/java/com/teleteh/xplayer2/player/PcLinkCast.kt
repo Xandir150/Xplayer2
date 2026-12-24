@@ -841,6 +841,7 @@ internal class PcLinkCast(
             when (state) {
                 is PcLinkState.Connecting -> {
                     link = PcLinkSession.Link.CONNECTING
+                    lowSignal = false // the PC says it anew over each connection
                     setStatus(activity.getString(R.string.pclink_connecting), dim = false)
                 }
                 is PcLinkState.Streaming -> {
@@ -1077,17 +1078,35 @@ internal class PcLinkCast(
     private val noteTick = object : Runnable {
         override fun run() {
             uiHandler.removeCallbacks(this)
+            showLowSignal()
             if (!isActive) {
                 screen.presentation?.showNote(null)
                 return
             }
-            val silent = link == PcLinkSession.Link.STREAMING &&
-                (pcClient?.silentMs ?: 0L) > PcLinkClient.SILENT_MS
             screen.presentation?.showNote(
-                trouble ?: if (silent) "$pcName — ${activity.getString(R.string.pclink_state_reconnecting)}" else null
+                trouble ?: if (isSilent) "$pcName — ${activity.getString(R.string.pclink_state_reconnecting)}" else null
             )
             uiHandler.postDelayed(this, NOTE_INTERVAL_MS)
         }
+    }
+
+    /** Connected, but nothing has come from the PC for a while. */
+    private val isSilent: Boolean
+        get() = link == PcLinkSession.Link.STREAMING && (pcClient?.silentMs ?: 0L) > PcLinkClient.SILENT_MS
+
+    /** The PC sends less than full quality, because the link does not carry more. */
+    var lowSignal = false
+        set(value) {
+            field = value
+            showLowSignal()
+        }
+
+    /** Only over a live picture: a link that is gone has its own words. */
+    private fun showLowSignal() {
+        val low = lowSignal && isActive && link == PcLinkSession.Link.STREAMING && trouble == null && !isSilent
+        screen.presentation?.showLowSignal(low)
+        // The player's own window shows the desktop only when the glasses are the one screen.
+        overlay?.showLowSignal(low && screen.presentation == null)
     }
 
     /** The note on the glasses, for a presentation that has just come up. */
