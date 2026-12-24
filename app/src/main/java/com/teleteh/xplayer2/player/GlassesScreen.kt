@@ -146,8 +146,8 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
 
     /** The display [presentation] is on, -1 for none: "our panel went away" from any other display event. */
     private var shownOn = -1
-    /** The external screens that were on beside the one the film was put on. */
-    private var otherPanels: Set<Int> = emptySet()
+    /** The external screens beside the one the film is on. */
+    private val otherPanels = OtherPanels()
 
     /**
      * Where the picture goes. A film held because its panel went away waits for that panel: a
@@ -157,7 +157,12 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
         // Some glasses only go dark when they are taken off, and keep their display.
         val dark = presentation?.display?.let { !it.isValid || it.state == Display.STATE_OFF } == true
         return DisplayUtils.findUltraWideExternalDisplay(
-            activity, except = if (dark || lostAtMs != 0L) otherPanels else emptySet()
+            activity,
+            except = when {
+                lostAtMs != 0L -> otherPanels.longBefore(lostAtMs)
+                dark -> otherPanels.longBefore(SystemClock.uptimeMillis())
+                else -> emptySet()
+            }
         )
     }
 
@@ -239,7 +244,7 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
             presentation?.isWorldFixedDesktop == wantWorldFixed
         ) {
             // One may have been plugged in since.
-            otherPanels = DisplayUtils.othersBeside(activity, ext)
+            otherPanels.beside = DisplayUtils.othersBeside(activity, ext)
             return
         }
 
@@ -276,7 +281,7 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
         shownOn = ext.displayId
         try {
             pres.show()
-            otherPanels = DisplayUtils.othersBeside(activity, ext)
+            otherPanels.beside = DisplayUtils.othersBeside(activity, ext)
             presentationRetries = 0
             isRefused = false
             uiHandler.removeCallbacks(presentationRetry)
@@ -375,7 +380,10 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
         if (displayListener != null) return
         val dm = activity.getSystemService(DisplayManager::class.java) ?: return
         val l = object : DisplayManager.DisplayListener {
-            override fun onDisplayAdded(displayId: Int) = scheduleReconcile()
+            override fun onDisplayAdded(displayId: Int) {
+                otherPanels.onAdded(displayId, SystemClock.uptimeMillis())
+                scheduleReconcile()
+            }
             override fun onDisplayRemoved(displayId: Int) {
                 if (displayId == shownOn) onPanelRemoved()
                 scheduleReconcile()

@@ -15,12 +15,15 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.teleteh.xplayer2.R
 import java.io.File
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @UnstableApi
 @RunWith(AndroidJUnit4::class)
 class PlayerLifecycleTest {
+    @get:Rule val noGlasses = GlassesBench(null)
+
     private fun launch(): ActivityScenario<PlayerActivity> {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
