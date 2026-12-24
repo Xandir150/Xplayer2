@@ -48,11 +48,17 @@ fun View.setCardBackground(position: CardPosition) {
         setColor(color)
         cornerRadii = radii
     }
-    background = RippleDrawable(
+    background = object : RippleDrawable(
         ColorStateList.valueOf(ContextCompat.getColor(context, R.color.rc_row_pressed)),
         shape(ContextCompat.getColor(context, R.color.rc_row)),
         shape(Color.WHITE),
-    )
+    ) {
+        // A tapped row keeps the focus. Under a finger that means nothing, and the row would stay
+        // lit, also as a row of the folder it has opened.
+        override fun onStateChange(stateSet: IntArray): Boolean = super.onStateChange(
+            if (isInTouchMode) stateSet.filter { it != android.R.attr.state_focused }.toIntArray() else stateSet
+        )
+    }
     foreground = if (TvFocus.isTelevision(context)) cardFocusRing(position) else null
 }
 

@@ -312,6 +312,7 @@
     <string name="vk_club_error">无法加载列表。请检查网络连接。</string>
     <string name="vk_club_boosty">Hughey 的 Boosty</string>
     <string name="vk_club_search_hint">按标题搜索</string>
+    <string name="search_nothing_found">未找到结果</string>
 
     <!-- Remote redesign section captions -->
     <string name="remote_section_display">画面</string>
@@ -320,7 +321,6 @@
     <string name="yadisk_title">Yandex Disk</string>
     <string name="yadisk_empty">这里没有视频</string>
     <string name="yadisk_error">无法打开这个 Yandex Disk 链接</string>
-    <string name="yadisk_folder">文件夹</string>
 
     <!-- Mail.ru Cloud public-link browser -->
     <string name="mailru_title">Mail.ru Cloud</string>
@@ -343,7 +343,6 @@
     <string name="pclink_media_volume_down">调低 PC 音量</string>
     <string name="pclink_media_volume_up">调高 PC 音量</string>
     <string name="pclink_media_mute">PC 静音</string>
-    <string name="pclink_get_desktop_app">需要电脑端程序？请前往 xplayer2.app/#pclink 下载</string>
 
     <!-- XREAL One glasses control (Glasses tab) -->
     <string name="tab_glasses">眼镜</string>

@@ -87,6 +87,8 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
     private var currentDlnaName: String? = null
     private var currentDlnaId: String? = null // the container on screen
     private val dlnaBackStack = ArrayDeque<String>() // container IDs
+    /** The names of the open folder and of those above it, as long as [dlnaBackStack]. */
+    private val dlnaFolders = ArrayDeque<String>()
     private val smbClient by lazy { SmbClient(requireContext()) }
     private val navigation = FolderNavigation()
     private val discoveredDevices = mutableListOf<NetworkItem.DlnaDevice>()
@@ -359,9 +361,9 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
         // ListAdapter can still display the previous folder until its background diff is ready.
         if (item !in items) return
         when (item) {
-            is NetworkItem.SmbShare -> browseSmb(SmbFolder(item.uri))
+            is NetworkItem.SmbShare -> browseSmb(SmbFolder(item.uri, name = item.name))
 
-            is NetworkItem.SmbServer -> browseSmb(SmbFolder(item.uri))
+            is NetworkItem.SmbServer -> browseSmb(SmbFolder(item.uri, name = item.name))
 
             is NetworkItem.SmbUp -> smbUp()
 
@@ -539,6 +541,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
         currentDlnaName = null
         currentDlnaId = null
         dlnaBackStack.clear()
+        dlnaFolders.clear()
     }
 
     /** A vertical form of labelled text fields; returns the container and the fields in order. */
@@ -600,7 +603,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
                 reach(target.uri)
                 val loaded = navigation.loadSmb(target, ::promptSmbLogin) { uri ->
                     withContext(Dispatchers.IO) {
-                        val result = mutableListOf<NetworkItem>(NetworkItem.SmbUp(folderName(uri)))
+                        val result = mutableListOf<NetworkItem>(NetworkItem.SmbUp(target.name ?: folderName(uri)))
                         smbClient.list(uri).filter { it.isDirectory || SmbClient.isMedia(it.name) }
                             .mapTo(result) { NetworkItem.SmbEntryItem(it.name, it.uri, it.isDirectory, it.size) }
                         result
@@ -837,6 +840,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
                 currentDlnaDeviceLocation = device.location
                 currentDlnaName = device.friendlyName
                 dlnaBackStack.clear()
+                dlnaFolders.clear()
             }
         }
     }
@@ -850,6 +854,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
             // lead to a folder we never left.
             browseAndShow(control, container.id, onFailure = { failed(key.orEmpty(), it, goingUp = false) }) {
                 dlnaBackStack.addLast(here)
+                dlnaFolders.addLast(container.title)
             }
         }
     }
@@ -863,7 +868,10 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
         navigate(up = true) {
             browseAndShow(
                 control, parentId, left = currentDlnaId, onFailure = { failed(parentId, it, goingUp = true) }
-            ) { dlnaBackStack.removeLast() }
+            ) {
+                dlnaBackStack.removeLast()
+                dlnaFolders.removeLastOrNull()
+            }
         }
     }
 
@@ -898,8 +906,10 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
             if (res.truncated) {
                 HeadMenu.tell(requireContext(), R.string.dlna_list_truncated)
             }
-            // The way back and the server's name, then its folders and files, and nothing else.
-            val newList = mutableListOf<NetworkItem>(NetworkItem.DlnaUp(currentDlnaName.orEmpty()))
+            // The way back with the name of this folder, then its folders and files, and nothing else.
+            val newList = mutableListOf<NetworkItem>(
+                NetworkItem.DlnaUp(dlnaFolders.lastOrNull() ?: currentDlnaName.orEmpty())
+            )
             val devLoc = currentDlnaDeviceLocation ?: ""
             res.containers.forEach {
                 newList.add(

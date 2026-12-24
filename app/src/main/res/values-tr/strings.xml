@@ -87,7 +87,6 @@
     <string name="glasses_not_connected_companion">XPlayer2 bu gözlüğü USB üzerinden kontrol edemiyor. Gözlüğün cihazın ekranı olduğu Pocket TV gibi yardımcı cihazlarda bu normaldir. 2D/3D geçişini gözlükteki düğmelerle yapın. Ekran 32:9 olduğunda arayüz iki göz için yan yana gösterilir.</string>
     <string name="glasses_fallback_name">Gözlük</string>
 
-    <string name="pclink_get_desktop_app">Masaüstü uygulaması mı gerekiyor? xplayer2.app/#pclink adresinden indirin</string>
     <!-- Lazy 3D -->
     <string name="lazy3d_downloading">2D→3D derinlik modeli indiriliyor (~65 MB)…</string>
     <string name="lazy3d_downloaded">2D→3D derinlik modeli hazır</string>
@@ -307,6 +306,7 @@
     <string name="vk_club_error">Liste yüklenemedi. İnternet bağlantısını kontrol edin.</string>
     <string name="vk_club_boosty">Boosty\'de Hughey</string>
     <string name="vk_club_search_hint">Başlığa göre ara</string>
+    <string name="search_nothing_found">Sonuç bulunamadı</string>
 
     <!-- Remote redesign section captions -->
     <string name="remote_section_display">Görüntü</string>
@@ -318,7 +318,6 @@
     <string name="yadisk_title">Yandex Disk</string>
     <string name="yadisk_empty">Burada video yok</string>
     <string name="yadisk_error">Bu Yandex Disk bağlantısı açılamadı</string>
-    <string name="yadisk_folder">Klasör</string>
 
     <!-- Mail.ru Cloud public-link browser -->
     <string name="mailru_title">Mail.ru Cloud</string>

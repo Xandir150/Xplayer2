@@ -1,22 +1,16 @@
 package com.teleteh.xplayer2.ui
 
-import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.view.LayoutInflater
 import android.view.View
-import android.view.ViewGroup
 import android.widget.EditText
-import android.widget.ImageView
 import android.widget.ProgressBar
-import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import coil3.dispose
 import com.google.android.material.appbar.MaterialToolbar
 import com.teleteh.xplayer2.R
 import com.teleteh.xplayer2.data.network.WebSourceStore
@@ -44,7 +38,7 @@ import kotlinx.coroutines.launch
  */
 class MailCloudActivity : AppCompatActivity() {
 
-    private lateinit var adapter: EntryAdapter
+    private lateinit var adapter: CloudFolderAdapter<MailCloudApi.Entry>
     private lateinit var progress: ProgressBar
     private lateinit var message: ListMessage
     private lateinit var weblink: String
@@ -71,7 +65,11 @@ class MailCloudActivity : AppCompatActivity() {
         progress = findViewById(R.id.progress)
         message = ListMessage(this) { load() }
         rv.layoutManager = LinearLayoutManager(this)
-        adapter = EntryAdapter { onEntry(it) }
+        adapter = CloudFolderAdapter(
+            describe = { CloudEntry(it.name, it.isDir, it.sizeBytes) },
+            onFiltered = message::showSearch,
+            onClick = ::onEntry,
+        )
         rv.adapter = adapter
 
         val search = findViewById<EditText>(R.id.etSearch)
@@ -162,62 +160,6 @@ class MailCloudActivity : AppCompatActivity() {
             })
             if (finishAfter) finish()
         }
-    }
-
-    private inner class EntryAdapter(
-        val onClick: (MailCloudApi.Entry) -> Unit,
-    ) : RecyclerView.Adapter<EntryAdapter.VH>() {
-        private val all = mutableListOf<MailCloudApi.Entry>()
-        private val shown = mutableListOf<MailCloudApi.Entry>()
-        private var query = ""
-
-        @SuppressLint("NotifyDataSetChanged")
-        fun submit(list: List<MailCloudApi.Entry>) {
-            all.clear(); all.addAll(list); applyFilter()
-        }
-
-        fun filter(q: String) { query = q.trim().lowercase(); applyFilter() }
-
-        @SuppressLint("NotifyDataSetChanged")
-        private fun applyFilter() {
-            shown.clear()
-            shown.addAll(if (query.isEmpty()) all else all.filter { it.name.lowercase().contains(query) })
-            notifyDataSetChanged()
-        }
-
-        inner class VH(v: View) : RecyclerView.ViewHolder(v) {
-            val icon: ImageView = v.findViewById(R.id.ivIcon)
-            val name: TextView = v.findViewById(R.id.tvName)
-            val sub: TextView = v.findViewById(R.id.tvSub)
-        }
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
-            VH(LayoutInflater.from(parent.context).inflate(R.layout.item_yadisk, parent, false).also(com.teleteh.xplayer2.ui.util.TvFocus::ringOnTv))
-
-        override fun getItemCount() = shown.size
-
-        override fun onBindViewHolder(holder: VH, position: Int) {
-            val e = shown[position]
-            holder.name.text = e.name
-            holder.icon.dispose()
-            if (e.isDir) {
-                holder.icon.setImageResource(R.drawable.ic_folder_24)
-                holder.sub.text = getString(R.string.dlna_folder_subtitle)
-            } else {
-                holder.icon.setImageResource(R.drawable.ic_video_24)
-                holder.sub.text = humanSize(e.sizeBytes)
-            }
-            holder.itemView.setOnClickListener { onClick(e) }
-        }
-    }
-
-    private fun humanSize(bytes: Long): String {
-        if (bytes <= 0) return ""
-        val units = arrayOf("B", "KB", "MB", "GB", "TB")
-        var v = bytes.toDouble()
-        var i = 0
-        while (v >= 1024 && i < units.lastIndex) { v /= 1024; i++ }
-        return if (i == 0) "$bytes B" else String.format("%.1f %s", v, units[i])
     }
 
     companion object {

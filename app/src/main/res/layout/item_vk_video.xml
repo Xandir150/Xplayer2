@@ -4,8 +4,9 @@
     android:layout_height="wrap_content"
     android:orientation="horizontal"
     android:gravity="center_vertical"
-    android:padding="8dp"
-    android:background="?attr/selectableItemBackground"
+    android:paddingTop="6dp"
+    android:paddingBottom="6dp"
+    android:background="@drawable/card_touch"
     android:focusable="true"
     android:focusableInTouchMode="false">
 
@@ -18,7 +19,7 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:scaleType="centerCrop"
-            android:background="#222222"
+            android:background="@drawable/picture_placeholder"
             android:contentDescription="@null" />
 
         <TextView
@@ -27,7 +28,7 @@
             android:layout_height="wrap_content"
             android:layout_gravity="bottom|end"
             android:layout_margin="4dp"
-            android:background="#CC000000"
+            android:background="@drawable/badge_3d"
             android:paddingStart="5dp"
             android:paddingEnd="5dp"
             android:textColor="@android:color/white"
@@ -39,9 +40,9 @@
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_weight="1"
-        android:layout_marginStart="12dp"
+        android:layout_marginStart="14dp"
         android:maxLines="3"
         android:ellipsize="end"
-        android:textColor="?android:attr/textColorPrimary"
+        android:textColor="@color/rc_on_surface"
         android:textSize="15sp" />
 </LinearLayout>

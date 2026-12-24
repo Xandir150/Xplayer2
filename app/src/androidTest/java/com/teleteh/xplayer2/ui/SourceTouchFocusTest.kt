@@ -22,7 +22,7 @@ class SourceTouchFocusTest {
             val pcPage = inflater.inflate(R.layout.fragment_pc_mirror, null)
             val actions = listOf(
                 inflater.inflate(R.layout.item_vk_video, null),
-                inflater.inflate(R.layout.item_yadisk, null), // Yandex Disk and Mail Cloud
+                inflater.inflate(R.layout.item_card_row, null), // Yandex Disk and Mail Cloud
                 pcPage.findViewById<View>(R.id.btnFindPc)
             )
             for (action in actions) {

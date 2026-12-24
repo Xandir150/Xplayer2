@@ -39,8 +39,8 @@ sealed class NetworkItem {
         val iconUrl: String?
     ) : NetworkItem()
 
-    /** Row that goes one level up in a media server, and names the [server]. */
-    data class DlnaUp(val server: String) : NetworkItem()
+    /** Row that goes one level up in a media server, and names the folder left, at the top the server. */
+    data class DlnaUp(val folder: String) : NetworkItem()
 
     // PC Link used to have a static row here, pinned to the top of the Sources list. It has its
     // own tab now (`com.teleteh.xplayer2.ui.pclink.PcMirrorFragment`), which is both the way into

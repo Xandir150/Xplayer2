@@ -3875,7 +3875,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     }
 
     private fun applyResizeMode() {
-        btnResizeModeRef?.text = resizeModeLabel(resizeMode)
+        btnResizeModeRef?.text = "${getString(R.string.remote_aspect)} · ${resizeModeLabel(resizeMode)}"
         playerView.pictureMode = resizeMode
         activeGlView()?.updateResizeMode(resizeMode)
     }

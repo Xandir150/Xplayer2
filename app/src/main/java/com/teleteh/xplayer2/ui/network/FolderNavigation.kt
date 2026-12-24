@@ -8,7 +8,12 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /** A destination includes its entire return path. Proposing a visit never mutates the visible path. */
-internal class SmbFolder(val uri: String, val parent: SmbFolder? = null)
+internal class SmbFolder(
+    val uri: String,
+    val parent: SmbFolder? = null,
+    /** What the source is called in the list, where the address would say less. */
+    val name: String? = null,
+)
 
 /** Main-thread owner of the one list shared by SMB and DLNA. */
 internal class FolderNavigation {
