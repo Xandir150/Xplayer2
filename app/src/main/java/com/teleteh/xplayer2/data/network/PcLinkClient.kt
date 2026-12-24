@@ -219,6 +219,9 @@ sealed class PcControlMessage {
     /** The PC's own figures for the stream (§2.21), about once a second while video flows. */
     data class Stats(val stats: PcStreamStats) : PcControlMessage()
 
+    /** Whether the PC sends less than full quality because of the link. After each connect and on a change. */
+    data class Link(val low: Boolean) : PcControlMessage()
+
     /** A known-syntax line whose `type` we don't implement (or a known type with bad fields). */
     object Unknown : PcControlMessage()
 }
@@ -350,6 +353,8 @@ object PcLinkProtocol {
         depth: Boolean = true,
         /** Same shape for `stats` (§2.21): asked for, or never sent. */
         stats: Boolean = true,
+        /** And for `link`: whether this client shows that the PC had to lower the quality. */
+        link: Boolean = true,
         /** Width and height of what the glasses show to one eye (§2.1); null when not known. */
         eye: Pair<Int, Int>? = null
     ): String {
@@ -383,6 +388,7 @@ object PcLinkProtocol {
         // nothing a `false` could say that leaving the field out does not.
         if (depth) obj.put("depth", true)
         if (stats) obj.put("stats", true)
+        if (link) obj.put("link", true)
         // Last, where the servers' own vectors have it.
         if (eye != null) obj.put("eye", JSONArray().put(eye.first).put(eye.second))
         return obj.toString() + "\n"
@@ -455,6 +461,12 @@ object PcLinkProtocol {
                 ?: PcControlMessage.Unknown
             "stats" -> PcLinkDepthProtocol.parseStats(obj)?.let { PcControlMessage.Stats(it) }
                 ?: PcControlMessage.Unknown
+            // Its optional `reason` says why, which the sign in the glasses has no words for.
+            "link" -> when (obj.opt("quality")) {
+                "low" -> PcControlMessage.Link(low = true)
+                "full" -> PcControlMessage.Link(low = false)
+                else -> PcControlMessage.Unknown
+            }
             else -> PcControlMessage.Unknown
         }
     }
@@ -963,6 +975,9 @@ class PcLinkClient(
 
         /** The PC's own stream figures (§2.21), at the message rate. Main thread. Default no-op. */
         fun onPcStats(stats: PcStreamStats) {}
+
+        /** The PC lowered the quality for a weak link, or it is full again. Main thread. Default no-op. */
+        fun onLinkQuality(low: Boolean) {}
     }
 
     @Volatile private var listener: Listener = listener
@@ -1725,6 +1740,7 @@ class PcLinkClient(
                         pcStats = msg.stats
                         withContext(Dispatchers.Main) { listener.onPcStats(msg.stats) }
                     }
+                    is PcControlMessage.Link -> withContext(Dispatchers.Main) { listener.onLinkQuality(msg.low) }
                     // `windows` (per-window depth) is M2 — ignored for now, like any unknown type.
                     // When M2 starts rendering these: `title` is peer-supplied, but it arrives only
                     // after `auth_ok`, so it comes from the PC the user approved against a 6-digit

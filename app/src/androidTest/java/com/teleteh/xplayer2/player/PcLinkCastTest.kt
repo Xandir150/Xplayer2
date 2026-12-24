@@ -100,7 +100,7 @@ class PcLinkCastTest {
         val session = stats()!!.sessionId
         onMain { PcLinkSession.setAudioToGlasses(false) }
         await("set_audio false") { pc.last("set_audio", 1)?.optBoolean("enabled", true) == false }
-        weak(true)
+        pc.quality("low")
         await("the sign over the desktop") { onMain { ownCorner()?.isShown == true } }
         shell("input keyevent KEYCODE_HOME")
         await("the link at rest") { pc.openControls == 0 }
@@ -111,7 +111,7 @@ class PcLinkCastTest {
         await("streaming again") { pc.sessions == 2 && stats()?.link == PcLinkSession.Link.STREAMING }
         assertEquals(session, stats()!!.sessionId)
         await("the mute told again") { pc.last("set_audio", 2)?.optBoolean("enabled", true) == false }
-        assertFalse("the PC has not said it again", onMain { cast().lowSignal || ownCorner()!!.isShown })
+        assertFalse("the PC has not said it again", onMain { ownCorner()!!.isShown })
     }
 
     @Test fun aFilmOpenedDuringACastTakesItsPlace() {
@@ -172,9 +172,10 @@ class PcLinkCastTest {
 
     @Test fun aWeakLinkShowsInTheCornerWhileThePictureRuns() {
         start()
+        assertTrue("asked for", pc.last("hello")!!.optBoolean("link"))
         assertFalse(lowSignal())
-        weak(true)
-        assertTrue(lowSignal())
+        pc.quality("low")
+        await("the sign") { lowSignal() }
         val before = onMain { corner().alpha }
         await("the blinking") { onMain { corner().alpha } != before }
 
@@ -184,13 +185,14 @@ class PcLinkCastTest {
         val place = onMain { IntArray(2).also(corner()::getLocationInWindow)[0] + corner().width }
         assertTrue("drawn for one eye, the mirror adds the other: $place", place in 1700..1920)
 
-        weak(false)
-        assertFalse(lowSignal())
+        pc.quality("full")
+        await("no sign") { !lowSignal() }
     }
 
     @Test fun aLinkThatBreaksTakesTheWeakSignAway() {
         start()
-        weak(true)
+        pc.quality("low")
+        await("the sign") { lowSignal() }
         val before = pc.sessions
         pc.drop()
         await("the break") { !lowSignal() }
@@ -258,12 +260,6 @@ class PcLinkCastTest {
     }
 
     // --- harness ---------------------------------------------------------------------------------
-
-    /** What the PC will say of the link; there is no message for it yet. */
-    private fun weak(low: Boolean) = onMain { cast().lowSignal = low }
-
-    private fun cast(): PcLinkCast = PlayerActivity::class.java.getDeclaredField("pcLink")
-        .apply { isAccessible = true }.get(player()!!) as PcLinkCast
 
     /** The sign in the glasses' own window. */
     private fun corner(): LowSignalView = WindowInspector.getGlobalWindowViews()
@@ -381,6 +377,10 @@ class PcLinkCastTest {
                 .map { it.second }
 
         fun last(type: String, session: Int? = null): JSONObject? = all(type, session).lastOrNull()
+
+        fun quality(word: String) = controls.last().say(
+            JSONObject().put("type", "link").put("quality", word).put("reason", "pauses")
+        )
 
         /** Both connections at once, as when the network goes. */
         fun drop() = (controls + videos).forEach { runCatching { it.close() } }

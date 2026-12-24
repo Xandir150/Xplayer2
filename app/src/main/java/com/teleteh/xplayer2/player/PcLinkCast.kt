@@ -910,6 +910,10 @@ internal class PcLinkCast(
             PcLinkRemoteActivity.currentInstance?.onPcStats(stats)
         }
 
+        override fun onLinkQuality(low: Boolean) {
+            if (isLive) lowSignal = low
+        }
+
         /** Network thread — straight into the decoder, no main-thread hop. */
         override fun onVideoFrame(frame: PcVideoFrame) {
             pcDecoder?.submit(frame)
@@ -1095,7 +1099,7 @@ internal class PcLinkCast(
         get() = link == PcLinkSession.Link.STREAMING && (pcClient?.silentMs ?: 0L) > PcLinkClient.SILENT_MS
 
     /** The PC sends less than full quality, because the link does not carry more. */
-    var lowSignal = false
+    private var lowSignal = false
         set(value) {
             field = value
             showLowSignal()

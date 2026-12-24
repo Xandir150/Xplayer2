@@ -586,4 +586,18 @@ class PcLinkClientTest {
 
     private fun PcLinkLineSplitter.feed(text: String) =
         feed(text.toByteArray(Charsets.UTF_8))
+
+    @Test
+    fun `the quality of the link is asked for and understood`() {
+        val hello = PcLinkProtocol.helloLine("Pixel 8", listOf(PcCodecCapability("video/hevc", 3840, 2160, 60)))
+        assertTrue(JSONObject(hello.trim()).getBoolean("link"))
+
+        fun parse(line: String) = PcLinkProtocol.parseControlLine(line)
+        assertEquals(PcControlMessage.Link(low = true), parse("""{"type":"link","quality":"low","reason":"pauses"}"""))
+        assertEquals(PcControlMessage.Link(low = true), parse("""{"type":"link","quality":"low","reason":"new word"}"""))
+        assertEquals(PcControlMessage.Link(low = false), parse("""{"type":"link","quality":"full"}"""))
+        for (bad in listOf("""{"type":"link"}""", """{"type":"link","quality":"medium"}""", """{"type":"link","quality":1}""")) {
+            assertSame(PcControlMessage.Unknown, parse(bad))
+        }
+    }
 }

@@ -81,6 +81,7 @@ class PcLinkEyeTest {
                 input = null,
                 depth = message.optBoolean("depth"),
                 stats = message.optBoolean("stats"),
+                link = message.optBoolean("link"),
                 eye = eye
             )
             assertEquals(case.getString("name"), fields(case.getString("line")), fields(line))
