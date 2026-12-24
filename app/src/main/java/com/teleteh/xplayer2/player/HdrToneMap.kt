@@ -55,6 +55,18 @@ object HdrToneMap {
 
     private fun ten(v: Double) = (v * 1023).roundToInt()
 
+    /** A whole frame in place: the film's code values as RGB10_A2 in, opaque ARGB for an SDR screen out. */
+    fun frameToSdr(source: Source, pixels: IntArray) {
+        val rgb = DoubleArray(3)
+        for (i in pixels.indices) {
+            val p = pixels[i]
+            convert(source, (p and 1023) / 1023.0, (p ushr 10 and 1023) / 1023.0, (p ushr 20 and 1023) / 1023.0, rgb)
+            pixels[i] = (0xFF shl 24) or (eight(rgb[0]) shl 16) or (eight(rgb[1]) shl 8) or eight(rgb[2])
+        }
+    }
+
+    private fun eight(v: Double) = (v * 255).roundToInt()
+
     /** One colour: code values 0..1 of the film in, code values 0..1 of an SDR screen in [out]. */
     fun convert(source: Source, r: Double, g: Double, b: Double, out: DoubleArray) {
         if (source == Source.SDR) {

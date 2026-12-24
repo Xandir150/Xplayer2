@@ -1,5 +1,6 @@
     package com.teleteh.xplayer2.player
 
+import android.graphics.ColorSpace
 import com.teleteh.xplayer2.ui.util.AppNotice
 import android.app.Activity
 import android.content.Context
@@ -115,6 +116,7 @@ import com.teleteh.xplayer2.util.SharedMediaUrl
 import com.teleteh.xplayer2.util.WebSourceClassifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import java.nio.IntBuffer
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
@@ -2684,7 +2686,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
 
     private fun drawnByGl() = activeGlView() != null && (presentation != null || currentPipeline == VideoPipeline.GL)
 
-    private fun capturePicture(key: String, first: Boolean, known: Boolean) {
+    /** [ownColors]: an HDR frame is asked for as the film has it, and made SDR by our own table. */
+    private fun capturePicture(key: String, first: Boolean, known: Boolean, ownColors: Boolean = true) {
         val app = applicationContext
         val gl = activeGlView()
         if (gl != null && drawnByGl()) {
@@ -2696,10 +2699,18 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         val height = surfaceView.height
         if (width <= 0 || height <= 0 || !surfaceView.holder.surface.isValid) return
         val shrink = PICTURE_LONG_SIDE.toFloat() / maxOf(width, height)
-        val bitmap = Bitmap.createBitmap(
-            (width * shrink).toInt().coerceAtLeast(1), (height * shrink).toInt().coerceAtLeast(1),
-            Bitmap.Config.ARGB_8888
-        )
+        val shownWidth = (width * shrink).toInt().coerceAtLeast(1)
+        val shownHeight = (height * shrink).toInt().coerceAtLeast(1)
+        // Android's own conversion takes the brightest highlight for white and leaves the rest dark.
+        val colors = filmColors
+        val space = if (ownColors && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) when (colors) {
+            HdrToneMap.Source.PQ -> ColorSpace.Named.BT2020_PQ
+            HdrToneMap.Source.HLG -> ColorSpace.Named.BT2020_HLG
+            HdrToneMap.Source.SDR -> null
+        } else null
+        val bitmap = if (space != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Bitmap.createBitmap(shownWidth, shownHeight, Bitmap.Config.RGBA_1010102, false, ColorSpace.get(space))
+        } else Bitmap.createBitmap(shownWidth, shownHeight, Bitmap.Config.ARGB_8888)
         // On the phone a film that only its name calls a pair is shown whole. Its picture is one
         // eye, if the frame bears the name out. The viewer and the file's own mark know better.
         val nameDecides = manualStereoMode == null && seenStereoMode == null && detectedSourceStereoMode == null
@@ -2707,11 +2718,19 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         val full = namedFullPair()
         runCatching {
             PixelCopy.request(surfaceView, bitmap, { result ->
-                if (result == PixelCopy.SUCCESS && key == pictureKey()) {
-                    PosterStore.offerFrame(app, key, first, known) { oneEye(bitmap, named, full) }
-                }
+                if (key != pictureKey()) return@request
+                if (result == PixelCopy.SUCCESS) PosterStore.offerFrame(app, key, first, known) {
+                    oneEye(if (space != null) toSdr(bitmap, colors) else bitmap, named, full)
+                } else if (space != null) capturePicture(key, first, known, ownColors = false)
             }, uiHandler)
         }
+    }
+
+    private fun toSdr(frame: Bitmap, colors: HdrToneMap.Source): Bitmap {
+        val pixels = IntArray(frame.width * frame.height)
+        frame.copyPixelsToBuffer(IntBuffer.wrap(pixels))
+        HdrToneMap.frameToSdr(colors, pixels)
+        return Bitmap.createBitmap(pixels, frame.width, frame.height, Bitmap.Config.ARGB_8888)
     }
 
     /** Null for a frame that does not say whether the name is right: the next look takes another. */

@@ -116,4 +116,18 @@ class HdrToneMapTest {
         assertEquals(expected[1], (pixel ushr 10 and 1023) / 1023.0, 1e-3)
         assertEquals(expected[2], (pixel ushr 20 and 1023) / 1023.0, 1e-3)
     }
+
+    @Test
+    fun `a copied frame gets the colours of the glasses`() {
+        fun packed(r: Double, g: Double, b: Double) =
+            listOf(r, g, b).foldIndexed(3 shl 30) { i, all, v -> all or (Math.round(v * 1023).toInt() shl (10 * i)) }
+        for (source in listOf(Source.PQ, Source.HLG)) {
+            val frame = intArrayOf(packed(0.0, 0.0, 0.0), packed(0.55, 0.4, 0.3), packed(1.0, 1.0, 1.0))
+            HdrToneMap.frameToSdr(source, frame)
+            assertEquals(0xFF000000.toInt(), frame[0])
+            assertEquals(0xFFFFFFFF.toInt(), frame[2])
+            val expected = sdr(source, 0.55, 0.4, 0.3)
+            for (i in 0..2) assertEquals(expected[i] * 255, ((frame[1] ushr (16 - 8 * i)) and 0xFF).toDouble(), 1.0)
+        }
+    }
 }
