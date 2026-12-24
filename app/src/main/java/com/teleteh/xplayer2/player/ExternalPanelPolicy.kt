@@ -3,7 +3,7 @@ package com.teleteh.xplayer2.player
 /**
  * When losing the external panel has to end what is running on it.
  *
- * One line of policy, pulled out of `PlayerActivity.reconcileExternalDisplay` because it has been
+ * One line of policy, pulled out of `GlassesScreen.reconcile` because it has been
  * wrong twice in the same way: written for a film, it kept asking a question only a film could
  * answer.
  *
