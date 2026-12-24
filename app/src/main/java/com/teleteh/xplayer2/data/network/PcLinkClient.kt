@@ -930,7 +930,12 @@ class PcLinkClient(
      * touch the pairing store, and a pairing that appeared or was forgotten since the last attempt
      * is honoured by the next one.
      */
-    private val authProvider: () -> PcLinkAuth? = { null }
+    private val authProvider: () -> PcLinkAuth? = { null },
+    /**
+     * The newest pose of the head, or null while the glasses report none. Leaving it out keeps the
+     * head out of `hello`. Asked for on [Dispatchers.IO], and only while the PC wants it.
+     */
+    private val headPose: (() -> PcHeadPose?)? = null
 ) {
 
     interface Listener {
@@ -1074,6 +1079,10 @@ class PcLinkClient(
      */
     @Volatile
     private var inputLive = false
+
+    /** How often the PC wants the pose of the head now; null when it does not. */
+    @Volatile
+    private var headHz: Int? = null
 
     /**
      * The input path, or null when this session has none — which is how every caller asks "may I
@@ -1416,6 +1425,7 @@ class PcLinkClient(
         // A new session grants nothing until its own `config` says so, and whatever the previous
         // one was holding down died with it — the server released it on its own teardown.
         inputLive = false
+        headHz = null
         inputSender?.discard()
         inputSender = null
         inputAvailability = null
@@ -1446,7 +1456,15 @@ class PcLinkClient(
             val output = control.getOutputStream()
             writeLine(
                 output,
-                PcLinkProtocol.helloLine(clientName, effectiveCodecs(), audio = audioCapability, eye = eyeForHello())
+                PcLinkProtocol.helloLine(
+                    clientName,
+                    effectiveCodecs(),
+                    audio = audioCapability,
+                    input = PcLinkInputProtocol.CLIENT_OFFER.copy(
+                        headMaxHz = PcLinkInputProtocol.HEAD_MAX_HZ.takeIf { headPose != null }
+                    ),
+                    eye = eyeForHello()
+                )
             )
 
             // §2.18.4's sizing rule: an envelope doubles its message and adds up to 96 bytes, so the
@@ -1755,6 +1773,8 @@ class PcLinkClient(
         inputAvailability = PcInputAvailability.of(received, link.isEncrypted)
         // Never feed input to a plaintext session, whatever the config claimed.
         val offer = (inputAvailability as? PcInputAvailability.Live)?.offer
+        headHz = offer?.headHz
+        if (headHz != null) writerWake.trySend(Unit)
         if (offer == null) {
             if (inputLive) {
                 inputLive = false
@@ -1779,6 +1799,8 @@ class PcLinkClient(
         // While this is in the future the loop runs at frame rate and stops listening for wakes —
         // see the tick at the bottom for why both halves are needed.
         var inputActiveUntil = 0L
+        var nextPoseAt = 0L
+        var lastPose: PcHeadPose? = null
         while (currentCoroutineContext().isActive) {
             pendingPong?.let { t ->
                 pendingPong = null
@@ -1826,6 +1848,17 @@ class PcLinkClient(
                     inputActiveUntil = nowMs() + INPUT_ACTIVE_MS
                 }
             }
+            // The newest pose of the head, never one twice: glasses that stopped reporting are silent.
+            val poseHz = headHz
+            if (poseHz != null && nowMs() >= nextPoseAt) {
+                val pose = headPose?.invoke()
+                // Glasses without a sensor give none for the whole game: no reason to look so often.
+                nextPoseAt = nowMs() + if (pose == null) WRITER_TICK_MS else 1000L / poseHz
+                if (pose != null && pose != lastPose) {
+                    lastPose = pose
+                    writeLine(output, PcLinkInputProtocol.inputLine(listOf(pose)))
+                }
+            }
             // §2.20.3: the latest slider value, at most ten times a second. The coalescing and the
             // throttle both live in the sender; this only asks what is due now, and the sleep at
             // the bottom asks how long until the next one is.
@@ -1853,13 +1886,16 @@ class PcLinkClient(
             // than each one dragging the loop awake and sealing an envelope of its own. It holds
             // for a moment past the last thing sent so that a gesture is not re-entered through the
             // idle path between two of its own samples.
-            if (nowMs() < inputActiveUntil) {
+            val poseInMs = if (poseHz != null) (nextPoseAt - nowMs()).coerceAtLeast(1L) else WRITER_TICK_MS
+            if (poseInMs <= INPUT_TICK_MS) {
+                delay(poseInMs)
+            } else if (nowMs() < inputActiveUntil) {
                 delay(INPUT_TICK_MS)
             } else {
                 // A slider value held back by its throttle is due before the idle tick would
                 // look again; sleep only until then, or the release value of a drag would land
                 // on the PC a fifth of a second after the finger left the glass.
-                val wait = depth.dueInMs(nowMs())?.coerceIn(1L, WRITER_TICK_MS) ?: WRITER_TICK_MS
+                val wait = minOf(poseInMs, depth.dueInMs(nowMs())?.coerceAtLeast(1L) ?: WRITER_TICK_MS, WRITER_TICK_MS)
                 withTimeoutOrNull(wait) { writerWake.receive() }
             }
         }

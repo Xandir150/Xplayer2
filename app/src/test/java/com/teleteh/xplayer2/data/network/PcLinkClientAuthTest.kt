@@ -10,11 +10,13 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -27,6 +29,7 @@ import java.net.Socket
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
@@ -477,6 +480,83 @@ class PcLinkClientAuthTest {
         )
     }
 
+    // ---- the head in a game ------------------------------------------------------------------------
+
+    /**
+     * The pose of the head goes out only while the PC asks for it, at about its rate, and one
+     * reading goes out once: glasses that stopped reporting must not look like a head held still.
+     */
+    @Test
+    fun `the pose of the head is sent while the PC wants it`() {
+        val pc = start(ScriptedPc(AuthReply.PROVE_V2))
+        val listener = RecordingListener()
+        val reading = AtomicInteger()
+        val frozen = AtomicBoolean()
+        val gone = AtomicBoolean()
+        val client = client(
+            pc, listener, auth = PcLinkAuth(clientIdentity, listOf(storedPairing)),
+            headPose = {
+                if (gone.get()) null else PcHeadPose(1, if (frozen.get()) 7L else 100L + reading.incrementAndGet(), 0, 0, 0)
+            }
+        )
+        client.connect(scope)
+        assertTrue(listener.streaming.await(15, TimeUnit.SECONDS))
+        assertEquals("offered in hello", PcLinkInputProtocol.HEAD_MAX_HZ, pc.helloHeadMaxHz)
+        Thread.sleep(300)
+        assertEquals("not asked for yet", 0, pc.poses.size)
+
+        val from = System.nanoTime()
+        pc.wantHead(50)
+        Thread.sleep(1_000)
+        val sent = synchronized(pc.poses) { pc.poses.toList() }
+        val most = (System.nanoTime() - from) / 20_000_000 + 2
+        assertTrue("${sent.size} poses at 50 Hz, not over $most", sent.size in 10..most)
+        assertEquals("no reading twice", sent.size, sent.toSet().size)
+
+        frozen.set(true)
+        Thread.sleep(300)
+        val still = pc.poses.size
+        Thread.sleep(300)
+        assertEquals("the same reading is not repeated", still, pc.poses.size)
+
+        frozen.set(false)
+        gone.set(true)
+        Thread.sleep(300)
+        val unplugged = pc.poses.size
+        Thread.sleep(300)
+        assertEquals("glasses taken away: nothing", unplugged, pc.poses.size)
+        gone.set(false)
+        Thread.sleep(500)
+        assertTrue("and back", pc.poses.size > unplugged)
+
+        pc.wantHead(null)
+        Thread.sleep(300)
+        val after = pc.poses.size
+        Thread.sleep(300)
+        assertEquals("the PC took its wish back", after, pc.poses.size)
+        client.close()
+    }
+
+    /** A server from before the head: input without `head` in `config`, and all is as it was. */
+    @Test
+    fun `an older PC gets no pose of the head`() {
+        val pc = start(ScriptedPc(AuthReply.PROVE_V2))
+        val listener = RecordingListener()
+        val asked = AtomicInteger()
+        val client = client(
+            pc, listener, auth = PcLinkAuth(clientIdentity, listOf(storedPairing)),
+            headPose = { PcHeadPose(1, asked.incrementAndGet().toLong(), 0, 0, 0) }
+        )
+        client.connect(scope)
+        assertTrue(listener.streaming.await(15, TimeUnit.SECONDS))
+        pc.wantHead(null)
+        Thread.sleep(500)
+        assertNotNull("input works", client.input)
+        assertEquals("the sensor is not even read", 0, asked.get())
+        assertEquals(0, pc.poses.size)
+        client.close()
+    }
+
     // ---- harness -----------------------------------------------------------------------------------
 
     private fun start(pc: ScriptedPc): ScriptedPc {
@@ -489,7 +569,8 @@ class PcLinkClientAuthTest {
         pc: ScriptedPc,
         listener: PcLinkClient.Listener,
         auth: PcLinkAuth?,
-        skippedMs: AtomicLong = AtomicLong()
+        skippedMs: AtomicLong = AtomicLong(),
+        headPose: (() -> PcHeadPose?)? = null
     ) =
         PcLinkClient(
             context = null,
@@ -502,7 +583,8 @@ class PcLinkClientAuthTest {
             // SystemClock throws against the stubbed android.jar; this is the same monotonic
             // millisecond clock PairingSession defaults to, which is what the FSM's timers need.
             nowMs = { System.nanoTime() / 1_000_000 + skippedMs.get() },
-            authProvider = { auth }
+            authProvider = { auth },
+            headPose = headPose
         )
 
     private class RecordingListener : PcLinkClient.Listener {
@@ -605,6 +687,21 @@ class PcLinkClientAuthTest {
 
         /** Set once this PC has engaged the §2.18.4 envelope; seals everything it sends after that. */
         @Volatile private var sealer: PcLinkSealer? = null
+
+        /** Opens what the client seals, for the tests that read past the handshake. */
+        @Volatile private var opener: PcLinkOpener? = null
+        @Volatile private var controlWriter: BufferedWriter? = null
+        @Volatile var helloHeadMaxHz: Int = -1
+
+        /** The sample times of the poses that arrived, in order. */
+        val poses: MutableList<Long> = Collections.synchronizedList(ArrayList())
+
+        /** A new `config` in the running session: how often the pose of the head is wanted, or not at all. */
+        fun wantHead(hz: Int?) {
+            val input = JSONObject().put("pointer", JSONArray(listOf("rel"))).put("keys", JSONArray()).put("wheel", true)
+            hz?.let { input.put("head", JSONObject().put("hz", it)) }
+            controlWriter!!.send(dress(JSONObject(configLine()).put("input", input).toString()))
+        }
 
         /** What each connection offered. */
         val offers: MutableList<Int> = Collections.synchronizedList(ArrayList())
@@ -719,6 +816,7 @@ class PcLinkClientAuthTest {
             when (type) {
                 "hello" -> {
                     helloProtocolVersion = message.optInt("protocolVersion", -1)
+                    helloHeadMaxHz = message.optJSONObject("input")?.optJSONObject("head")?.optInt("maxHz", -1) ?: -1
                     // The M1 interim server issues its token in `config` and nowhere else (§4).
                     if (reply == AuthReply.NONE) writer.send(configLine())
                 }
@@ -774,7 +872,9 @@ class PcLinkClientAuthTest {
                         // §2.18.4: the server's last plaintext message was its `auth_response`, and
                         // `auth_ok` is the first envelope — which is what takes the token off the
                         // wire in the first place.
-                        sealer = PcLinkSessionKeys.derive(ltk, clientNonce, serverNonce).serverLink().sealer
+                        val link = PcLinkSessionKeys.derive(ltk, clientNonce, serverNonce).serverLink()
+                        sealer = link.sealer
+                        opener = link.opener
                     }
                     // One write, two lines: a real server packs these together, which is exactly the
                     // case where a `config` can already be buffered by the time the client looks.
@@ -791,6 +891,15 @@ class PcLinkClientAuthTest {
                     }
                     writer.write("\n")
                     writer.flush()
+                    controlWriter = writer
+                }
+
+                "enc" -> {
+                    val opened = opener!!.open(message.getLong("n"), message.getString("c")) as PcLinkOpener.OpenResult.Opened
+                    val events = JSONObject(opened.plaintext).optJSONArray("ev") ?: return true
+                    for (i in 0 until events.length()) {
+                        events.getJSONObject(i).takeIf { it.getString("t") == "h" }?.let { poses += it.getLong("ts") }
+                    }
                 }
             }
             return true

@@ -19,6 +19,7 @@ import com.teleteh.xplayer2.data.glasses.GlassesProtocol
 import com.teleteh.xplayer2.data.network.PairingFailure
 import com.teleteh.xplayer2.data.network.PcAudioFormat
 import com.teleteh.xplayer2.data.network.PcDepthState
+import com.teleteh.xplayer2.data.network.PcHeadPose
 import com.teleteh.xplayer2.data.network.PcLinkAuth
 import com.teleteh.xplayer2.data.network.PcLinkClient
 import com.teleteh.xplayer2.data.network.PcLinkDepthSender
@@ -272,7 +273,10 @@ internal class PcLinkCast(
             controlPort = pcControlPort,
             videoPort = pcVideoPort,
             listener = clientListener,
-            authProvider = { auth() }
+            authProvider = { auth() },
+            headPose = {
+                screen.glasses?.headPose()?.let { PcHeadPose.of(it.session, it.atNanos, it.yawDeg, it.pitchDeg, it.rollDeg) }
+            }
         )
         pcClient = client
         // A reconnect (this is a fresh client — backgrounding tore the last one down) starts out
@@ -403,7 +407,12 @@ internal class PcLinkCast(
         pcAudio = null
         avSkew.reset()
         updateAudioButton()
+        screen.updateImu()
     }
+
+    /** The PC turns the view of a game with the head, so the glasses' sensor has to run. */
+    val wantsHead: Boolean
+        get() = pcClient != null && link == PcLinkSession.Link.STREAMING && pcConfig?.input?.headHz != null
 
     /**
      * A client kept alive past the end of its session so its farewell can leave — see
@@ -872,6 +881,7 @@ internal class PcLinkCast(
                 }
                 is PcLinkState.AuthFailed -> onAuthFailed(state.reason)
             }
+            screen.updateImu()
         }
 
         override fun onConfig(config: PcLinkStreamConfig) {
@@ -883,6 +893,7 @@ internal class PcLinkCast(
             pcDecoder?.configure(config.mime, config.width, config.height)
             applyRenderConfig()
             applyAudioConfig(config.audio)
+            screen.updateImu()
             android.util.Log.i(
                 "XPlayer2",
                 "PC Link config: ${config.mime} ${config.width}x${config.height}@${config.fps} " +
