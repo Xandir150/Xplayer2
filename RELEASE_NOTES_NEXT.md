@@ -21,7 +21,9 @@
 - The glasses switch between 2D and 3D by themselves when a film needs it, at the highest refresh
   rate they have. The remote has the same list of modes as the main screen.
 - 3D films without a tag in the name are recognised from the picture.
-- 2D→3D is deeper than before, and the remote has a new depth control (100 to 225%), asked for in issue 13.
+- 2D→3D has a new depth control on the remote (100 to 250%), asked for in issue 13.
+- A 3D film on glasses in 2D shows both pictures side by side, so you see that the glasses have to be
+  switched to 3D.
 - On the phone held upright, a 3D film is shown as one normal picture.
 - A new 2D→3D model now arrives by itself, without an app update.
 

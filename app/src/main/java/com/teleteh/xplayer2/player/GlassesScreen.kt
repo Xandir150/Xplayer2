@@ -73,6 +73,8 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
 
         fun updateVideoOutput()
         fun updateOrientation()
+        /** [isTurningTo3d] may have changed. */
+        fun updateEyes()
         fun updateImu()
         fun updateService()
         fun saveProgress()
@@ -513,6 +515,13 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
 
     /** Modes still to be tried for the switch in progress, the best first. Null when there is none. */
     private var modesToTry: List<Int>? = null
+        set(value) {
+            field = value
+            film.updateEyes()
+        }
+
+    /** This app has asked the glasses for 3D, and they are not there yet. */
+    val isTurningTo3d: Boolean get() = modesToTry != null && wantedPanel3d == true
     private var modeRequestedAtMs = 0L
     /** The mode before the display went away, and what the glasses said after it. */
     private var modeBeforeLoss: Int? = null

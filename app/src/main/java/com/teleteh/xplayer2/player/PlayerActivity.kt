@@ -182,7 +182,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         // Single tuning knob: higher = more "pop" but a wider disocclusion smear at object
         // edges; lower = gentler 3D with cleaner edges. iw3 default-ish is ~0.02; we run a bit
         // softer for comfort on a synthesised (mono-depth) pair. The least the viewer can choose.
-        const val LAZY3D_DIVERGENCE = 0.015f
+        const val LAZY3D_DIVERGENCE = 0.013f
         private const val LAZY3D_PREFS = "lazy3d"
         private const val LAZY3D_STRENGTH_KEY = "strength_percent"
         // Default loudness boost (millibels; +6 dB) for new ONLINE clips — online streams are often
@@ -639,6 +639,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         override fun moveDepth() = moveLazy3dToActiveView()
         override fun updateVideoOutput() = this@PlayerActivity.updateVideoOutput()
         override fun updateOrientation() = updateFilmOrientation()
+        override fun updateEyes() { activeGlView()?.setOneEyeOnly(showsOneEye()) }
         override fun updateImu() = updatePcLinkImu()
         override fun updateService() = updatePlaybackService()
         override fun saveProgress() = this@PlayerActivity.saveProgress()
@@ -2850,12 +2851,13 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
     }
 
     /**
-     * Glasses known to be in 2D show the same to both eyes. Unknown screens keep the pair: they
-     * may be a 3D television, or glasses that part a half-width pair themselves. On the phone
-     * itself an upright pair would be two thin strips.
+     * Glasses in 2D get both pictures side by side: made flat, a 3D film would look like any other,
+     * and nobody would think of switching the glasses. Only while this app is switching them is it
+     * one picture, or two would flash up for a moment. On the phone itself an upright pair would be
+     * two thin strips.
      */
     private fun showsOneEye(): Boolean =
-        if (presentation != null) !glasses.isWide() && glassesShowOnePicture()
+        if (presentation != null) glasses.isTurningTo3d && !glasses.isWide()
         else isInPictureInPictureMode || resources.configuration.let {
             SourceLayoutRule.tooNarrowForPair(it.screenWidthDp, it.screenHeightDp)
         }
@@ -2878,7 +2880,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         val height = minOf(size.x, size.y)
         // A panel this wide is glasses in 3D and always draws each eye by itself. Asked of the size,
         // not of the render flags: those follow a moment after the glasses change their mode. On
-        // the phone itself the answer must not change with every turn or a small window.
+        // the phone itself the answer must not change with every turn or a small window. Glasses that
+        // can go to 3D count as if they were there, or the switch would load the film again.
         val split = width >= height * GlassesScreen.ULTRAWIDE_ASPECT ||
             (getStereoSbs() || lazy3dEnabled) && !(panel != null && glassesShowOnePicture())
         return VideoOutput(
