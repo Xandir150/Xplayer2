@@ -30,4 +30,16 @@ class OkRuQualityTest {
         assertEquals("https://host/preview?id=1", stream.posterUrl)
         assertEquals("https://host/video.m3u8", stream.url)
     }
+
+    @Test
+    fun theStreamOfAllQualitiesIsFoundUnderEitherName() {
+        fun first(names: String): String {
+            val options = """{"flashvars":{"metadata":{"videos":[{"name":"ultra","url":"https://host/4k"}]$names}}}"""
+            return VideoStreamExtractor.okRuStream("<div data-options=\"${options.replace("\"", "&quot;")}\">")!!.url
+        }
+        assertEquals("https://host/new", first(""","ondemandHls":"https://host/new""""))
+        assertEquals("https://host/old", first(""","hlsManifestUrl":"https://host/old","ondemandHls":"https://host/new""""))
+        assertEquals("https://host/new", first(""","hlsManifestUrl":"","ondemandHls":"https://host/new""""))
+        assertEquals("https://host/4k", first(""))
+    }
 }

@@ -144,7 +144,7 @@ object VideoStreamExtractor {
                     val title = metaJson.optString("title").ifBlank { movie?.optString("title") }
                     val videos = metaJson.optJSONArray("videos")
                     
-                    val stream = extractBestVideoFromArray(videos, title, metaJson.optString("hlsManifestUrl"))
+                    val stream = extractBestVideoFromArray(videos, title, okRuPlaylist(metaJson))
                     if (stream != null) return stream.copy(
                         posterUrl = movie?.optString("poster")?.takeIf { it.startsWith("http") }
                     )
@@ -163,7 +163,7 @@ object VideoStreamExtractor {
                 val json = JSONObject(vvDataJson)
                 val videos = json.optJSONArray("videos")
                 val title = json.optString("title")
-                val stream = extractBestVideoFromArray(videos, title, json.optString("hlsManifestUrl"))
+                val stream = extractBestVideoFromArray(videos, title, okRuPlaylist(json))
                 if (stream != null) return stream
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to parse st.vv.data JSON (${e.javaClass.simpleName})")
@@ -183,7 +183,7 @@ object VideoStreamExtractor {
                 val json = JSONObject(metadataJson)
                 val videos = json.optJSONArray("videos")
                 val title = json.optString("title")
-                val stream = extractBestVideoFromArray(videos, title, json.optString("hlsManifestUrl"))
+                val stream = extractBestVideoFromArray(videos, title, okRuPlaylist(json))
                 if (stream != null) return stream
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to parse metadata JSON (${e.javaClass.simpleName})")
@@ -194,6 +194,10 @@ object VideoStreamExtractor {
         return extractVideoUrlsFromHtml(html)
     }
     
+    /** The one stream with all qualities. Newer videos have it under the second name only. */
+    private fun okRuPlaylist(metadata: JSONObject): String =
+        metadata.optString("hlsManifestUrl").takeIf { it.startsWith("http") } ?: metadata.optString("ondemandHls")
+
     private fun extractBestVideoFromArray(
         videos: JSONArray?, title: String?, playlistUrl: String?
     ): ExtractedStream? {
