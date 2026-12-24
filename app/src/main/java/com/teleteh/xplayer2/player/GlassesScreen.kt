@@ -159,6 +159,9 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
         )
     }
 
+    /** The screen the film is on, or goes to in a moment; null for the phone's own. */
+    fun panel(): Display? = presentation?.display ?: if (isRefused) null else findPanel()
+
     /** Whether the picture is on an ultrawide (≈32:9) panel now, i.e. on glasses in 3D. */
     fun isWide(): Boolean {
         return try {
@@ -480,6 +483,7 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
             // Glasses that never took the picture are gone: the film on the phone may lie down now.
             isRefused = false
             film.updateOrientation()
+            film.updateVideoOutput()
         }
     }
 
