@@ -461,6 +461,7 @@ class PcLinkInputVectorsTest {
         is PcInputEvent.Text -> sender.text(e.s)
         is PcInputEvent.Media -> sender.media(e.u, e.d)
         is PcInputEvent.Pad, is PcInputEvent.PadKind, is PcInputEvent.PadGone -> error("game controllers go through PcLinkPads")
+        is PcHeadPose -> error("the pose of the head does not go through the sender")
     }
 
     private fun config(width: Int, height: Int, stereo: String) = PcLinkStreamConfig(
@@ -543,6 +544,7 @@ class PcLinkInputVectorsTest {
                     actions.add(action("media").put("u", e.u).put("d", e.d))
                 }
                 is PcInputEvent.Move, is PcInputEvent.MoveAbs -> Unit // returned above
+                is PcHeadPose -> Unit // the vectors carry none, and it is no action on the desktop
             }
         }
 

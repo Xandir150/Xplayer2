@@ -2,6 +2,7 @@ package com.teleteh.xplayer2.data.network
 
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.roundToInt
 
 /**
  * Input passthrough, `protocol.md` §2.19 — the phone driving the PC's mouse and keyboard.
@@ -58,6 +59,9 @@ object PcLinkInputProtocol {
      * against one the strip never appears and no `"c"` is ever sent.
      */
     const val KEYS_MEDIA = "media"
+
+    /** The most poses of the head that this app sends in a second. */
+    const val HEAD_MAX_HZ = 120
 
     /** Wire discriminants for [PcInputEvent.Button]. */
     const val BUTTON_LEFT = 0
@@ -352,6 +356,40 @@ sealed class PcInputEvent {
 }
 
 /**
+ * Where the head points, read from the glasses. The PC turns it into motion of the mouse in a game.
+ *
+ * Angles are hundredths of a degree: [yaw] to the right, [pitch] up and [roll] to the right ear are
+ * positive (the sign of roll is not checked on glasses yet, and the PC does not use it). Yaw drifts, so the PC uses only the change between two poses of one [origin].
+ */
+data class PcHeadPose(val origin: Int, val timeMs: Long, val yaw: Int, val pitch: Int, val roll: Int) : PcInputEvent() {
+    override fun appendTo(sb: StringBuilder) {
+        sb.append("{\"t\":\"h\",\"o\":").append(origin).append(",\"ts\":").append(timeMs)
+            .append(",\"y\":").append(yaw).append(",\"p\":").append(pitch).append(",\"r\":").append(roll).append('}')
+    }
+
+    companion object {
+        /**
+         * From the angles of [com.teleteh.xplayer2.data.glasses.HeadOrientationTracker], where left
+         * and down are positive. [session] is the number of the sensor's start: each one counts from
+         * zero again. Null for an angle that is no number.
+         */
+        fun of(session: Int, sampleNanos: Long, yawDeg: Float, pitchDeg: Float, rollDeg: Float): PcHeadPose? {
+            if (!(yawDeg + pitchDeg + rollDeg).isFinite()) return null
+            return PcHeadPose(
+                origin = session and 0xFFFF,
+                timeMs = (sampleNanos / 1_000_000) and 0xFFFF_FFFFL,
+                yaw = turn(-yawDeg),
+                pitch = (-pitchDeg * 100).roundToInt().coerceIn(-9000, 9000),
+                roll = turn(rollDeg)
+            )
+        }
+
+        /** Within `-18000..17999`: half a turn has one spelling. */
+        private fun turn(deg: Float): Int = ((deg * 100).roundToInt() + 18_000).mod(36_000) - 18_000
+    }
+}
+
+/**
  * The `input` object of `hello` (what this client offers) and of `config` (what the server grants),
  * §2.19.1. The two have the same shape and opposite authority: the client's is a hint, the server's
  * is the fact.
@@ -364,7 +402,11 @@ data class PcInputOffer(
     val keys: List<String>,
     val wheel: Boolean,
     /** Game controllers, or null from a server that knows nothing about them. */
-    val pads: PcPadOffer? = null
+    val pads: PcPadOffer? = null,
+    /** In `hello`: this app can read the head from glasses, at most so many times a second. */
+    val headMaxHz: Int? = null,
+    /** In `config`: the PC wants the pose of the head now, so many times a second. */
+    val headHz: Int? = null
 ) {
     val hasRelative: Boolean get() = pointer.contains(PcLinkInputProtocol.POINTER_REL)
     val hasAbsolute: Boolean get() = pointer.contains(PcLinkInputProtocol.POINTER_ABS)
@@ -380,6 +422,7 @@ data class PcInputOffer(
         .put("keys", JSONArray().also { a -> keys.forEach(a::put) })
         .put("wheel", wheel)
         .also { obj -> pads?.let { obj.put("pads", it.toJson()) } }
+        .also { o -> headMaxHz?.let { o.put("head", JSONObject().put("maxHz", it)) } }
 
     companion object {
         /**
@@ -398,7 +441,8 @@ data class PcInputOffer(
                 pointer = strings(obj.optJSONArray("pointer")),
                 keys = strings(obj.optJSONArray("keys")),
                 wheel = obj.optBoolean("wheel", false),
-                pads = PcPadOffer.parse(obj.opt("pads"))
+                pads = PcPadOffer.parse(obj.opt("pads")),
+                headHz = obj.optJSONObject("head")?.optInt("hz", 0)?.takeIf { it > 0 }?.coerceAtMost(PcLinkInputProtocol.HEAD_MAX_HZ)
             )
         }
 

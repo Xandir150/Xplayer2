@@ -844,9 +844,10 @@ class GlassesController(private val appContext: Context) {
         val dev = device ?: return
         val conn = connection ?: return
         val worker = usbWorker ?: return
-        headOrientation.reset()
-        imuSession++
+        // In this order, for [headPose] on another thread: no zero angle under the old number.
         imuHasSample = false
+        imuSession++
+        headOrientation.reset()
         val reader = XrealImuReader(dev, conn)
         imuReader = reader
         val offsetId = "$KEY_GYRO_OFFSET${dev.productId}_${runCatching { dev.serialNumber }.getOrNull().hashCode()}"
@@ -924,6 +925,21 @@ class GlassesController(private val appContext: Context) {
     fun headOrientationDegrees(): FloatArray? {
         if (imuReader == null || !headOrientation.hasSamples()) return null
         return floatArrayOf(headOrientation.yawDeg, headOrientation.pitchDeg, headOrientation.rollDeg)
+    }
+
+    /** One reading of [headOrientation]; [session] is [imuSession], [atNanos] by [System.nanoTime]. */
+    class HeadPose(val session: Int, val atNanos: Long, val yawDeg: Float, val pitchDeg: Float, val rollDeg: Float)
+
+    /** The newest one, or null while no fresh readings arrive. */
+    fun headPose(): HeadPose? {
+        // The session first and again at the end: a restart in between must not give a new angle
+        // the old number. Read on the network thread; [startImuTelemetry] keeps the order for it.
+        val session = imuSession
+        val at = imuSampleAtNs
+        if (latestImuDebug() == null || !headOrientation.hasSamples()) return null
+        val h = headOrientation
+        val pose = HeadPose(session, at, h.yawDeg, h.pitchDeg, h.rollDeg)
+        return pose.takeIf { imuSession == session }
     }
 
     /** How rough the ride is, 0 (still) to 1 (thrown about) — see HeadOrientationTracker.shakeLevel. */

@@ -480,4 +480,48 @@ class PcLinkInputSenderTest {
         assertFalse(bare.hasRelative)
         assertFalse(bare.wheel)
     }
+
+    // ---- the head in a game ------------------------------------------------------------------------
+
+    /** The line of the server's own test (`head.rs`), byte for byte. */
+    @Test
+    fun `a pose of the head has the form the PC reads`() {
+        assertEquals(
+            """{"type":"input","ev":[{"t":"h","o":1,"ts":123456,"y":-1250,"p":300,"r":0}]}""" + "\n",
+            PcLinkInputProtocol.inputLine(listOf(PcHeadPose(1, 123_456, -1250, 300, 0)))
+        )
+    }
+
+    /** The glasses count left and down as positive, the PC right and up. */
+    @Test
+    fun `a pose is turned into the signs and the range of the PC`() {
+        assertEquals(
+            PcHeadPose(1, 123_456, -1250, 300, 200),
+            PcHeadPose.of(1, 123_456_789_000, yawDeg = 12.5f, pitchDeg = -3f, rollDeg = 2f)
+        )
+        // Yaw grows without end; the PC takes one turn of it, and straight behind has one spelling.
+        assertEquals(17_000, PcHeadPose.of(1, 0, 190f, 0f, 0f)!!.yaw)
+        assertEquals(-18_000, PcHeadPose.of(1, 0, 180f, 0f, 0f)!!.yaw)
+        assertEquals(-18_000, PcHeadPose.of(1, 0, -180f, 0f, 0f)!!.yaw)
+        assertEquals(-100, PcHeadPose.of(1, 0, 721f, 0f, 0f)!!.yaw)
+        assertEquals(-9_000, PcHeadPose.of(1, 0, 0f, 95f, 0f)!!.pitch)
+        // Both counters go round, within what the PC accepts.
+        val late = PcHeadPose.of(65_537, 4_294_967_296L * 1_000_000 + 5_000_000, 0f, 0f, 0f)!!
+        assertEquals(1, late.origin)
+        assertEquals(5, late.timeMs)
+        assertNull(PcHeadPose.of(1, 0, Float.NaN, 0f, 0f))
+    }
+
+    @Test
+    fun `the head is offered in hello and asked for in config`() {
+        assertEquals(120, everything.copy(headMaxHz = 120).toJson().getJSONObject("head").getInt("maxHz"))
+        assertFalse(everything.toJson().has("head"))
+
+        fun asked(head: String) = PcInputOffer.parse(org.json.JSONObject("""{"pointer":["rel"],"head":$head}"""))!!.headHz
+        assertEquals(60, asked("""{"hz":60}"""))
+        assertEquals("never more than was offered", 120, asked("""{"hz":1000}"""))
+        assertNull(asked("""{"hz":0}"""))
+        assertNull(asked("{}"))
+        assertNull(asked("7"))
+    }
 }

@@ -4051,10 +4051,11 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
 
     /**
      * The on-demand IMU discipline (CLAUDE.md): stream head telemetry ONLY while the world-fixed
-     * desktop is actually on the glasses — same rule as MainActivity's head-gesture menu. Called
-     * from every place the answer can change: presentation created/dismissed, PC Link entered/
-     * exited. No-op without a glasses controller (player launched with no MainActivity), in which
-     * case the desktop renders head-fixed until one exists.
+     * desktop is actually on the glasses, or while the PC asks for the head — same rule as
+     * MainActivity's head-gesture menu. Called from every place the answer can change: presentation
+     * created/dismissed, PC Link entered/exited, a new `config`. No-op without a glasses controller
+     * (player launched with no MainActivity), in which case the desktop renders head-fixed until
+     * one exists.
      */
     private fun updatePcLinkImu() {
         // A film on the glasses with the world-fixed screen switched on needs the same stream.
@@ -4076,7 +4077,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         presentation?.renderView?.setRollWithHead(isTiltLockEnabled())
         presentation?.renderView?.setCurved(isCurvedScreenEnabled())
         presentation?.renderView?.setWorldFixed(headLock)
-        val want = (isPcLinkMode && presentation?.isWorldFixedDesktop == true) || headLock
+        val want = (isPcLinkMode && (presentation?.isWorldFixedDesktop == true || pcLink.wantsHead)) || headLock
         uiHandler.removeCallbacks(imuKeepAlive)
         if (want) uiHandler.postDelayed(imuKeepAlive, IMU_KEEPALIVE_MS)
         if (want == pcImuStreaming) return
