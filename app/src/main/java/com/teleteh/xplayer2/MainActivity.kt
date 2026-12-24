@@ -33,6 +33,7 @@ import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.tabs.TabLayoutMediator
 import com.teleteh.xplayer2.data.network.LocalNetworkAccess
+import com.teleteh.xplayer2.player.GlassesScreen
 import com.teleteh.xplayer2.player.GlassesStage
 import com.teleteh.xplayer2.data.depth.DepthModelManager
 import com.teleteh.xplayer2.data.glasses.GlassesController
@@ -942,6 +943,7 @@ class MainActivity : AppCompatActivity() {
                 ?: getString(R.string.glasses_mode_title))
             .setItems(labels) { dialog, which ->
                 val (mode, label) = items[which]
+                GlassesScreen.keepRate()
                 // setDisplayMode is async (does blocking USB I/O off the main thread — see its
                 // doc) — dismiss the picker right away and let the Toast land whenever the result
                 // callback fires, instead of blocking this click handler on the USB round-trip.

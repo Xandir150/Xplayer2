@@ -64,4 +64,15 @@ internal object GlassesModeSwitch {
      */
     fun modesFor(stereo: Boolean, offered: List<Int>): List<Int> =
         offered.filter { GlassesProtocol.is3DMode(it) == stereo }.sortedByDescending(GlassesProtocol::refreshRate)
+
+    /**
+     * The mode that shows the same as [mode], 2D or 3D, at [rate] Hz. Null when the glasses are in it,
+     * or do not have it.
+     */
+    fun sameAtRate(mode: Int, rate: Int, offered: List<Int>): Int? = modesFor(GlassesProtocol.is3DMode(mode), offered)
+        .firstOrNull { GlassesProtocol.refreshRate(it) == rate }
+        ?.takeIf { mode in offered && it != mode }
+
+    /** Whether the rate is a choice on these glasses. Most only have a switch between 2D and 3D. */
+    fun hasRates(offered: List<Int>): Boolean = modesFor(stereo = false, offered).size > 1
 }

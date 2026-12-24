@@ -52,4 +52,23 @@ class GlassesModeSwitchTest {
         assertEquals(listOf(GlassesProtocol.MCU_DISPLAY_MODE_1920x1080_90, flat), GlassesModeSwitch.modesFor(stereo = false, offered))
         assertEquals(emptyList<Int>(), GlassesModeSwitch.modesFor(stereo = true, listOf(flat)))
     }
+
+    @Test fun `another rate keeps 2D and 3D as they are`() {
+        val flat90 = GlassesProtocol.MCU_DISPLAY_MODE_1920x1080_90
+        val wide60 = GlassesProtocol.MCU_DISPLAY_MODE_3840x1080_60_SBS
+        val offered = listOf(flat, flat90, wide60, wide)
+        assertEquals(flat, GlassesModeSwitch.sameAtRate(flat90, 60, offered))
+        assertEquals(wide60, GlassesModeSwitch.sameAtRate(wide, 60, offered))
+        assertEquals(wide, GlassesModeSwitch.sameAtRate(wide60, 90, offered))
+        assertEquals("already there", null, GlassesModeSwitch.sameAtRate(flat, 60, offered))
+        assertEquals("a mode the app never sends", null,
+            GlassesModeSwitch.sameAtRate(GlassesProtocol.MCU_DISPLAY_MODE_1920x1080_120, 60, offered))
+        assertEquals("not a rate of theirs", null, GlassesModeSwitch.sameAtRate(flat, 72, offered))
+    }
+
+    @Test fun `glasses with a plain switch between 2D and 3D have no rates`() {
+        assertEquals(false, GlassesModeSwitch.hasRates(listOf(flat, wide)))
+        assertEquals(false, GlassesModeSwitch.hasRates(emptyList()))
+        assertEquals(true, GlassesModeSwitch.hasRates(listOf(flat, GlassesProtocol.MCU_DISPLAY_MODE_1920x1080_90, wide)))
+    }
 }
