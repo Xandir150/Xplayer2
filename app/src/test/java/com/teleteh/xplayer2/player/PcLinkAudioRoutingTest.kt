@@ -19,7 +19,7 @@ import org.junit.Test
 class PcLinkAudioRoutingTest {
 
     /**
-     * The three facts `PlayerActivity` keeps about the PC's sound, driven through the same two
+     * The three facts `PcLinkCast` keeps about the PC's sound, driven through the same two
      * rules it drives them through — so the sequences below are the user's, in order.
      */
     private class Session {
@@ -29,7 +29,7 @@ class PcLinkAudioRoutingTest {
         private var playing = false
         private var offered = false
 
-        /** A `config` arrives. `applyPcLinkAudioConfig` builds or drops the track to match it. */
+        /** A `config` arrives. `PcLinkCast.applyAudioConfig` builds or drops the track to match it. */
         fun configFromPc(withAudio: Boolean) {
             offered = PcLinkAudioRouting.offeredAfterConfig(
                 configHasAudio = withAudio,
@@ -127,7 +127,7 @@ class PcLinkAudioRoutingTest {
 
     @Test
     fun `a phone that cannot play what the PC offered keeps its way back`() {
-        // failPcLinkAudio: the track would not open, so we mute and tell the PC to stop spending
+        // PcLinkCast.failAudio: the track would not open, so we mute and tell the PC to stop spending
         // the bandwidth. Its KDoc promises the user a way back, which is a visible control.
         val session = Session()
         session.configFromPc(withAudio = true)

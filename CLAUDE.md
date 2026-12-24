@@ -141,9 +141,10 @@ Shows a PC's screen in the glasses; the PC runs the companion XPlayer Link serve
   `PcLinkPairingClient`, `PcLinkPairingStore`).
 - `data/network/PcLinkClient` — control and video connections; `PcLinkEnvelope` encrypts the control
   channel; `PcLinkInput*` sends mouse/keyboard input; `PcLinkDepth` carries the 3D settings.
-- `player/` — the session lives in `PlayerActivity`: `PcStreamDecoder`, `PcAudioPlayer` with
-  `PcAudioJitterBuffer`, `VirtualDesktopGlView` (world-fixed virtual monitor); `PcLinkSession` exposes
-  its figures to other screens.
+- `player/PcLinkCast` — the session: link, decoder (`PcStreamDecoder`), sound (`PcAudioPlayer` with
+  `PcAudioJitterBuffer`) and `PcLinkOverlay` over the picture. `PlayerActivity` owns the screens and
+  lends them through `PcLinkCast.Screen`; `VirtualDesktopGlView` is the world-fixed virtual monitor;
+  `PcLinkSession` exposes the session's figures to other screens.
 - `ui/pclink/PcLinkRemoteActivity` — the phone as remote, touchpad and keyboard.
 - The wire protocol is defined by the server's `protocol.md`; the fixtures in `app/src/test/resources/`
   are copies of its test vectors, so do not edit them alone.

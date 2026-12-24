@@ -443,7 +443,7 @@ class RemoteControlActivity : AppCompatActivity() {
                 if (player?.isPcLinkActive() == true) {
                     // PC Link: long-press re-centers the world-fixed virtual desktop to wherever
                     // the head points right now (gyro yaw drifts over a long session).
-                    player.recenterPcLink()
+                    PcLinkSession.recenter()
                     showTouchFeedback("⌖")
                     return
                 }
