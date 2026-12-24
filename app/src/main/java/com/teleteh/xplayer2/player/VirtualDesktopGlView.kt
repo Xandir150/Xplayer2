@@ -15,6 +15,7 @@ import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.nio.ShortBuffer
 import com.teleteh.xplayer2.data.glasses.isXrealBeam
+import com.teleteh.xplayer2.data.network.PcLinkPacking
 import javax.microedition.khronos.egl.EGL10
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.egl.EGLDisplay
@@ -162,8 +163,9 @@ class VirtualDesktopGlView @JvmOverloads constructor(
     }
 
     /** Whether the incoming frame is packed left|right SBS (per-eye halves) or mono (full frame). */
-    fun setSourceIsSbs(sbs: Boolean) {
+    fun setSourceIsSbs(sbs: Boolean, packing: PcLinkPacking? = null) {
         renderer.sourceIsSbs = sbs
+        renderer.packing = packing
         renderer.geometryVersion++
         requestRender()
     }
@@ -226,6 +228,7 @@ class VirtualDesktopGlView @JvmOverloads constructor(
         @Volatile var canvasAngularWidthDeg = 45f
         @Volatile var canvasDistanceM = 3f
         @Volatile var sourceIsSbs = false
+        @Volatile var packing: PcLinkPacking? = null
 
         /** See [setPanelIsStereo]. Starts true: the glasses' 3D mode is what this view is for. */
         @Volatile var panelIsStereo = true
@@ -320,7 +323,7 @@ class VirtualDesktopGlView @JvmOverloads constructor(
             val version = geometryVersion
             if (version == builtGeometryVersion) return
             builtGeometryVersion = version
-            val aspect = VirtualDesktopMath.contentAspect(videoWidth, videoHeight, sourceIsSbs)
+            val aspect = VirtualDesktopMath.contentAspect(videoWidth, videoHeight, sourceIsSbs, packing)
             val verts = VirtualDesktopMath.planeVertices(
                 canvasAngularWidthDeg, canvasDistanceM, aspect, GRID_COLS, GRID_ROWS
             )

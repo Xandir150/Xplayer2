@@ -26,6 +26,7 @@ class PcLinkStatsHistoryTest {
         width = 1920,
         height = 1080,
         stereo = "mono",
+        contentWidth = 1920,
         audioRateHz = 48_000,
         audioChannels = 2,
         audioBufferedMs = 80,

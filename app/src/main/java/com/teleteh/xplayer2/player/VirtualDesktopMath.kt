@@ -1,5 +1,6 @@
 package com.teleteh.xplayer2.player
 
+import com.teleteh.xplayer2.data.network.PcLinkPacking
 import kotlin.math.abs
 import kotlin.math.atan
 import kotlin.math.cos
@@ -110,10 +111,13 @@ object VirtualDesktopMath {
     // Canvas plane geometry
     // ---------------------------------------------------------------------------------------------
 
-    /** Aspect ratio of the CONTENT one eye sees: for a packed `"sbs"` frame that's half the width. */
-    fun contentAspect(videoWidth: Int, videoHeight: Int, sbs: Boolean): Float {
+    /**
+     * Aspect ratio of the CONTENT one eye sees: for a packed `"sbs"` frame that's half the width,
+     * unless the server says that the eyes are squeezed ([PcLinkPacking.HALF]).
+     */
+    fun contentAspect(videoWidth: Int, videoHeight: Int, sbs: Boolean, packing: PcLinkPacking? = null): Float {
         if (videoWidth <= 0 || videoHeight <= 0) return 16f / 9f
-        val w = if (sbs) videoWidth / 2f else videoWidth.toFloat()
+        val w = if (sbs && packing != PcLinkPacking.HALF) videoWidth / 2f else videoWidth.toFloat()
         return w / videoHeight
     }
 

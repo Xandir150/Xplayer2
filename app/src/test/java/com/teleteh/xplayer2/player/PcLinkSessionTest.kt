@@ -34,6 +34,7 @@ class PcLinkSessionTest {
         width = 1920,
         height = 1080,
         stereo = "mono",
+        contentWidth = 1920,
         audioRateHz = 0,
         audioChannels = 0,
         audioBufferedMs = 0,

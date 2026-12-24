@@ -1,5 +1,6 @@
 package com.teleteh.xplayer2.player
 
+import com.teleteh.xplayer2.data.network.PcLinkPacking
 import com.teleteh.xplayer2.player.PcLinkFrameLayout.Rect
 import com.teleteh.xplayer2.player.PcLinkFrameLayout.Shape
 import org.junit.Assert.assertEquals
@@ -24,6 +25,28 @@ class PcLinkFrameLayoutTest {
 
     private fun onSbsPanel(frameWidth: Int, frameHeight: Int, sbs: Boolean = true) =
         PcLinkFrameLayout.eyeRects(frameWidth, frameHeight, sbs, panelWidth, panelHeight)
+
+    // --- a server that names the packing ----------------------------------------------------------
+
+    @Test
+    fun `the named packing beats the guess from the shape`() {
+        // A 32:9 desktop with squeezed eyes looks like a full-width pair of 16:9 ones.
+        assertEquals(Shape(5120, 1440), PcLinkFrameLayout.eyeShape(5120, 1440, PcLinkPacking.HALF))
+        // And a full-width pair of narrow eyes looks like a squeezed 16:9 one.
+        assertEquals(Shape(960, 1080), PcLinkFrameLayout.eyeShape(1920, 1080, PcLinkPacking.FULL))
+        assertEquals(
+            listOf(Rect(0, 270, 1920, 540), Rect(1920, 270, 1920, 540)),
+            PcLinkFrameLayout.eyeRects(5120, 1440, true, panelWidth, panelHeight, PcLinkPacking.HALF)
+        )
+    }
+
+    @Test
+    fun `without a named packing nothing changes`() {
+        for ((w, h) in listOf(3840 to 1080, 1920 to 1080, 5120 to 1440, 3440 to 1440)) {
+            assertEquals(PcLinkFrameLayout.eyeShape(w, h), PcLinkFrameLayout.eyeShape(w, h, null))
+        }
+        assertEquals(Shape(2560, 1440), PcLinkFrameLayout.eyeShape(5120, 1440, null))
+    }
 
     // --- side-by-side: each half is an eye, at the desktop's shape ------------------------------
 

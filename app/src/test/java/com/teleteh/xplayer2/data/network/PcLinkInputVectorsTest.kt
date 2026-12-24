@@ -289,6 +289,9 @@ class PcLinkInputVectorsTest {
         val mono = config(width = 1920, height = 1080, stereo = "mono")
         assertEquals(1920, PcLinkInputProtocol.contentWidthOf(sbs))
         assertEquals(1920, PcLinkInputProtocol.contentWidthOf(mono))
+        val squeezed = config(width = 1920, height = 1080, stereo = "sbs").copy(packing = PcLinkPacking.HALF)
+        assertEquals(1920, PcLinkInputProtocol.contentWidthOf(squeezed))
+        assertEquals(1920, PcLinkInputProtocol.contentWidthOf(sbs.copy(packing = PcLinkPacking.FULL)))
     }
 
     // -----------------------------------------------------------------------------------------
