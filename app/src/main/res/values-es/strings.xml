@@ -320,12 +320,11 @@
 
     <!-- Yandex Disk public-link browser -->
     <string name="yadisk_title">Yandex Disk</string>
-    <string name="yadisk_empty">No hay videos aquí</string>
+    <string name="folder_empty">No hay videos aquí</string>
     <string name="yadisk_error">No se pudo abrir este enlace de Yandex Disk</string>
 
     <!-- Mail.ru Cloud public-link browser -->
     <string name="mailru_title">Mail.ru Cloud</string>
-    <string name="mailru_empty">No hay videos aquí</string>
     <string name="mailru_error">No se pudo abrir este enlace de Mail.ru Cloud</string>
 
     <!-- PC Link: 3D desde el mando (protocol.md 2.20) y las cifras del propio PC (2.21). -->
