@@ -14,7 +14,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.nio.ShortBuffer
-import com.teleteh.xplayer2.data.glasses.isXrealHost
+import com.teleteh.xplayer2.data.glasses.isXrealBeam
 import javax.microedition.khronos.egl.EGL10
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.egl.EGLDisplay
@@ -105,9 +105,9 @@ class VirtualDesktopGlView @JvmOverloads constructor(
                     }
                     return cfgs[0]
                 }
-                // Not on an XREAL host: its display hardware cannot show a 10-bit surface itself,
+                // Not on the XREAL Beam: its display hardware cannot show a 10-bit surface itself,
                 // the GPU has to compose it, and film frames then stay a refresh too long.
-                if (!isXrealHost()) choose(10, 10, 10, 2)?.let { fbBitsPerChannel = 10; return it }
+                if (!isXrealBeam(context)) choose(10, 10, 10, 2)?.let { fbBitsPerChannel = 10; return it }
                 fbBitsPerChannel = 8
                 return choose(8, 8, 8, 8)
                     ?: throw IllegalStateException("No suitable RGBA8888 EGL config")

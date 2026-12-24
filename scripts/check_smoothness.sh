@@ -12,7 +12,7 @@ case $mode in film|pc) ;; *) sed -n '2,8p' "$0"; exit 2 ;; esac
 
 counts() {
     adb shell dumpsys activity "$package/com.teleteh.xplayer2.player.PlayerActivity" |
-        tr -d '\r' | sed -n 's/.*frames released=\([0-9]*\) drawn=\([0-9]*\) late=\([0-9]*\) uneven=\([0-9]*\).*/\1 \2 \3 \4/p' | tail -1
+        tr -d '\r' | sed -n 's/.*frames released=\([0-9]*\) drawn=\([0-9]*\) late=\([0-9]*\) uneven=\([0-9]*\) at=\([0-9]*\) hz=\([0-9.]*\).*/\1 \2 \3 \4 \5 \6/p' | tail -1
 }
 
 pc_steps() {
@@ -21,10 +21,8 @@ pc_steps() {
 }
 
 before=$(counts)
-[ -n "$before" ] || { echo "No player of $package is open."; exit 2; }
+[ -n "$before" ] || { echo "No player of $package is open, or the app is older than this check."; exit 2; }
 pc_before=$(pc_steps)
-# The length of a refresh, in nanoseconds: the steps of a film are whole numbers of them.
-refresh=$(adb shell dumpsys SurfaceFlinger --latency | head -1 | tr -d '\r')
 adb shell "dumpsys SurfaceFlinger --timestats -disable -clear -enable" >/dev/null
 sleep "$seconds"
 stats=$(adb shell "dumpsys SurfaceFlinger --timestats -dump" | tr -d '\r')
@@ -33,11 +31,13 @@ after=$(counts)
 pc_after=$(pc_steps)
 [ -n "$after" ] || { echo "The player closed during the check."; exit 2; }
 
-REFRESH=$refresh STATS=$stats PC_BEFORE=$pc_before PC_AFTER=$pc_after python3 - "$mode" "$seconds" $before $after <<'P'
+STATS=$stats PC_BEFORE=$pc_before PC_AFTER=$pc_after python3 - "$mode" "$seconds" $before $after <<'P'
 import datetime, os, re, sys
 mode, seconds = sys.argv[1], float(sys.argv[2])
-b, a = [int(x) for x in sys.argv[3:7]], [int(x) for x in sys.argv[7:11]]
-released, drawn, late, uneven = (y - x for x, y in zip(b, a))
+# The app's counters, the moment it wrote them and the refresh rate of the screen the film is on.
+b, a = sys.argv[3:9], sys.argv[9:15]
+released, drawn, late, uneven = (int(y) - int(x) for x, y in zip(b[:4], a[:4]))
+elapsed, hz = (int(a[4]) - int(b[4])) / 1000, float(a[5])
 
 # The busiest SurfaceView is the picture. The system may list it once for each refresh rate.
 layers = {}
@@ -83,7 +83,7 @@ if mode == 'film':
     print(f'film: {released} frames released, {drawn} drawn, {late} late')
     check('lost before drawing', max(released - drawn, 0) / released, 0.02)
     check('drawn too late', late / released, 0.03)
-    step = 1000 * seconds / released
+    step = 1000 * elapsed / released
     if total > released * 2 or uneven:  # redrawn with the head: only the app knows the film's steps
         check('uneven steps', uneven / released, 0.05)
     elif total > released * 1.2:
@@ -92,8 +92,8 @@ if mode == 'film':
         # A step is the whole number of refreshes below or above the film's own: 33 and 44 ms for
         # 24 fps at 90 Hz, 33 and 50 at 60 Hz, 42 alone at 72 Hz. The display reports a length as
         # the next of its own marks, two or four ms apart, hence the 2 ms either way.
-        refresh = int(os.environ.get('REFRESH') or 0) / 1e6
-        if not 4 <= refresh <= 42: sys.exit('The length of a refresh is not known.')
+        if not 23 <= hz <= 250: sys.exit('The refresh rate of the screen is not known.')
+        refresh = 1000 / hz
         whole = step / refresh
         lengths = {round(whole)} if abs(whole - round(whole)) < 0.05 else {int(whole), int(whole) + 1}
         even = {g for g in hist if any(abs(g - n * refresh) <= 2 for n in lengths)}

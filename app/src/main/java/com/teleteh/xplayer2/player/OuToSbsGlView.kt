@@ -21,7 +21,7 @@ import java.nio.IntBuffer
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import com.teleteh.xplayer2.data.glasses.isXrealHost
+import com.teleteh.xplayer2.data.glasses.isXrealBeam
 import javax.microedition.khronos.egl.EGL10
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.egl.EGLDisplay
@@ -78,9 +78,9 @@ class OuToSbsGlView @JvmOverloads constructor(
                     }
                     return cfgs[0]
                 }
-                // Not on an XREAL host: its display hardware cannot show a 10-bit surface itself,
+                // Not on the XREAL Beam: its display hardware cannot show a 10-bit surface itself,
                 // the GPU has to compose it, and film frames then stay a refresh too long.
-                if (!isXrealHost()) choose(10, 10, 10, 2)?.let { fbBitsPerChannel = 10; return it }
+                if (!isXrealBeam(context)) choose(10, 10, 10, 2)?.let { fbBitsPerChannel = 10; return it }
                 fbBitsPerChannel = 8
                 return choose(8, 8, 8, 8)
                     ?: throw IllegalStateException("No suitable RGBA8888 EGL config")
@@ -423,7 +423,8 @@ class OuToSbsGlView @JvmOverloads constructor(
     }
 
     /** For scripts/check_smoothness.sh: what became of the film's frames since the player began. */
-    fun frameCounts(): String = "frames released=${renderer.released} drawn=${renderer.drawn} late=${renderer.late} uneven=${renderer.uneven}"
+    fun frameCounts(): String = "frames released=${renderer.released} drawn=${renderer.drawn} late=${renderer.late} uneven=${renderer.uneven} " +
+        "at=${android.os.SystemClock.uptimeMillis()} hz=${display?.mode?.refreshRate ?: 0f}"
 
     /** The same for a PC's desktop, whose pictures name no moment. */
     fun pictureSteps(): String = renderer.shown.report()
