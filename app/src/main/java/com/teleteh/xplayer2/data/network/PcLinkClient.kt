@@ -1867,6 +1867,7 @@ class PcLinkClient(
             }
             val padNews = pads.hasNews()
             pads.drain(nowMs())?.let { batch ->
+                com.teleteh.xplayer2.player.TrialProbe.pads(batch)
                 writeLine(output, PcLinkInputProtocol.inputLine(batch))
                 // A held button alone is repeated from the idle pace.
                 if (padNews) inputActiveUntil = nowMs() + INPUT_ACTIVE_MS

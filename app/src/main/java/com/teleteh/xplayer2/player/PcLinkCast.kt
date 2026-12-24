@@ -267,6 +267,7 @@ internal class PcLinkCast(
         pcDecoder = decoder
         pcConfig?.let { decoder.configure(it.mime, it.width, it.height) }
         updateSurface()
+        TrialProbe.register(activity)
         val client = PcLinkClient(
             context = activity.applicationContext,
             host = host,
@@ -275,7 +276,9 @@ internal class PcLinkCast(
             listener = clientListener,
             authProvider = { auth() },
             headPose = {
-                screen.glasses?.headPose()?.let { PcHeadPose.of(it.session, it.atNanos, it.yawDeg, it.pitchDeg, it.rollDeg) }
+                TrialProbe.pose {
+                    screen.glasses?.headPose()?.let { PcHeadPose.of(it.session, it.atNanos, it.yawDeg, it.pitchDeg, it.rollDeg) }
+                }
             }
         )
         pcClient = client
@@ -925,6 +928,7 @@ internal class PcLinkCast(
 
         /** Network thread — straight into the decoder, no main-thread hop. */
         override fun onVideoFrame(frame: PcVideoFrame) {
+            TrialProbe.picture(frame)
             pcDecoder?.submit(frame)
         }
 
