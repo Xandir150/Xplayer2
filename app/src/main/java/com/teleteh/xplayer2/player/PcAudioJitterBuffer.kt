@@ -15,7 +15,7 @@ enum class PcAudioPull {
     /** The stream ran dry. Silence keeps the sink paced while we wait for it to refill. */
     UNDERRUN,
 
-    /** A drift correction: 10 ms of silence inserted because playback is running ahead. */
+    /** A drift correction: 10 ms repeated, blended in, because playback is running ahead. */
     DRIFT_INSERT;
 
     val isAudio: Boolean get() = this == AUDIO
@@ -40,8 +40,17 @@ enum class PcAudioPull {
  *
  * Numbers (all overridable, all defaulted to the design's): target depth 60 ms, start playing at
  * 40 ms, correct by one 10 ms chunk when a 1 s EMA of the depth sits outside ±20 ms of the target
- * for 2 s, hard-resync above 250 ms, and treat a pts gap of two chunk durations or more as a
+ * for 4 s, hard-resync above 250 ms, and treat a pts gap of two chunk durations or more as a
  * discontinuity rather than as drift (§3.3 — mute and capture restarts produce exactly that).
+ *
+ * A correction is a blend over one chunk, from what would have come next to where the sound goes
+ * on. A hard cut was a click, and the sound processing of some phones answered it by turning the
+ * volume down for a second.
+ *
+ * Too deep by a lot: the phone's output needs a moment to begin, and may stop for one later, and
+ * what arrives meanwhile leaves the buffer 100 ms and more too deep. One chunk every 2 s took 20 s to
+ * bring that down. So a drop takes out all that the buffer has not needed in those 4 s: the smallest
+ * depth counts and not the average, so a link that delivers in bursts keeps what it lives on.
  *
  * A link that stalls: some Wi-Fi stops for 65 to 150 ms a couple of times a second and then
  * delivers everything at once, which 60 ms cannot bridge. Each time the stream ran dry and then
@@ -105,6 +114,14 @@ class PcAudioJitterBuffer(
     private var depthEmaMs = 0.0
     private var outOfBandSinceMs = -1L
     private var pendingCorrection = Correction.NONE
+    private var pendingDrops = 1
+
+    /** The smallest depth since the average left the band. */
+    private var shallowestMs = 0
+
+    /** The chunk that was played last, for the blend of an insert. */
+    private val lastChunk = ByteArray(chunkBytes)
+    private val scratch = ByteArray(chunkBytes)
 
     // Stalling links, see the class comment.
     private var extraMs = 0
@@ -246,22 +263,30 @@ class PcAudioJitterBuffer(
         require(out.size >= chunkBytes) { "output buffer smaller than one chunk" }
 
         // A correction decided at the end of the previous pull, applied here so that "drop" and
-        // "insert" are both one clean chunk on a chunk boundary.
-        when (pendingCorrection) {
-            Correction.INSERT -> {
-                pendingCorrection = Correction.NONE
-                driftInserts++
-                reseedDrift()
-                return silence(out, PcAudioPull.DRIFT_INSERT)
-            }
-            Correction.DROP -> {
-                pendingCorrection = Correction.NONE
-                if (consume(null)) {
-                    driftDrops++
-                    reseedDrift()
-                }
-            }
-            Correction.NONE -> Unit
+        // "insert" both start on a chunk boundary.
+        val correction = pendingCorrection
+        val drops = pendingDrops
+        pendingCorrection = Correction.NONE
+        // Without the chunks to blend there is nothing to correct with: the run is ending, or it has
+        // ended and the head belongs to the next one, which starts with its own prebuffer below.
+        val blendable = if (queue.firstOrNull()?.startsRun == true) 0 else currentRunBytes()
+        if (correction == Correction.INSERT && blendable >= chunkBytes) {
+            driftInserts++
+            reseedDrift()
+            peek(out)
+            blend(out, lastChunk, out)
+            out.copyInto(lastChunk, endIndex = chunkBytes)
+            playedMs += chunkMs
+            return PcAudioPull.DRIFT_INSERT
+        }
+        if (correction == Correction.DROP && blendable >= (drops + 1) * chunkBytes) {
+            consume(scratch)
+            repeat(drops - 1) { consume(null) }
+            consume(out)
+            blend(scratch, out, out)
+            driftDrops += drops
+            reseedDrift()
+            return played(out)
         }
 
         // The previous run has drained; the next chunk belongs to a new timeline (§3.3). Only an
@@ -291,6 +316,13 @@ class PcAudioJitterBuffer(
         }
 
         consume(out)
+        return played(out)
+    }
+
+    // --- internals -----------------------------------------------------------------------------
+
+    private fun played(out: ByteArray): PcAudioPull {
+        out.copyInto(lastChunk, endIndex = chunkBytes)
         chunksPlayed++
         measureDrift()
         relaxTarget()
@@ -298,7 +330,32 @@ class PcAudioJitterBuffer(
         return PcAudioPull.AUDIO
     }
 
-    // --- internals -----------------------------------------------------------------------------
+    /** Copies the next chunk into [out] and leaves it in the queue. The run must hold a whole one. */
+    private fun peek(out: ByteArray) {
+        var written = 0
+        for (segment in queue) {
+            val n = minOf(segment.remaining, chunkBytes - written)
+            System.arraycopy(segment.data, segment.offset, out, written, n)
+            written += n
+            if (written == chunkBytes) return
+        }
+    }
+
+    /** Goes over from [from] to [to] within one chunk of 16-bit samples. [out] may be either. */
+    private fun blend(from: ByteArray, to: ByteArray, out: ByteArray) {
+        val frames = chunkBytes / format.bytesPerFrame
+        for (frame in 0 until frames) {
+            val start = frame * format.bytesPerFrame
+            for (at in start until start + format.bytesPerFrame step PcLinkProtocol.PCM_S16_BYTES) {
+                val value = (sample(from, at) * (frames - frame) + sample(to, at) * frame) / frames
+                out[at] = value.toByte()
+                out[at + 1] = (value shr 8).toByte()
+            }
+        }
+    }
+
+    private fun sample(data: ByteArray, at: Int): Int =
+        (data[at].toInt() and 0xFF) or (data[at + 1].toInt() shl 8)
 
     /**
      * Takes one chunk out of the queue, into [out] or into the void (the drift drop). Stops at a
@@ -377,19 +434,23 @@ class PcAudioJitterBuffer(
 
     /**
      * Feeds the depth EMA and arms a correction once the average has sat outside the target band
-     * long enough to be drift rather than a burst. One chunk per decision, then re-measure —
+     * long enough to be drift rather than a burst. One decision, then re-measure —
      * ±100 ppm of clock error is ~6 ms/min, so this fires roughly once every 100 s and is
      * inaudible.
      */
     private fun measureDrift() {
-        val depth = format.msForBytes(currentRunBytes()).toDouble()
+        val depth = format.msForBytes(currentRunBytes())
         depthEmaMs += emaAlpha * (depth - depthEmaMs)
         val target = targetMs + extraMs
         if (abs(depthEmaMs - target) > toleranceMs) {
             if (outOfBandSinceMs < 0) {
                 outOfBandSinceMs = playedMs
-            } else if (playedMs - outOfBandSinceMs >= driftWindowMs) {
+                shallowestMs = depth
+            }
+            shallowestMs = minOf(shallowestMs, depth)
+            if (playedMs - outOfBandSinceMs >= driftWindowMs) {
                 pendingCorrection = if (depthEmaMs > target) Correction.DROP else Correction.INSERT
+                pendingDrops = ((shallowestMs - target) / chunkMs).coerceAtLeast(1)
                 outOfBandSinceMs = -1L
             }
         } else {
@@ -436,7 +497,7 @@ class PcAudioJitterBuffer(
         const val DEFAULT_TARGET_MS = 60
         const val DEFAULT_PREBUFFER_MS = 40
         const val DEFAULT_TOLERANCE_MS = 20
-        const val DEFAULT_DRIFT_WINDOW_MS = 2000
+        const val DEFAULT_DRIFT_WINDOW_MS = 4000
         const val DEFAULT_HARD_RESYNC_MS = 250
         const val DEFAULT_EMA_WINDOW_MS = 1000
         const val DEFAULT_MAX_QUEUE_MS = 2000

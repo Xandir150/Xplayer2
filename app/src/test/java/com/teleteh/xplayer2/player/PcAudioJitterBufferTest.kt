@@ -8,7 +8,7 @@ import org.junit.Test
 
 /**
  * The jitter buffer and drift corrector of `audio-design.md` §8, pinned at its exact numbers:
- * 60 ms target, 40 ms prebuffer, ±20 ms band held for 2 s before a one-chunk correction, hard
+ * 60 ms target, 40 ms prebuffer, ±20 ms band held for 4 s before a one-chunk correction, hard
  * resync above 250 ms, and a pts gap of two chunk durations as a discontinuity.
  *
  * Every test drives the buffer the way the real feeder thread does — one [PcAudioJitterBuffer.pull]
@@ -229,19 +229,25 @@ class PcAudioJitterBufferTest {
     // --- drift ----------------------------------------------------------------------------------
 
     @Test
-    fun `a PC clock running fast drops one chunk at a time back toward the target`() {
+    fun `a PC clock running fast drops back to the target`() {
         val buffer = buffer()
         val out = ByteArray(buffer.chunkBytes)
 
-        // Deliberately deep: 100 ms in, then one chunk in per chunk out, so the depth parks at
-        // 90 ms — 30 ms above target, outside the ±20 ms band.
-        buffer.pushRun(from = 0, count = 10)
-        var next = 10
+        // Started at the target; then the PC gets 30 ms ahead, and one chunk in per chunk out parks
+        // the depth at 90 ms, outside the ±20 ms band.
+        buffer.pushRun(from = 0, count = 6)
+        var next = 6
         repeat(100) {
             buffer.pushRun(from = next++, count = 1)
             buffer.pull(out)
         }
-        // Nothing yet: the band has to be missed for a full 2 s before anything is corrected.
+        buffer.pushRun(from = next, count = 3)
+        next += 3
+        repeat(100) {
+            buffer.pushRun(from = next++, count = 1)
+            buffer.pull(out)
+        }
+        // Nothing yet: the band has to be missed for a full 4 s before anything is corrected.
         assertEquals(0, buffer.driftDrops)
 
         repeat(900) {
@@ -258,7 +264,7 @@ class PcAudioJitterBufferTest {
     }
 
     @Test
-    fun `a PC clock running slow inserts silence rather than starving`() {
+    fun `a PC clock running slow inserts a chunk rather than starving`() {
         val buffer = buffer()
         val out = ByteArray(buffer.chunkBytes)
 
@@ -277,8 +283,6 @@ class PcAudioJitterBufferTest {
             buffer.pushRun(from = next++, count = 1)
             if (buffer.pull(out) == PcAudioPull.DRIFT_INSERT) {
                 inserts++
-                // An insert is 10 ms of silence, not a repeat of the previous chunk.
-                assertTrue(out.all { it.toInt() == 0 })
             }
         }
         assertTrue("expected an inserted chunk, got none", inserts >= 1)
@@ -289,6 +293,148 @@ class PcAudioJitterBufferTest {
             "depth should have come up toward 60 ms, was ${buffer.bufferedMs}",
             buffer.bufferedMs in 40..60
         )
+    }
+
+    // --- corrections nobody hears ------------------------------------------------------------------
+
+    /** [count] chunks of a tone: a cut in it is a big step from one sample to the next. */
+    private fun PcAudioJitterBuffer.pushTone(from: Int, count: Int) {
+        for (i in from until from + count) {
+            val data = ByteArray(chunkBytes)
+            for (frame in 0 until 480) {
+                val value = tone(i * 480 + frame)
+                for (channel in 0..1) {
+                    data[frame * 4 + channel * 2] = value.toByte()
+                    data[frame * 4 + channel * 2 + 1] = (value shr 8).toByte()
+                }
+            }
+            push(i * chunkUs, data)
+        }
+    }
+
+    /** 230 Hz does not fit a chunk evenly, so a chunk taken out leaves the wave out of step. */
+    private fun tone(frame: Int): Int =
+        (10_000 * kotlin.math.sin(2 * Math.PI * 230 * frame / 48_000)).toInt()
+
+    /** The biggest step between two neighbouring samples of the left channel. */
+    private class Steps {
+        var last: Int? = null
+        var biggest = 0
+        fun add(data: ByteArray) {
+            for (at in data.indices step 4) {
+                val value = (data[at].toInt() and 0xFF) or (data[at + 1].toInt() shl 8)
+                last?.let { biggest = maxOf(biggest, kotlin.math.abs(value - it)) }
+                last = value
+            }
+        }
+    }
+
+    /** Between two samples the tone itself moves by 301 at most; a hard cut moved by thousands. */
+    private val smoothStep = 400
+
+    @Test
+    fun `sound that piled up goes at once and without a click`() {
+        val buffer = buffer()
+        val out = ByteArray(buffer.chunkBytes)
+        val steps = Steps()
+        // What a phone does: its output needs a moment to start, and 160 ms pile up meanwhile.
+        buffer.pushTone(from = 0, count = 16)
+        var next = 16
+        repeat(450) {
+            buffer.pushTone(from = next++, count = 1)
+            assertEquals(PcAudioPull.AUDIO, buffer.pull(out))
+            steps.add(out)
+        }
+        assertEquals(60, buffer.bufferedMs)
+        assertEquals(10, buffer.driftDrops)
+        assertTrue("a step of ${steps.biggest}", steps.biggest <= smoothStep)
+        repeat(3_000) {
+            buffer.pushTone(from = next++, count = 1)
+            buffer.pull(out)
+            steps.add(out)
+        }
+        assertEquals("nothing left to correct", 10, buffer.driftDrops)
+        assertTrue("a step of ${steps.biggest}", steps.biggest <= smoothStep)
+    }
+
+    @Test
+    fun `depth that the link lives on is left alone`() {
+        val buffer = buffer()
+        val out = ByteArray(buffer.chunkBytes)
+        // 120 ms in, but the link delivers 80 ms at a time: the depth falls to 50 ms in between.
+        buffer.pushRun(from = 0, count = 12)
+        var next = 12
+        repeat(2_000) { i ->
+            buffer.pull(out)
+            if (i % 8 == 7) {
+                buffer.pushRun(from = next, count = 8)
+                next += 8
+            }
+        }
+        // The average is a little high, so one chunk at a time goes, never the dips themselves.
+        assertTrue("dropped ${buffer.driftDrops}", buffer.driftDrops <= 2)
+        assertEquals(0, buffer.underruns)
+    }
+
+    @Test
+    fun `a dropped chunk is a blend and not a cut`() {
+        val buffer = buffer()
+        val out = ByteArray(buffer.chunkBytes)
+        val steps = Steps()
+        buffer.pushTone(from = 0, count = 6)
+        var next = 6
+        repeat(1_000) { i ->
+            if (i == 100) {
+                buffer.pushTone(from = next, count = 3)
+                next += 3
+            }
+            buffer.pushTone(from = next++, count = 1)
+            assertEquals(PcAudioPull.AUDIO, buffer.pull(out))
+            steps.add(out)
+        }
+        assertTrue(buffer.driftDrops >= 1)
+        assertTrue("a step of ${steps.biggest}", steps.biggest <= smoothStep)
+    }
+
+    @Test
+    fun `a correction does not run into the next run`() {
+        val out = ByteArray(chunkBytes)
+        // A buffer that is due for a correction, with the PC pausing at any moment around it and the
+        // next sound there exactly when the old one is played out.
+        for (extra in listOf(-3, 3)) for (stopAt in 100..500) {
+            val buffer = buffer()
+            buffer.pushRun(from = 0, count = if (extra > 0) 6 else 3)
+            var next = if (extra > 0) 6 else 3
+            for (i in 0 until stopAt) {
+                if (i == 60 && extra > 0) {
+                    buffer.pushRun(from = next, count = extra)
+                    next += extra
+                }
+                buffer.pushRun(from = next++, count = 1)
+                buffer.pull(out)
+            }
+            while (buffer.bufferedMs > 0) buffer.pull(out)
+            buffer.pushRun(from = 10_000, count = 8)
+            while (buffer.pull(out) != PcAudioPull.AUDIO) Unit
+            assertTrue("stopped at $stopAt, $extra", out.contentEquals(chunk(10_000 % 251)))
+        }
+    }
+
+    @Test
+    fun `an inserted chunk is a blend and not a hole`() {
+        val buffer = buffer()
+        val out = ByteArray(buffer.chunkBytes)
+        val steps = Steps()
+        buffer.pushTone(from = 0, count = 3)
+        var next = 3
+        repeat(1_000) {
+            buffer.pushTone(from = next++, count = 1)
+            buffer.pull(out)
+            steps.add(out)
+        }
+        assertTrue(buffer.driftInserts >= 1)
+        assertEquals(0, buffer.underruns)
+        assertTrue("a step of ${steps.biggest}", steps.biggest <= smoothStep)
     }
 
     // --- content validation (§3.3) ---------------------------------------------------------------
