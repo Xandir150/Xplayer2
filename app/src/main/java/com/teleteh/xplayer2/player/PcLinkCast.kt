@@ -580,6 +580,7 @@ internal class PcLinkCast(
             return
         }
         val v = screen.activeView() ?: return
+        v.setCastDesktop()
         // SBS *output* only when the screen is the glasses' 3D panel. In 2D they are an ordinary
         // 1920x1080 external display — below `findUltraWideExternalDisplay`'s threshold, so no
         // presentation is made and the player's window is simply mirrored into them. Splitting it in two

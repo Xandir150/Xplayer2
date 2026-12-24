@@ -27,6 +27,7 @@ import javax.microedition.khronos.egl.EGL10
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.egl.EGLDisplay
 import javax.microedition.khronos.opengles.GL10
+import kotlin.math.roundToInt
 
 /**
  * GLSurfaceView that accepts video frames from ExoPlayer via SurfaceTexture
@@ -220,12 +221,99 @@ class OuToSbsGlView @JvmOverloads constructor(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         updateVsync()
+        postDelayed(loadTick, PictureLoad.WINDOW_MS)
     }
 
     override fun onDetachedFromWindow() {
         vsyncActive = false
         choreographer.removeFrameCallback(vsyncCallback)
+        removeCallbacks(loadTick)
+        load?.restart()
         super.onDetachedFromWindow()
+    }
+
+    // --- A device that cannot keep up -------------------------------------------------------------
+
+    /** How large the picture is drawn for the kind of work of [loadKey], see [PictureLoad]. */
+    private var load: PictureLoad? = null
+    private var loadKey = ""
+    private val loadStore by lazy {
+        context.getSharedPreferences("picture_load", Context.MODE_PRIVATE).apply {
+            // What was learned holds for this build: another may draw faster.
+            val installed = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+            if (getLong("installed", 0) != installed) edit().clear().putLong("installed", installed).apply()
+        }
+    }
+    private val loadTick = object : Runnable {
+        override fun run() {
+            watchLoad()
+            postDelayed(this, PictureLoad.WINDOW_MS)
+        }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        renderer.viewWidth = w
+        renderer.viewHeight = h
+        // A size set for the old width would stretch the picture: the glasses changed to or from 3D.
+        post(::chooseLoad)
+    }
+
+    /** A PC's desktop is coming: there is text on it, and it is always drawn at full size. */
+    fun setCastDesktop() {
+        if (renderer.castDesktop) return
+        renderer.castDesktop = true
+        post(::chooseLoad)
+    }
+
+    /** Takes up what was learned for the work at hand. Each kind costs its own. */
+    private fun chooseLoad() {
+        if (width <= 0 || height <= 0) return
+        if (renderer.castDesktop) {
+            if (load != null) holder.setSizeFromLayout()
+            load = null
+            return
+        }
+        val key = "${width}x$height hdr=${renderer.colorSource != HdrToneMap.Source.SDR} " +
+            "depth=${renderer.lazy3dStereoEnabled.get()}"
+        if (load != null && key == loadKey) return
+        loadKey = key
+        load = PictureLoad(
+            PictureLoad.Memory(
+                loadStore.getInt("$key level", 0),
+                loadStore.getInt("$key failed", 0),
+                loadStore.getInt("$key gaveUp", 0),
+            )
+        ).also { drawAt(it.scale) }
+    }
+
+    private fun watchLoad() {
+        chooseLoad()
+        val current = load ?: return
+        if (!isShown || windowVisibility != VISIBLE) {
+            current.restart()
+            return
+        }
+        val before = current.memory
+        val changed = current.sample(
+            android.os.SystemClock.uptimeMillis(), renderer.released, renderer.drawn, display?.refreshRate ?: 0f
+        )
+        val after = current.memory
+        if (after != before) {
+            loadStore.edit().putInt("$loadKey level", after.level)
+                .putInt("$loadKey failed", after.failedProbes)
+                .putInt("$loadKey gaveUp", after.gaveUp).apply()
+        }
+        if (changed) {
+            android.util.Log.w("OuToSbsGlView", "Picture drawn at ${current.scale} of $loadKey")
+            drawAt(current.scale)
+        }
+    }
+
+    /** The display stretches a smaller picture over the view; both sides shrink, so shapes hold. */
+    private fun drawAt(scale: Float) {
+        if (scale < 1f) holder.setFixedSize((width * scale).roundToInt(), (height * scale).roundToInt())
+        else holder.setSizeFromLayout()
     }
 
     fun setOnSurfaceReadyListener(listener: (Surface) -> Unit) {
@@ -342,6 +430,7 @@ class OuToSbsGlView @JvmOverloads constructor(
     fun setColorSource(source: HdrToneMap.Source) {
         if (renderer.colorSource == source) return
         renderer.colorSource = source
+        post(::chooseLoad)
         requestRender()
     }
 
@@ -386,6 +475,7 @@ class OuToSbsGlView @JvmOverloads constructor(
     fun setLazy3dStereoEnabled(enabled: Boolean) {
         renderer.lazy3dStereoEnabled.set(enabled)
         if (!enabled) queueEvent { renderer.resetDepthSession() }
+        post(::chooseLoad)
         requestRender()
     }
 
@@ -426,6 +516,8 @@ class OuToSbsGlView @JvmOverloads constructor(
         // Nobody draws while the view is hidden: keep the newest ones.
         while (renderer.moments.size >= 16) renderer.moments.poll()
         renderer.released++
+        // A film hands frames with their moments, a PC's desktop does not.
+        renderer.castDesktop = false
         renderer.moments.add(FrameMoment(nanos, steps.shortest(nanos)))
     }
 
@@ -574,6 +666,10 @@ class OuToSbsGlView @JvmOverloads constructor(
         val moments = ConcurrentLinkedQueue<FrameMoment>()
         @Volatile var released = 0
         @Volatile var drawn = 0
+        @Volatile var castDesktop = false
+        /** The view's size. The surface may be smaller, see [PictureLoad]. */
+        @Volatile var viewWidth = 0
+        @Volatile var viewHeight = 0
         /** Drawn after their moment had passed. */
         @Volatile var late = 0
         /** Redrawn with the head: drawn at another distance from their moment than the frame before. */
@@ -681,8 +777,10 @@ class OuToSbsGlView @JvmOverloads constructor(
             for (p in intArrayOf(program, lazy3dProgram)) {
                 GLES20.glUseProgram(p)
                 GLES20.glUniform1i(GLES20.glGetUniformLocation(p, "uToneMap"), TONE_MAP_UNIT)
+                GLES20.glUniform1i(GLES20.glGetUniformLocation(p, "uNoise"), NOISE_UNIT)
             }
             GLES20.glUseProgram(0)
+            setupDitherNoise()
             toneMapTexture = 0
             appliedColorSource = HdrToneMap.Source.SDR
 
@@ -754,6 +852,23 @@ class OuToSbsGlView @JvmOverloads constructor(
             }
             GLES20.glUseProgram(0)
             android.util.Log.i("OuToSbsGlView", "Colours of the film: $source")
+        }
+
+        /** Nothing else uses its unit, so the noise stays bound for as long as the context lives. */
+        private fun setupDitherNoise() {
+            val tex = IntArray(1)
+            GLES20.glGenTextures(1, tex, 0)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0 + NOISE_UNIT)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex[0])
+            GLES20.glTexImage2D(
+                GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, DitherNoise.SIZE, DitherNoise.SIZE, 0,
+                GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, ByteBuffer.wrap(DitherNoise.pixels())
+            )
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_NEAREST)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_NEAREST)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_REPEAT)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_REPEAT)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         }
 
         private fun setupReadbackFbo() {
@@ -1246,7 +1361,8 @@ class OuToSbsGlView @JvmOverloads constructor(
                     ?.let { c ->
                         floatArrayOf(
                             c[0], c[1], if (rollWithHead) 0f else pose[2], screenScale,
-                            eyeW.toFloat(), surfaceHeight.toFloat()
+                            // In the view's pixels: what is moved by this is not drawn smaller.
+                            (if (perEye) viewWidth / 2 else viewWidth).toFloat(), viewHeight.toFloat()
                         )
                     }
             }
@@ -1554,6 +1670,7 @@ class OuToSbsGlView @JvmOverloads constructor(
 }
 
 private const val TONE_MAP_UNIT = 2
+private const val NOISE_UNIT = 3
 
 private fun floatBufferOf(vararg floats: Float): FloatBuffer =
     ByteBuffer.allocateDirect(floats.size * 4)
@@ -1626,17 +1743,11 @@ vec3 forScreen(vec3 c) {
 
 // A triangular-PDF dither of one step of 8 bits. The framebuffer may hold 10 bits, but the link to
 // the glasses and most panels carry 8, and the system need not dither on the way down. Pure black
-// and pure white get no noise, so that black stays off on an OLED panel.
-private const val DITHER_GLSL = """float h21(vec2 p) {
-  vec3 q = fract(vec3(p.xyx) * 0.1031);
-  q += dot(q, q.yzx + 33.33);
-  return fract((q.x + q.y) * q.z);
-}
+// and pure white get no noise, so that black stays off on an OLED panel. The noise itself is read
+// from a texture (DitherNoise): worked out here it was the dearest part of a frame.
+private const val DITHER_GLSL = """uniform mediump sampler2D uNoise;
 vec3 dithered(vec3 c) {
-  vec2 fc = gl_FragCoord.xy;
-  vec3 a = vec3(h21(fc), h21(fc + 11.3), h21(fc + 23.7));
-  vec3 b = vec3(h21(fc + 5.1), h21(fc + 17.9), h21(fc + 31.5));
-  vec3 noise = a + b - 1.0; // triangular PDF in [-1, 1] per channel
+  vec3 noise = texture2D(uNoise, gl_FragCoord.xy / ${DitherNoise.SIZE}.0).rgb * 2.0 - 1.0;
   vec3 room = clamp(min(c, 1.0 - c) * 255.0, 0.0, 1.0);
   return c + noise * room / 255.0;
 }
