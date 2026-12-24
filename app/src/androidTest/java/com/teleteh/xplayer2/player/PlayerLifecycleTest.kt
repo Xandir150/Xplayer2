@@ -3,6 +3,8 @@ package com.teleteh.xplayer2.player
 import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.View
 import androidx.lifecycle.Lifecycle
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -95,6 +97,48 @@ class PlayerLifecycleTest {
                 assertEquals("Lifecycle regression", it.getCurrentTitle())
             }
             assertPausedAtSeek(scenario)
+        }
+    }
+
+    @Test fun arrowsStayInTheOpenMenu() {
+        launch().use { scenario ->
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            instrumentation.setInTouchMode(false)
+            // Until its controls are fully there, the player takes an arrow for a wish to see them.
+            var shown = false
+            val deadline = SystemClock.elapsedRealtime() + 5_000
+            while (!shown && SystemClock.elapsedRealtime() < deadline) {
+                scenario.onActivity {
+                    val view = it.findViewById<PlayerView>(R.id.playerView)
+                    view.showController()
+                    shown = view.isControllerFullyVisible
+                }
+                SystemClock.sleep(50)
+            }
+            assertTrue("no controls", shown)
+            scenario.onActivity { it.findViewById<View>(R.id.btnMore).performClick() }
+            instrumentation.waitForIdleSync()
+            val keys = List(8) { KeyEvent.KEYCODE_DPAD_DOWN } + KeyEvent.KEYCODE_DPAD_LEFT +
+                KeyEvent.KEYCODE_DPAD_RIGHT + List(8) { KeyEvent.KEYCODE_DPAD_UP }
+            for (key in keys) {
+                instrumentation.sendKeyDownUpSync(key)
+                scenario.onActivity {
+                    val menu = it.findViewById<View>(R.id.playerActions)
+                    assertTrue("${KeyEvent.keyCodeToString(key)} led to ${it.currentFocus}", menu.hasFocus())
+                }
+            }
+            // A row that goes takes the focus with it.
+            scenario.onActivity {
+                it.findViewById<View>(R.id.btnAudio).run { requestFocus(); visibility = View.GONE }
+                it.findViewById<View>(R.id.btnBack).requestFocus()
+            }
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+            scenario.onActivity { assertTrue(it.findViewById<View>(R.id.playerActions).hasFocus()) }
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            scenario.onActivity {
+                assertEquals(View.GONE, it.findViewById<View>(R.id.playerActions).visibility)
+                assertTrue(it.findViewById<View>(R.id.btnMore).hasFocus())
+            }
         }
     }
 }

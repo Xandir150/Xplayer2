@@ -64,7 +64,7 @@
             android:contentDescription="@string/player_more" />
     </LinearLayout>
 
-    <FrameLayout
+    <com.teleteh.xplayer2.ui.util.FocusHoldingFrame
         android:id="@+id/playerActions"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
@@ -143,6 +143,6 @@
 
             </LinearLayout>
         </ScrollView>
-    </FrameLayout>
+    </com.teleteh.xplayer2.ui.util.FocusHoldingFrame>
 
 </merge>
