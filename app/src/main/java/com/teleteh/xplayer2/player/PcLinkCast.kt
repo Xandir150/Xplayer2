@@ -133,8 +133,7 @@ internal class PcLinkCast(
      */
     private var pcAudioOffered = false
     private var overlay: PcLinkOverlay? = null
-    /** pts of the last frame the decoder actually rendered, for the A/V skew readout. */
-    @Volatile private var pcLastRenderedPtsUs = 0L
+    private val avSkew = PcAvSkew()
     /** The status line shows a decoder error; the next rendered frame takes it down. */
     @Volatile private var pcDecoderErrorShown = false
     // Latency estimate. The server's pts_us is on ITS monotonic clock, so an absolute delay is not
@@ -401,6 +400,7 @@ internal class PcLinkCast(
         // phone in a pocket must not hold a live AudioTrack (or the glasses' audio route) open.
         pcAudio?.release()
         pcAudio = null
+        avSkew.reset()
         updateAudioButton()
     }
 
@@ -459,7 +459,6 @@ internal class PcLinkCast(
         // has not stopped having sound, and the reconnect re-asserts the user's choice. Leaving the
         // mode is where the PC's answer stops meaning anything.
         pcAudioOffered = false
-        pcLastRenderedPtsUs = 0L
         overlay?.remove()
         overlay = null
         screen.showFilmControls()
@@ -733,8 +732,6 @@ internal class PcLinkCast(
         val client = pcClient
         val audio = pcAudio
         val buffer = audio?.buffer
-        val videoPts = pcLastRenderedPtsUs
-        val audioPts = buffer?.lastPlayedPtsUs ?: 0L
         return PcLinkSession.Stats(
             sessionId = pcSessionId,
             serverName = pcName,
@@ -762,7 +759,7 @@ internal class PcLinkCast(
             // Ours (the stream ran dry) and the platform's (the track ran dry) are one fact to a
             // reader who is not debugging the feeder.
             audioDropouts = (buffer?.underruns ?: 0L) + (audio?.platformUnderruns?.toLong() ?: 0L),
-            audioSkewMs = if (videoPts > 0L && audioPts > 0L) (videoPts - audioPts) / 1000L else null,
+            audioSkewMs = avSkew.ms,
             audioToGlasses = !pcAudioMuted,
             audioAvailable = hasSoundToRoute(),
             // The client's own answer, not a remembered one: `config.input` is a standing statement
@@ -854,8 +851,8 @@ internal class PcLinkCast(
                     link = PcLinkSession.Link.RECONNECTING
                     setStatus(
                         "$pcName — ${activity.getString(R.string.pclink_stream_reconnecting, state.attempt)}" +
-                            // By now it is not a hiccup, and the reason is worth reading.
-                            if (state.attempt > 8) "\n${state.reason}" else "",
+                            // By now it is not a hiccup, and worth more words.
+                            if (state.attempt > 8) "\n${unreachable(state.reason)}" else "",
                         dim = false
                     )
                 }
@@ -866,7 +863,7 @@ internal class PcLinkCast(
                     gaveUp = true
                     link = PcLinkSession.Link.FAILED
                     setStatus(
-                        "$pcName — ${activity.getString(R.string.pclink_stream_disconnected, state.reason)}",
+                        "$pcName — ${activity.getString(R.string.pclink_stream_disconnected, unreachable(state.reason))}",
                         dim = false
                     )
                 }
@@ -1031,7 +1028,7 @@ internal class PcLinkCast(
             // Both streams carry the server's clock, so the difference between this and the pts
             // of the audio at the DAC is the A/V skew — free to compute, and the only honest way
             // to check lipsync without a slow-motion camera (audio-design §9).
-            pcLastRenderedPtsUs = ptsUs
+            avSkew.onPicture(ptsUs, pcAudio?.buffer?.takeIf { it.isPlaying }?.lastPlayedPtsUs)
         }
 
         override fun onVideoSize(width: Int, height: Int) {
@@ -1053,6 +1050,12 @@ internal class PcLinkCast(
             if (isActive && link == PcLinkSession.Link.STREAMING) setStatus(streamingStatus(), dim = true)
         }, 1200L)
         return true
+    }
+
+    /** What to do about a PC that is away. The reason itself is an exception's text: for the log. */
+    private fun unreachable(reason: String): String {
+        android.util.Log.i("XPlayer2", "PC Link: $reason")
+        return activity.getString(R.string.pclink_paired_unreachable)
     }
 
     /** The status line while everything is fine: the PC, and that its picture lost the encryption. */
@@ -1149,11 +1152,7 @@ internal class PcLinkCast(
         append("  resync ").append(buffer.hardResyncs)
         append("  gap ").append(buffer.discontinuities)
         append("  drop ").append(client?.audioDropped?.get() ?: 0L)
-        val videoPts = pcLastRenderedPtsUs
-        val audioPts = buffer.lastPlayedPtsUs
-        if (videoPts > 0L && audioPts > 0L) {
-            append("  skew ").append((videoPts - audioPts) / 1000L).append(" ms")
-        }
+        avSkew.ms?.let { append("  skew ").append(it).append(" ms") }
     }
 
     private companion object {
