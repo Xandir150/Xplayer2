@@ -74,7 +74,7 @@
                     app:elevation="0dp"
                     app:itemIconSize="22dp"
                     app:itemIconTint="@color/nav_item_color"
-                    app:itemRippleColor="@color/nav_item_ripple"
+                    app:itemRippleColor="@android:color/transparent"
                     app:itemTextAppearanceActive="@style/TextAppearance.XPlayer.NavItem"
                     app:itemTextAppearanceInactive="@style/TextAppearance.XPlayer.NavItem"
                     app:itemTextColor="@color/nav_item_color"

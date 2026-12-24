@@ -68,6 +68,8 @@ object UndoBar {
                 }
             })
         if (remote && button != null) {
+            // The bar would take the selection of an arrow itself, and OK does nothing there.
+            bar.view.isFocusable = false
             (button as? MaterialButton)?.let(TvFocus::outline)
             button.setOnFocusChangeListener { _, focused -> back.isEnabled = focused }
             button.setOnKeyListener { _, keyCode, event ->
