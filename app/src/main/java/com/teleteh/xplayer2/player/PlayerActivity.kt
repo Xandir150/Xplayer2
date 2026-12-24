@@ -1319,6 +1319,14 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         return true
     }
 
+    /** Opened by touch, or its focused row has gone: the open menu has no focus, and an arrow means it. */
+    private fun leadIntoOpenMenu(event: KeyEvent): Boolean {
+        val menu = playerView.findViewById<View>(R.id.playerActions)
+        if (!menu.isShown || menu.hasFocus()) return false
+        if (event.action == KeyEvent.ACTION_DOWN) menu.findViewById<View>(R.id.btnResizeMode).requestFocus()
+        return true
+    }
+
     private fun isPlaybackUiHidden(): Boolean {
         val overlay = playerView.findViewById<android.widget.FrameLayout>(androidx.media3.ui.R.id.exo_overlay)
         val isOverlayVisible = overlay?.visibility == View.VISIBLE
@@ -1328,6 +1336,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (isPcLinkMode && event.action == KeyEvent.ACTION_DOWN && pcLink.wakeChips(event.keyCode)) return true
+        if (event.keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT && leadIntoOpenMenu(event)) return true
         // When the UI is hidden, swallow LEFT/RIGHT D-pad events at the dispatch stage
         // so PlayerView doesn't auto-show its controller before we get a chance to seek.
         if (!isPcLinkMode && isPlaybackUiHidden() &&
