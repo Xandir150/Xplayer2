@@ -131,6 +131,61 @@ class PictureLoadTest {
     }
 
     @Test
+    fun `a passing burst does not erase a proven size`() {
+        val film = film(Memory(2, 1))
+        film.windows(2, lost = 30)
+        assertEquals(small, film.load.scale)
+        assertEquals(Memory(2, 1), film.load.memory)
+    }
+
+    @Test
+    fun `after a burst at a proven size a larger one is still tried`() {
+        val film = film(Memory(1, 1))
+        film.windows(4, lost = 30) // down to the smallest
+        film.window()
+        film.windows(2, lost = 30) // gives up: back to the proven size
+        assertEquals(middle, film.load.scale)
+        film.window()
+        assertEquals(1, film.windows(2 * wait))
+        assertEquals(full, film.load.scale)
+    }
+
+    @Test
+    fun `keeping up at full size forgets an earlier giving up`() {
+        val film = film(Memory(gaveUp = 1))
+        film.windows(wait)
+        assertEquals(Memory(), film.load.memory)
+    }
+
+    @Test
+    fun `a size nothing proved is not remembered when a try from a smaller one holds`() {
+        val film = film()
+        film.windows(2, lost = 30)
+        film.window()
+        film.windows(2, lost = 30)
+        film.window()
+        assertEquals(small, film.load.scale)
+        film.windows(wait)
+        assertEquals(middle, film.load.scale)
+        film.window()
+        film.windows(trial)
+        assertEquals(Memory(), film.load.memory)
+    }
+
+    @Test
+    fun `after the last try a passing burst is still undone`() {
+        val film = film(Memory(1, PictureLoad.MAX_PROBES))
+        film.windows(2, lost = 30)
+        assertEquals(small, film.load.scale)
+        film.window()
+        assertEquals(1, film.windows(wait))
+        assertEquals(middle, film.load.scale)
+        film.window()
+        assertEquals(0, film.windows(100 * wait))
+        assertEquals(Memory(1, PictureLoad.MAX_PROBES), film.load.memory)
+    }
+
+    @Test
     fun `a larger size that holds is kept`() {
         val film = film(Memory(1, 1))
         assertEquals(0, film.windows(2 * wait - 1))

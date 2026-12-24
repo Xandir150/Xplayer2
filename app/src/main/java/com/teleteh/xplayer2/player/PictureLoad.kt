@@ -8,7 +8,7 @@ package com.teleteh.xplayer2.player
  *
  * Down is quick. Up is a try after [PROBE_AFTER] windows that kept up. A size is remembered only
  * once a try to leave it has failed: until then the loss may have had a passing cause. Each failed
- * try doubles the wait, and after [MAX_PROBES] of them the size stays.
+ * try doubles the wait, and after [MAX_PROBES] of them the remembered size stays.
  */
 class PictureLoad(remembered: Memory = Memory()) {
 
@@ -39,7 +39,7 @@ class PictureLoad(remembered: Memory = Memory()) {
     /** Good windows since the size last changed or frames were last lost. */
     private var calm = 0
     private var probing = false
-    /** The smallest size lost frames too: the size is not what is wrong. */
+    /** The smallest size lost frames too: the size is not what is wrong, so none smaller is taken. */
     private var sizeIsNoHelp = memory.gaveUp >= MAX_GIVE_UPS
 
     /** After a break in which there was nothing to count. */
@@ -83,14 +83,15 @@ class PictureLoad(remembered: Memory = Memory()) {
         if (probing) {
             probing = false
             // The size we tried to leave is one this device needs.
-            memory = memory.copy(level = level + 1, failedProbes = memory.failedProbes + 1)
+            memory = Memory(level + 1, memory.failedProbes + 1)
             return to(level + 1)
         }
         if (sizeIsNoHelp) return false
         if (level < SCALES.lastIndex) return to(level + 1)
         sizeIsNoHelp = true
-        memory = Memory(gaveUp = memory.gaveUp + 1)
-        return level != 0 && to(0)
+        // Back to what is known: the size learned before, or else full.
+        if (memory.level == 0) memory = Memory(gaveUp = memory.gaveUp + 1)
+        return level != memory.level && to(memory.level)
     }
 
     private fun kept(): Boolean {
@@ -100,12 +101,18 @@ class PictureLoad(remembered: Memory = Memory()) {
             if (calm >= PROBE_TRIAL) {
                 probing = false
                 calm = 0
-                memory = memory.copy(level = level, failedProbes = 0)
+                // A smaller size holds no more than was proven before.
+                if (level < memory.level) memory = Memory(level)
             }
             return false
         }
-        if (level == 0 || sizeIsNoHelp || memory.failedProbes >= MAX_PROBES) return false
-        if (calm < PROBE_AFTER shl memory.failedProbes) return false
+        // Keeping up at full size: what was given up on had a passing cause.
+        if (level == 0 && calm >= PROBE_AFTER && memory.gaveUp > 0) memory = memory.copy(gaveUp = 0)
+        if (level == 0) return false
+        // A size nothing has proven is left as after a first step; a proven one more rarely.
+        val proven = level <= memory.level
+        if (proven && memory.failedProbes >= MAX_PROBES) return false
+        if (calm < PROBE_AFTER shl if (proven) memory.failedProbes else 0) return false
         probing = true
         calm = 0
         return to(level - 1)
