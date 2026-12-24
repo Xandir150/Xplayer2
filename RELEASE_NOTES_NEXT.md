@@ -46,6 +46,8 @@
 - After a list closes, the focus is back on the button that opened it. The "More" panel has a
   button for the 2D→3D depth.
 - Text in 3D forms can be typed with a remote: press OK on a field.
+- On XREAL Beam and boxes like it a link, a network folder or a computer's address can be typed
+  with the buttons: the app shows its own keyboard there.
 - PC Link: in 3D the computer's name, the sound button and the figures are shown to both eyes, and
   the remote reaches them: an arrow or OK shows where you are.
 
