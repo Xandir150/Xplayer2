@@ -206,6 +206,9 @@ class OuToSbsGlView @JvmOverloads constructor(
         requestRender()
     }
 
+    /** The picture may be drawn anew on every refresh, whatever the film does. */
+    val followsRefresh: Boolean get() = vsyncActive
+
     /** While it is true, [vsyncCallback] asks for a drawing on every refresh. */
     private fun redrawnWithHead(): Boolean = vsyncActive && orientationProvider?.invoke() != null
 

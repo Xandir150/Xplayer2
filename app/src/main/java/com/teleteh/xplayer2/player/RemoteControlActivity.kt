@@ -116,6 +116,7 @@ class RemoteControlActivity : AppCompatActivity(), PlayerRemote {
     private lateinit var iconTouchpadPage: android.widget.ImageView
 
     private val handler = Handler(Looper.getMainLooper())
+    private var screenRate: ScreenRateView? = null
     private val updateRunnable = object : Runnable {
         override fun run() {
             updateProgress()
@@ -123,6 +124,9 @@ class RemoteControlActivity : AppCompatActivity(), PlayerRemote {
             // after extraction/metadata, so a one-shot title in onResume would stay "video-…".
             updateTitle()
             updateBackdrop()
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                screenRate?.show(PlayerLink.player?.glassesFrameRate() ?: 0f)
+            }
             handler.postDelayed(this, 500)
         }
     }
@@ -164,6 +168,9 @@ class RemoteControlActivity : AppCompatActivity(), PlayerRemote {
         super.onCreate(savedInstanceState)
         PlayerLink.remoteUp(this)
         setContentView(R.layout.activity_remote_control)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            screenRate = ScreenRateView(this).also { addContentView(it, android.view.ViewGroup.LayoutParams(1, 1)) }
+        }
         findViewById<com.teleteh.xplayer2.ui.fold.FoldRemoteLayout>(R.id.foldRemoteRoot).observe(this)
         // Keep the *device* awake for the whole session. The glasses are a DisplayPort output, so
         // if the phone times out and sleeps, the goggles lose signal and playback dies. This stops

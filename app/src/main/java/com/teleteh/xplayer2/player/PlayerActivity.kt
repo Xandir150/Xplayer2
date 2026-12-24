@@ -1631,7 +1631,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
                 if (glasses.isAway) glasses.playsWhenBack = play
                 exo.playWhenReady = play && !glasses.isAway
                 var colorsOf: Pair<Format, android.media.MediaFormat?>? = null
-                exo.setVideoFrameMetadataListener { _, releaseTimeNs, format, decoded ->
+                val rate = FilmRate().also { filmRate = it }
+                exo.setVideoFrameMetadataListener { presentationTimeUs, releaseTimeNs, format, decoded ->
+                    rate.add(presentationTimeUs)
                     val view = activeGlView()
                     // Asked of the frame, not of the track: a stream may hold both kinds, and not
                     // every manifest names them.
@@ -3483,6 +3485,16 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
      *  playback, where PlayerActivity's own overlay is the visible UI). */
     override fun flashGlassesOsd() {
         presentation?.flashOsd()
+    }
+
+    /** The one of the film that was opened last. */
+    private var filmRate: FilmRate? = null
+
+    override fun glassesFrameRate(): Float {
+        // With the head the picture changes on every refresh. A short stop to load is no reason to ask
+        // for another rate and back.
+        val view = presentation?.renderView ?: return 0f
+        return if (isPcLinkMode || view.followsRefresh || player?.playWhenReady != true) 0f else filmRate?.rate ?: 0f
     }
 
     fun isStereoSbsEnabled(): Boolean = getStereoSbs()

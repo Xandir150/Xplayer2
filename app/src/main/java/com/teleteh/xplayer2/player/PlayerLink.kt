@@ -81,6 +81,8 @@ internal interface PlayerControls {
     fun glassesModeChoices(host: Activity): List<GlassesModeChoice>?
     fun showGlassesMenu(host: Activity)
     fun flashGlassesOsd()
+    /** Frames a second of the film that plays in the glasses, or 0. See [ScreenRate]. */
+    fun glassesFrameRate(): Float
     /** Glasses were plugged in while another screen is in front. */
     fun acquireGlasses()
     /** Its picture is up, here or on the glasses, and it is not in the task [taskId]. */
