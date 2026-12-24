@@ -51,7 +51,7 @@ object PcLinkAudioRouting {
      *   [offeredAfterConfig].
      * @param playing a track is alive here right now.
      * @param mutedHere kept as a leg of its own so the muted state can always be undone, which is
-     *   what `failPcLinkAudio` promises when *this phone* is the side that could not play the
+     *   what `PcLinkCast.failAudio` promises when *this phone* is the side that could not play the
      *   sound the PC offered.
      */
     fun hasSoundToRoute(offered: Boolean, playing: Boolean, mutedHere: Boolean): Boolean =

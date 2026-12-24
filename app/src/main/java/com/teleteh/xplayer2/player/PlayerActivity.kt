@@ -32,12 +32,10 @@ import android.view.WindowManager
 import android.widget.Toast
 import android.widget.ImageButton
 import android.widget.TextView
-import android.view.ViewGroup
 import android.view.Display
 import androidx.activity.addCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import androidx.core.graphics.toColorInt
 import androidx.core.net.toUri
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -78,7 +76,6 @@ import androidx.media3.extractor.metadata.id3.TextInformationFrame
 import androidx.media3.ui.PlayerView.ControllerVisibilityListener
 import androidx.media3.ui.TrackSelectionDialogBuilder
 import androidx.media3.ui.DefaultTrackNameProvider
-import android.graphics.Typeface
 import android.widget.ScrollView
 import android.util.TypedValue
 import com.google.android.material.button.MaterialButton
@@ -107,22 +104,11 @@ import com.teleteh.xplayer2.data.depth.DepthThermalGovernor
 import com.teleteh.xplayer2.data.glasses.GlassesController
 import com.teleteh.xplayer2.data.glasses.GlassesPresence
 import com.teleteh.xplayer2.data.glasses.GlassesProtocol
-import com.teleteh.xplayer2.data.network.PairingFailure
-import com.teleteh.xplayer2.data.network.PcAudioFormat
-import com.teleteh.xplayer2.data.network.PcLinkAuth
-import com.teleteh.xplayer2.data.network.PcLinkClient
-import com.teleteh.xplayer2.data.network.PcLinkInputSender
-import com.teleteh.xplayer2.data.network.PcLinkPairingCrypto
-import com.teleteh.xplayer2.data.network.PcLinkPairingStore
-import com.teleteh.xplayer2.data.network.PcLinkState
-import com.teleteh.xplayer2.data.network.PcLinkStreamConfig
-import com.teleteh.xplayer2.data.network.PcVideoFrame
 import com.teleteh.xplayer2.ui.Sbs3dDialog
 import com.teleteh.xplayer2.ui.sheet.ChoiceSheet
 import com.teleteh.xplayer2.ui.MainPages
 import com.teleteh.xplayer2.ui.network.PcConnectActivity
 import com.teleteh.xplayer2.ui.pclink.PcLinkRemoteActivity
-import com.teleteh.xplayer2.ui.pclink.PcLinkRemotePolicy
 import com.teleteh.xplayer2.ui.util.DisplayUtils
 import com.teleteh.xplayer2.BuildConfig
 import com.teleteh.xplayer2.util.VideoStreamExtractor
@@ -140,7 +126,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @androidx.annotation.OptIn(UnstableApi::class)
-class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession.Host {
+class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
 
     companion object {
         /** One arrow press on the seek bar. Holding the key repeats it, about 20 times a second. */
@@ -251,18 +237,6 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         private val liveInstances = LiveInstances<PlayerActivity>()
         val currentInstance: PlayerActivity? get() = liveInstances.newest
 
-        // --- PC Link ---
-        // Fallbacks only: the ports actually used are the ones the server advertised in its
-        // discovery reply and carried on the intent (the spec forbids hardcoding them).
-        private const val DEFAULT_CONTROL_PORT = 48631
-        private const val DEFAULT_VIDEO_PORT = 48632
-        private const val PCLINK_DEBUG_INTERVAL_MS = 500L
-        private const val PCLINK_NOTE_INTERVAL_MS = 1_000L
-        private const val PC_CHIPS_AWAKE_MS = 6000L
-        // How long a client outlives its session so its farewell `set_audio` can leave. See
-        // [disconnectPcLink].
-        private const val PCLINK_FAREWELL_MS = 300L
-
         /** After a command that did not make the display go away. */
         private const val MODE_CHECK_MS = 4_000L
         /** Longer than any glasses known to take for a change, shorter than [GlassesModeSwitch.LIMIT_MS]. */
@@ -297,7 +271,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     override val holdsPanel: Boolean get() = presentation != null
 
     override fun releaseGlasses() {
-        if (isPcLinkMode) exitPcLink()
+        if (isPcLinkMode) pcLink.exit()
         stopLocalPlayback()
         dismissPresentation()
         leave()
@@ -337,8 +311,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // PC Link goes back where it came from — the PC picker — not to the media library.
         if (isPcLinkMode) {
             val pcIntent = Intent(this, PcConnectActivity::class.java)
-                .putExtra(PcConnectActivity.EXTRA_PCLINK_PRIMARY_SCREEN, pcLinkPrimaryScreen)
-            exitPcLink()
+                .putExtra(PcConnectActivity.EXTRA_PCLINK_PRIMARY_SCREEN, pcLink.primaryScreen)
+            pcLink.exit()
             pcIntent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             DisplayUtils.startOnPrimaryDisplay(this, pcIntent)
             dismissPresentation()
@@ -685,66 +659,65 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     /** The chosen quality has played since it was chosen. */
     private var variantPlayed = false
 
-    // --- PC Link (M1): the PC streams its desktop here, so there is no media item and no
-    // ExoPlayer at all — a socket feeds MediaCodec, which renders into the same GL surface the
-    // file path uses. Everything below is null/0 in every other mode; [isPcLinkMode] is the switch.
-    private var pcLinkHost: String? = null
-    private var pcLinkControlPort: Int = 0
-    private var pcLinkVideoPort: Int = 0
-    private var pcLinkServerName: String = ""
-    /** The PC's identity fingerprint, when [PcConnectActivity] paired or re-authenticated with it. */
-    private var pcLinkServerId: String? = null
-    /** This session has used a stored pairing. Set on the client's IO thread, see [pcLinkAuth]. */
-    @Volatile private var pcLinkWasPaired = false
-    /** A `unknown_client` refusal waiting to hand the user back to [PcConnectActivity]. */
-    private var pcLinkRepairPending = false
-    // Built on demand from the PC Link client's IO thread (see [pcLinkAuth]), read from there only.
-    @Volatile private var pcLinkStore: PcLinkPairingStore? = null
-    private var pcLinkClient: PcLinkClient? = null
-    // Read from the network reader thread (onVideoFrame), so volatile.
-    @Volatile private var pcDecoder: PcStreamDecoder? = null
-    private var pcLinkConfig: PcLinkStreamConfig? = null
-    private var pcLinkSourceIsSbs = false
-    private var pcVideoWidth = 0
-    private var pcVideoHeight = 0
-    // The PC's system audio, when the server negotiated any. Null the whole time `config.audio`
-    // is absent, which is exactly the pre-audio behaviour. Read from the network reader thread.
-    @Volatile private var pcAudio: PcAudioPlayer? = null
-    /** The user's mute choice, kept across reconnects and format changes within one session. */
-    private var pcAudioMuted = false
-    /**
-     * The PC's own answer to "do you have sound for us", as its last `config` gave it. A separate
-     * fact from [pcAudio] being alive, because our own mute is acknowledged by a `config` with no
-     * audio and so destroys the track — see [PcLinkAudioRouting], which owns both rules.
-     */
-    private var pcAudioOffered = false
-    private var pcStatusView: TextView? = null
-    private var pcAudioButton: TextView? = null
-    private var pcDebugView: TextView? = null
-    /** Holds the three above and draws them once for each eye when the glasses are the only screen. */
-    private var pcOverlay: View? = null
-    private var pcDebugTicker: Runnable? = null
-    /** pts of the last frame the decoder actually rendered, for the A/V skew readout. */
-    @Volatile private var pcLastRenderedPtsUs = 0L
-    /** The status line shows a decoder error; the next rendered frame takes it down. */
-    @Volatile private var pcDecoderErrorShown = false
-    // Latency estimate. The server's pts_us is on ITS monotonic clock, so an absolute delay is not
-    // computable; the running minimum of (our clock - pts) is the best-case one-way delay of this
-    // session, and what we show is how far above that floor we currently are.
-    @Volatile private var pcLatencyFloorUs = Long.MAX_VALUE
-    @Volatile private var pcLatencyUs = 0L
-    private var pcStatsAtMs = 0L
-    private var pcStatsFrames = 0L
-    private var pcStatsBytes = 0L
-    private var pcStatsFps = 0f
-    private var pcStatsMbps = 0f
-    /** Identifies this session to readers that keep history across readings — see [PcLinkSession]. */
-    private var pcSessionId = 0L
-    /** Last state the client reported, so the tab can say "connecting" rather than draw a zero. */
-    private var pcLinkLink = PcLinkSession.Link.CONNECTING
+    // --- PC Link: the PC streams its desktop here instead of a film being played, see [PcLinkCast].
+    private val pcLink: PcLinkCast = PcLinkCast(this, object : PcLinkCast.Screen {
+        override val presentation get() = this@PlayerActivity.presentation
+        override val pictureSurface get() = if (presentation != null) presentationSurface else glSurface
+        override fun activeView() = activeGlView()
+        override val glasses get() = acquiredGlasses
+        override val panelAway get() = panelLostAtMs != 0L
+        override val swapEyes get() = rendererSwapFlag()
+
+        override fun takeGlasses() {
+            GlassesStage.claim(this@PlayerActivity)
+            stopLocalPlayback()
+        }
+
+        override fun standFilmDown(title: String) {
+            // Not a media item: nothing to resume, nothing to put in Recents (saveProgress() bails on a
+            // null sourceUri, which is exactly what we want).
+            sourceUri = null
+            recentKeyUri = null
+            currentResolvedTitle = title
+            // Stand the whole ExoPlayer UI down. PlayerView with no player closes its shutter — an
+            // opaque black view drawn ON TOP of glView — so leaving it visible would hide the stream.
+            playerView.player = null
+            playerView.visibility = View.GONE
+            // Only claim the local view when the glasses aren't already showing the picture.
+            if (presentation == null) glView?.visibility = View.VISIBLE
+            // A remote left over from a previous file session drives an ExoPlayer that no longer
+            // exists, and there is no PC Link transport for it to control.
+            RemoteControlActivity.currentInstance?.finish()
+            // A presentation carried over from a file session hosts the flat OuToSbsGlView; PC Link
+            // on the glasses wants the world-fixed VirtualDesktopGlView. The mode is baked into the
+            // presentation, so recreate it (only when we're in a state to show one — otherwise
+            // onStart/onResume's tryShowExternalPresentation does it).
+            if (presentation != null && presentation?.isWorldFixedDesktop != true &&
+                lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            ) {
+                tryShowExternalPresentation()
+            }
+        }
+
+        override fun showFilmControls() {
+            playerView.visibility = View.VISIBLE
+        }
+
+        override fun watchLocalSurface() {
+            glView?.setOnSurfaceReadyListener { surface ->
+                glSurface = surface
+                if (isPcLinkMode) pcLink.updateSurface()
+            }
+        }
+
+        override fun dropPresentation() = dismissPresentation()
+        override fun reconcile() = reconcileExternalDisplay()
+        override fun scheduleReconcile() = scheduleExternalReconcile()
+        override fun updateImu() = updatePcLinkImu()
+    })
 
     /** True once this activity was launched (or re-launched) with the PC Link extras. */
-    private val isPcLinkMode: Boolean get() = pcLinkHost != null
+    private val isPcLinkMode: Boolean get() = pcLink.isActive
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -790,7 +763,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         GlassesStage.register(this)
         // Same scope, same reason: the PC-Mirror tab reads the session's numbers off this instance
         // while its own window is stopped behind the phone's UI.
-        PcLinkSession.register(this)
+        PcLinkSession.register(pcLink)
 
         // Ensure edge-to-edge and cutout mode for Android 15+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -1140,7 +1113,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         val pcHost = intent?.takeIf { InternalLaunch.isInternal(it) }
             ?.getStringExtra(PcConnectActivity.EXTRA_PCLINK_HOST)?.takeIf { it.isNotBlank() }
         if (pcHost != null) {
-            startPcLink(intent, pcHost)
+            pcLink.start(intent, pcHost)
             return
         }
         sourceUri = sourceFromIntent(intent)
@@ -1174,7 +1147,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // bare launch intent and a container link (a VK list, a Yandex folder) both land here and
         // then leave, and neither is a reason to end a session the user never touched.
         val endedOwnPcLink = isPcLinkMode
-        if (isPcLinkMode) exitPcLink()
+        if (isPcLinkMode) pcLink.exit()
         val handover = GlassesStage.claim(this)
         if (handover.endedPcLink || endedOwnPcLink) {
             // Unasked, but not unannounced — see GlassesStage.
@@ -1365,7 +1338,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (isPcLinkMode && event.action == KeyEvent.ACTION_DOWN && wakePcChips(event.keyCode)) return true
+        if (isPcLinkMode && event.action == KeyEvent.ACTION_DOWN && pcLink.wakeChips(event.keyCode)) return true
         // When the UI is hidden, swallow LEFT/RIGHT D-pad events at the dispatch stage
         // so PlayerView doesn't auto-show its controller before we get a chance to seek.
         if (!isPcLinkMode && isPlaybackUiHidden() &&
@@ -1947,7 +1920,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // Coming back to the foreground with the link torn down (see onStop): re-open it — unless
         // a `unknown_client` refusal is waiting to take the user back to the connect screen, which
         // it couldn't do while this activity was stopped.
-        if (isPcLinkMode && !bouncePcLinkRepair()) connectPcLink()
+        if (isPcLinkMode && !bouncePcLinkRepair()) pcLink.connect()
         // Try to show Presentation on external display. A fresh start gets a fresh set of retries.
         presentationRetries = 0
         tryShowExternalPresentation()
@@ -1990,7 +1963,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // PC Link follows the same rule as the player: keep streaming while the picture is on the
         // glasses (the phone screen going dark is not a reason to stop), otherwise drop the
         // sockets and the codec — nothing should decode a desktop nobody is looking at.
-        if (isPcLinkMode && !(presentation != null || isOnExternalDisplay())) disconnectPcLink()
+        if (isPcLinkMode && !(presentation != null || isOnExternalDisplay())) pcLink.disconnect()
         // If external Presentation is active or activity is on external display, keep the player alive to continue playback on the secondary display
         if (!(presentation != null || isOnExternalDisplay())) {
             player?.let {
@@ -2114,9 +2087,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         extractionJob?.cancel()
         liveInstances.remove(this)
         GlassesStage.unregister(this)
-        PcLinkSession.unregister(this)
+        PcLinkSession.unregister(pcLink)
         saveProgress()
-        exitPcLink()
+        pcLink.exit()
         // A Presentation has no activity token, so the system does not remove it with the activity:
         // on Android 12+ onStop no longer dismisses it, and without this a finished or recreated
         // activity leaves its last frame frozen on the glasses (or a second one stacked on top).
@@ -2729,7 +2702,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 // PC Link has no ExoPlayer to re-target: the decoder takes the new surface (and
                 // detaches on null, when the goggles' panel powers down).
                 if (surface != null) glView?.visibility = View.GONE
-                updatePcLinkSurface()
+                pcLink.updateSurface()
                 return@ExternalPlayerPresentation
             }
             if (surface != null) {
@@ -2754,7 +2727,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             // A panel this cast has had: losing it later is an ending, and one the user can see
             // the cause of. (The reconcile records the same fact, but a presentation can be raised
             // from the lifecycle without one having run.)
-            pcLinkSawPanel = true
+            pcLink.sawPanel = true
             
             // Clear main surface - video will render on Presentation
             player?.clearVideoSurface()
@@ -2774,10 +2747,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             // Same for PC Link: the decoder must follow the render target that just changed, and
             // the PC is told about the panel, which nobody could while it was away.
             if (isPcLinkMode) {
-                applyPcLinkRenderConfig()
-                updatePcLinkSurface()
+                pcLink.applyRenderConfig()
+                pcLink.updateSurface()
             }
-            pcLinkNoteTick.run()
+            pcLink.refreshNote()
             updatePcLinkImu()
             if (lazy3dEnabled) reapplyLazy3dToActiveView()
         } catch (e: Throwable) {
@@ -2801,7 +2774,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 panelRefused = true
                 panelLostAtMs = 0L
                 pausedForPanel = false
-                applyPcAudioMute()
+                pcLink.applyAudioMute()
             }
             // Restore local rendering
             foldPlayerLayout?.refresh()
@@ -2811,7 +2784,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             glSurface?.let { player?.setVideoSurface(it) }
             // Goes back to the direct surface when this film needs no GL pass.
             applyRenderMode()
-            if (isPcLinkMode) updatePcLinkSurface()
+            if (isPcLinkMode) pcLink.updateSurface()
         }
         updatePlaybackService()
     }
@@ -2831,7 +2804,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             // Local glView is the active target again — re-push render config to it.
             applyRenderMode()
             // …and hand the decoder the local surface, for the same reason.
-            if (isPcLinkMode) updatePcLinkSurface()
+            if (isPcLinkMode) pcLink.updateSurface()
             // While the glasses change their mode, there is none for a moment.
             if (lazy3dEnabled && !hasLazy3dDisplay() && panelLostAtMs == 0L) {
                 // The glasses were the only stereo target (phone screen isn't ultrawide):
@@ -2889,33 +2862,6 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
 
     private val externalReconcile = Runnable { reconcileExternalDisplay() }
 
-    /**
-     * The one-shot a starting cast arms, because there is no event to wait for when the panel never
-     * comes up at all — see [ExternalPanelPolicy.ENTRY_GRACE_MS].
-     */
-    private val pcLinkPanelGrace = Runnable {
-        pcLinkEntryGraceArmed = false
-        reconcileExternalDisplay()
-    }
-
-    /**
-     * Whether the starting cast's [pcLinkPanelGrace] is still pending.
-     *
-     * While it is, a reconcile that finds no panel keeps quiet rather than ending the session: the
-     * grace is the deadline, and the display events that fire in the meantime — glasses being
-     * plugged in, the panel re-enumerating, this window's own surface settling — used to cancel it
-     * and put the same verdict 1.2 s away instead of 8 s. A cast could therefore die three seconds
-     * in, silently (the explanation belonged to the timer, not to the answer), which reads exactly
-     * like a crash.
-     */
-    private var pcLinkEntryGraceArmed = false
-
-    /** An external panel has been up at some point during this cast — see [ExternalPanelPolicy]. */
-    private var pcLinkSawPanel = false
-    private var pcLinkPrimaryScreen = false
-    /** This cast goes on without an external panel: the glasses are this device's own screen. */
-    private var pcLinkOnOwnScreen = false
-
     // Coalesce the hot-plug burst: both add and remove reschedule the SAME check, so it never
     // gets starved by a trailing event and fires once the dust settles.
     private fun scheduleExternalReconcile() {
@@ -2938,8 +2884,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         val extAlive = ext != null &&
             (dm?.getDisplay(ext.displayId)?.state ?: Display.STATE_ON) != Display.STATE_OFF
         if (extAlive) {
-            pcLinkSawPanel = true
-            pcLinkOnOwnScreen = false
+            pcLink.sawPanel = true
+            pcLink.onOwnScreen = false
             // Panel present (e.g. glasses connected after starting on the phone): move the
             // picture to the goggles, push the saved mode and bring up the remote.
             val shownBefore = presentation
@@ -2953,8 +2899,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 // The panel just changed shape (a 2D↔3D switch is a teardown and a re-add), so
                 // the renderer has to be told what it is looking at now — and the PC too, since
                 // its stereo decision follows the glasses. Both happen inside this one call.
-                applyPcLinkRenderConfig()
-                updatePcLinkSurface()
+                pcLink.applyRenderConfig()
+                pcLink.updateSurface()
             }
             if (presentation != null && !wasShowing) {
                 // No longer force a remembered glasses mode here (it sometimes restored the wrong one);
@@ -2965,14 +2911,14 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         }
         // No panel. During the entry grace that is not yet an answer — DisplayPort is still
         // negotiating — and the deadline itself will ask.
-        if (pcLinkEntryGraceArmed) return
+        if (pcLink.panelGraceArmed) return
         if (waitsForPanel()) {
             uiHandler.removeCallbacks(externalReconcile)
             uiHandler.postDelayed(externalReconcile, PANEL_POLL_MS)
             return
         }
-        val output = if (isPcLinkMode && !pcLinkSawPanel) {
-            GlassesPresence.pcLinkOutput(this, primaryConfirmed = pcLinkPrimaryScreen)
+        val output = if (isPcLinkMode && !pcLink.sawPanel) {
+            GlassesPresence.pcLinkOutput(this, primaryConfirmed = pcLink.primaryScreen)
         } else GlassesPresence.Output.NONE
         if (ExternalPanelPolicy.shouldEndSession(
                 panelAlive = false,
@@ -2981,8 +2927,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
                 isPcLink = isPcLinkMode,
                 glassesAreOwnScreen = ExternalPanelPolicy.glassesAreTheOnlyScreen(
                     glassesAttached = output == GlassesPresence.Output.HID,
-                    panelEverAlive = pcLinkSawPanel,
-                    primaryScreenActive = pcLinkPrimaryScreen && output == GlassesPresence.Output.PRIMARY,
+                    panelEverAlive = pcLink.sawPanel,
+                    primaryScreenActive = pcLink.primaryScreen && output == GlassesPresence.Output.PRIMARY,
                 ),
             )
         ) {
@@ -2992,8 +2938,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
             // and this window is not a fallback but the cast itself. Push the render config once
             // — the panel's shape is the only thing that says whether the PC should send stereo,
             // and on such a device nothing else will report it.
-            pcLinkOnOwnScreen = true
-            applyPcLinkRenderConfig()
+            pcLink.onOwnScreen = true
+            pcLink.applyRenderConfig()
         } else {
             // Glasses that never took the picture are gone: the film on the phone may lie down now.
             panelRefused = false
@@ -3011,7 +2957,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // Derived rather than passed in: the explanation belongs to the situation ("this cast never
         // had a panel"), and hanging it off which callback fired meant the same ending was silent
         // when a display event got there before the deadline.
-        if (isPcLinkMode && !pcLinkSawPanel) {
+        if (isPcLinkMode && !pcLink.sawPanel) {
             AppNotice.show(this, R.string.pclink_needs_glasses_title, Toast.LENGTH_LONG)
         }
         saveProgress()
@@ -3019,7 +2965,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // desktop to, and a session left running would go on costing the PC its bitrate and its
         // speakers. Say goodbye properly (the PC gets its sound back) rather than letting the
         // socket rot.
-        if (isPcLinkMode) exitPcLink()
+        if (isPcLinkMode) pcLink.exit()
         finishAndClose()
     }
 
@@ -3356,7 +3302,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         // the desktop canvas is ultrawide by design, which the heuristic below would read as SBS.
         if (isPcLinkMode) {
             updateFilmOrientation()
-            applyPcLinkRenderConfig()
+            pcLink.applyRenderConfig()
             return
         }
         val ultrawide = activeDisplayIsUltrawide()
@@ -3684,7 +3630,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     private fun onPanelRemoved() {
         if (panelLostAtMs != 0L || presentation == null) return
         panelLostAtMs = android.os.SystemClock.uptimeMillis()
-        applyPcAudioMute()
+        pcLink.applyAudioMute()
         modeAfterLoss = null
         modeBeforeLoss = acquiredGlasses?.lastMode()
         // With the sound on the glasses, the player may have paused itself a moment earlier.
@@ -3731,7 +3677,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         }
         android.util.Log.i("XPlayer2", "The glasses are back after ${android.os.SystemClock.uptimeMillis() - panelLostAtMs} ms")
         panelLostAtMs = 0L
-        applyPcAudioMute()
+        pcLink.applyAudioMute()
         // Until the check below, the display may go once more.
         if (modesToTry == null) modeRequestedAtMs = 0L
         if (pausedForPanel) {
@@ -3760,7 +3706,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         switchSeq++
         modeRequestedAtMs = 0L
         panelLostAtMs = 0L
-        applyPcAudioMute()
+        pcLink.applyAudioMute()
     }
 
     private var explainWhenRemoteIsUp = false
@@ -4747,7 +4693,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         super.dump(prefix, fd, writer, args)
         val view = activeGlView()
         view?.let { writer.println("$prefix${it.frameCounts()}") }
-        pcDecoder?.let { pc -> (pc.pictureSteps() + listOfNotNull(view?.pictureSteps())).forEach { writer.println("${prefix}pc $it") } }
+        pcLink.pictureSteps()?.let { pc -> (pc + listOfNotNull(view?.pictureSteps())).forEach { writer.println("${prefix}pc $it") } }
     }
 
     fun finishAndClose() {
@@ -4757,718 +4703,13 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         leave()
     }
 
-    // ------------------------------------------------------------------------------------------
-    // PC Link — desktop streaming from a PC (milestone M1)
-    // ------------------------------------------------------------------------------------------
-    //
-    // An additive branch that shares only the *output* half of this activity: the decoded picture
-    // goes to whichever OuToSbsGlView is live — the Presentation's when the glasses are connected,
-    // the activity's own otherwise — exactly like a file. Everything upstream of the surface is
-    // different: no ExoPlayer, no MediaItem, no track selection, no recents, no resume position.
-    // The video arrives as Annex-B access units over TCP (PcLinkClient) and is decoded straight to
-    // that surface with no pacing (PcStreamDecoder); the PC does the pacing.
-
-    /** One-time setup for a PC Link session, then [connectPcLink]. */
-    private fun startPcLink(intent: Intent, host: String) {
-        exitPcLink()
-        // The other half of the exclusivity, and the one that was already intended: the glasses can
-        // only show one thing, so a film — in this activity or in an older one still holding the
-        // panel — comes off before the desktop goes on. `onNewIntent` has already released the
-        // player when the intent landed here, but a fresh instance reaches this by another road.
-        GlassesStage.claim(this)
-        stopLocalPlayback()
-        pcLinkHost = host
-        // The film's world-fixed screen and its IMU wish must not carry over into the desktop:
-        // without SPACES_MODE PC Link reuses the film's presentation.
-        updatePcLinkImu()
-        // A new session even when it is the same PC at the same address: whatever a reader has
-        // collected describes the one that just ended, and splicing the two would draw a minute
-        // that never happened.
-        pcSessionId = PcLinkSession.newSessionId()
-        pcLinkLink = PcLinkSession.Link.CONNECTING
-        pcLinkControlPort = intent.getIntExtra(PcConnectActivity.EXTRA_PCLINK_CONTROL_PORT, DEFAULT_CONTROL_PORT)
-        pcLinkVideoPort = intent.getIntExtra(PcConnectActivity.EXTRA_PCLINK_VIDEO_PORT, DEFAULT_VIDEO_PORT)
-        pcLinkServerName = intent.getStringExtra(PcConnectActivity.EXTRA_PCLINK_NAME)
-            ?.takeIf { it.isNotBlank() } ?: host
-        pcLinkWasPaired = false
-        pcLinkServerId = intent.getStringExtra(PcConnectActivity.EXTRA_PCLINK_SERVER_ID)
-            ?.takeIf { it.isNotBlank() }
-        // Fresh session, fresh panel history: whether a panel ever came up is a fact about *this*
-        // cast, and it decides both whether losing it is an ending and whether that ending needs
-        // explaining. A presentation already on screen is a panel already seen.
-        pcLinkSawPanel = presentation != null
-        pcLinkOnOwnScreen = false
-        pcLinkPrimaryScreen = intent.getBooleanExtra(PcConnectActivity.EXTRA_PCLINK_PRIMARY_SCREEN, false)
-        // Not a media item: nothing to resume, nothing to put in Recents (saveProgress() bails on a
-        // null sourceUri, which is exactly what we want).
-        sourceUri = null
-        recentKeyUri = null
-        currentResolvedTitle = pcLinkServerName
-        // Stand the whole ExoPlayer UI down. PlayerView with no player closes its shutter — an
-        // opaque black view drawn ON TOP of glView — so leaving it visible would hide the stream.
-        playerView.player = null
-        playerView.visibility = View.GONE
-        // Only claim the local view when the glasses aren't already showing the picture.
-        if (presentation == null) glView?.visibility = View.VISIBLE
-        // A remote left over from a previous file session drives an ExoPlayer that no longer
-        // exists, and there is no PC Link transport for it to control.
-        RemoteControlActivity.currentInstance?.finish()
-        // A presentation carried over from a file session hosts the flat OuToSbsGlView; PC Link
-        // on the glasses wants the world-fixed VirtualDesktopGlView. The mode is baked into the
-        // presentation, so recreate it (only when we're in a state to show one — otherwise
-        // onStart/onResume's tryShowExternalPresentation does it).
-        if (presentation != null && presentation?.isWorldFixedDesktop != true &&
-            lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-        ) {
-            tryShowExternalPresentation()
-        }
-        applyPcLinkRenderConfig()
-        // Our own surface listener replaces the one initializePlayer() installs; in PC Link mode
-        // that never runs, and on a mode switch the other side re-installs its own.
-        glView?.setOnSurfaceReadyListener { surface ->
-            glSurface = surface
-            if (isPcLinkMode) updatePcLinkSurface()
-        }
-        ensurePcLinkOverlay()
-        setPcLinkStatus(getString(R.string.pclink_connecting), dim = false)
-        connectPcLink()
-        // The door proved a pair of glasses is plugged in, not that its screen is up. Give the panel
-        // its grace and then let the rule that governs *losing* it decide — that rule was only ever
-        // wired to a transition, so a cast that never had a panel was never asked about at all, and
-        // ran on with the desktop flattened into this window, the PC's speakers held, and no remote
-        // (showRemoteControlFront makes none without a presentation).
-        uiHandler.removeCallbacks(pcLinkPanelGrace)
-        pcLinkEntryGraceArmed = true
-        uiHandler.postDelayed(pcLinkPanelGrace, ExternalPanelPolicy.ENTRY_GRACE_MS)
-    }
-
-    /** The client ran out of time to retry. Not set when the PC refused us: that needs the user. */
-    private var pcLinkGaveUp = false
-
-    /** What the PC Link screens say in place of "Disconnected": this one may be behind them. */
-    private var pcLinkRefusal: Int? = null
-
-    /** Opens the link again after the client gave up on it. */
-    internal fun reconnectPcLink() {
-        if (isPcLinkMode && pcLinkGaveUp) connectPcLink()
-    }
-
-    /** Opens (or re-opens, after a background trip) the link. */
-    private fun connectPcLink() {
-        val host = pcLinkHost ?: return
-        if (pcLinkClient != null) return
-        pcLinkGaveUp = false
-        pcLinkRefusal = null
-        pcLatencyFloorUs = Long.MAX_VALUE
-        pcLatencyUs = 0L
-        val decoder = PcStreamDecoder(pcDecoderListener)
-        pcDecoder = decoder
-        pcLinkConfig?.let { decoder.configure(it.mime, it.width, it.height) }
-        updatePcLinkSurface()
-        val client = PcLinkClient(
-            context = applicationContext,
-            host = host,
-            controlPort = pcLinkControlPort,
-            videoPort = pcLinkVideoPort,
-            listener = pcLinkListener,
-            authProvider = { pcLinkAuth() }
-        )
-        pcLinkClient = client
-        // A reconnect (this is a fresh client — backgrounding tore the last one down) starts out
-        // asking for audio, because `hello` carrying caps is itself the request. Re-assert a mute
-        // the user made before, or the PC would resume spending 1.5 Mbit/s on sound we discard.
-        if (pcAudioMuted) client.setAudioEnabled(false)
-        // before `hello`, which is what carries it. Not while the display is away: see
-        // applyPcLinkRenderConfig.
-        if (panelLostAtMs == 0L) reportPcLinkEye()
-        client.connect(lifecycleScope)
-        // Say what the glasses are showing straight away (protocol.md §2.16). The PC decides what
-        // to do with it — with its own setting on "follow the glasses", being told "3d" is what
-        // turns its desktop into stereo — and until it is told anything it keeps its default and
-        // sends mono. There was no report at all until a *change* was noticed, so the commonest
-        // case of the lot, glasses already in 3D before the cast started, got mono forever.
-        if (panelLostAtMs == 0L) client.reportGlasses(glassesAreStereo())
-        // …and again whenever the glasses say their mode changed. Recomputed from the panel rather
-        // than taken from the event, because the event's mode is `lastReportedMode` — the last
-        // thing *we* commanded — which is right for XREAL and simply never moves for a brand the
-        // controller cannot read back. The measurement is brand-agnostic.
-        acquiredGlasses?.setPlaybackListener { _, _ ->
-            runOnUiThread {
-                // The hop off the glasses' thread outlives the session it was posted in: the
-                // listener is dropped on disconnect, but a callback already in flight is not, and
-                // pushing a PC Link render config onto a film's view would re-cut its picture.
-                if (!isPcLinkMode) return@runOnUiThread
-                // The renderer is handed the same fact in the same call, which is how a pair of
-                // glasses in 2D stopped showing two half-width copies of the desktop.
-                applyPcLinkRenderConfig()
-                // A mode switch tears the panel down and brings it back at a different size, so
-                // the shape read a moment ago is quite possibly the old one; take it again once
-                // the hot-plug burst settles.
-                scheduleExternalReconcile()
-            }
-        }
-        if (pcDebugView?.visibility == View.VISIBLE) startPcLinkDebugTicker()
-    }
-
-    /**
-     * The stored pairing this connection should authenticate with, or null to speak the
-     * unauthenticated M1 flow (a PC we've never paired with, or one the user has since forgotten).
-     *
-     * Called by [PcLinkClient] on its IO thread once per connection attempt — which is what it
-     * needs to be: the token [PcConnectActivity] saw during its own handshake died with that
-     * control session (protocol.md §2.13), so the player authenticates its own connection, and
-     * every reconnect authenticates again with a fresh challenge.
-     */
-    private fun pcLinkAuth(): PcLinkAuth? {
-        val serverId = pcLinkServerId ?: return null
-        var store = pcLinkStore ?: PcLinkPairingStore(applicationContext).also { pcLinkStore = it }
-        // Exactly this PC: PcConnectActivity has already resolved which pairing belongs to the
-        // address, so there is nothing here for the FSM's other candidates to rescue.
-        var pairing = store.get(serverId)
-        // AndroidKeyStore can fail for a moment. This runs on the client's IO thread, so ask again
-        // before telling the user to pair anew. With a new store: this one may have been created
-        // during the failure, and then it has no key to open anything with.
-        var retries = 0
-        while (pairing == null && retries++ < 3 && store.isPaired(serverId)) {
-            Thread.sleep(150)
-            store = PcLinkPairingStore(applicationContext).also { pcLinkStore = it }
-            pairing = store.get(serverId)
-        }
-        if (pairing != null) {
-            pcLinkWasPaired = true
-        } else if (!pcLinkWasPaired && !store.isPaired(serverId)) {
-            return null   // never paired: the id is only what discovery advertised
-        } else if (store.isLockedOut(serverId)) {
-            // The pairing is good, the Keystore is not: that is for the client's own retry, not for
-            // the user to pair again.
-            pcLinkStore = null
-            throw IllegalStateException("Keystore unavailable")
-        }
-        // A pairing that existed and cannot be used now (forgotten mid-session, or its key no longer
-        // opens) must not turn into a session with no authentication at all, which anyone at that
-        // address could answer. No candidates makes the client report `unknown_client`, and the
-        // user is offered to pair again.
-        val authStore = store
-        return PcLinkAuth(
-            // With no candidates the client stops before it uses the identity. The stored one is not
-            // touched then: while the Keystore fails, reading it would replace it with a new one.
-            identity = if (pairing != null) {
-                try {
-                    store.identity()
-                } catch (e: IllegalStateException) {
-                    pcLinkStore = null   // built while the Keystore was failing; the next attempt makes a new one
-                    throw e
-                }
-            } else PcLinkPairingCrypto.generateIdentity(),
-            candidates = listOfNotNull(pairing),
-            // §2.18.7's record, and the reason the player writes to the store at all: a pairing made
-            // against a version-1 PC selected 1 at its ceremony, so a reconnect that negotiates 2 is
-            // the only moment its pin can ever be raised. Without this the phone would offer the
-            // downgrade window back on every connection.
-            persist = { authStore.noteEncryption(it.serverId, it.encryption) }
-        )
-    }
-
-    /**
-     * Drops the sockets and the codec but stays in PC Link mode — what backgrounding does, so a
-     * phone in a pocket isn't decoding a desktop nobody is looking at.
-     */
-    private fun disconnectPcLink(sayGoodbye: Boolean = false) {
-        stopPcLinkDebugTicker()
-        acquiredGlasses?.setPlaybackListener(null)
-        val client = pcLinkClient
-        pcLinkClient = null
-        if (sayGoodbye && client != null) {
-            // `set_audio: false` is what hands the computer its own speakers back: xpl-server keeps
-            // them silenced for as long as sound is reaching the glasses and releases the hold the
-            // moment it stops flowing. Dropping the socket releases them too — the hold restores on
-            // any way the session ends — but only once the PC notices, and until then the user's
-            // desktop is mute for no reason it can see. So the message goes out first and the
-            // socket outlives it by a beat.
-            client.setAudioEnabled(false)
-            client.detachListener()
-            closePcFarewell()
-            pcFarewellClient = client
-            uiHandler.postDelayed(pcFarewell, PCLINK_FAREWELL_MS)
-        } else {
-            closePcFarewell()
-            client?.close()
-        }
-        pcDecoder?.release()
-        pcDecoder = null
-        // The audio path is session-scoped like the decoder: the next `config` rebuilds it, and a
-        // phone in a pocket must not hold a live AudioTrack (or the glasses' audio route) open.
-        pcAudio?.release()
-        pcAudio = null
-        updatePcLinkAudioButton()
-    }
-
-    /**
-     * A client kept alive past the end of its session so its farewell can leave — see
-     * [disconnectPcLink]. Never more than one, and never past the next thing that happens: a
-     * client left retrying against a PC nobody is watching is a socket and a reconnect ladder
-     * leaking out of a dead session.
-     */
-    private var pcFarewellClient: PcLinkClient? = null
-    private val pcFarewell = Runnable {
-        pcFarewellClient?.close()
-        pcFarewellClient = null
-    }
-
-    private fun closePcFarewell() {
-        uiHandler.removeCallbacks(pcFarewell)
-        pcFarewellClient?.close()
-        pcFarewellClient = null
-    }
-
-    /** Leaves PC Link mode entirely and gives the normal player UI its window back. */
-    private fun exitPcLink() {
-        if (!isPcLinkMode) return
-        // The entry grace belongs to a session that is over. (A stray fire is already harmless —
-        // reconcileExternalDisplay returns early once this is no longer PC Link mode — but a
-        // pending "no panel, end it" against the next session is not something to leave lying.)
-        uiHandler.removeCallbacks(pcLinkPanelGrace)
-        pcLinkEntryGraceArmed = false
-        pcLinkSawPanel = false
-        pcLinkPrimaryScreen = false
-        // Leaving the mode is the user going somewhere else, so the PC is told rather than left to
-        // work it out. Backgrounding (`disconnectPcLink()` on its own) is not: the session is
-        // coming back, and re-muting it on the way out would only have to be undone.
-        disconnectPcLink(sayGoodbye = true)
-        // A world-fixed presentation is PC Link-only: drop it so whatever comes next (a file, or
-        // nothing) gets the normal OuToSbsGlView presentation recreated by the usual lifecycle
-        // paths. This also turns the IMU off via updatePcLinkImu() inside dismissPresentation().
-        if (presentation?.isWorldFixedDesktop == true) dismissPresentation()
-        pcLinkHost = null
-        pcLinkNoteTick.run()
-        // The other way round: the film's world-fixed screen applies again on the presentation
-        // that PC Link was using.
-        updatePcLinkImu()
-        pcLinkServerName = ""
-        pcLinkServerId = null
-        pcLinkWasPaired = false
-        pcLinkStore = null
-        pcLinkRepairPending = false
-        pcLinkConfig = null
-        pcLinkSourceIsSbs = false
-        pcVideoWidth = 0
-        pcVideoHeight = 0
-        pcAudioMuted = false
-        // Deliberately not cleared by `disconnectPcLink()` alongside the track: a parked session
-        // has not stopped having sound, and the reconnect re-asserts the user's choice. Leaving the
-        // mode is where the PC's answer stops meaning anything.
-        pcAudioOffered = false
-        pcLastRenderedPtsUs = 0L
-        stopPcLinkDebugTicker()
-        uiHandler.removeCallbacks(restPcChips)
-        (pcOverlay?.parent as? ViewGroup)?.removeView(pcOverlay)
-        pcOverlay = null
-        pcStatusView = null
-        pcAudioButton = null
-        pcDebugView = null
-        playerView.visibility = View.VISIBLE
-        // The cast and its remote have one lifetime between them: whichever side ends first takes
-        // the other with it, so the user is never left holding a remote for a session that stopped
-        // (nor — the older fault — dropped onto this activity's own empty window). Re-entrant from
-        // the remote's own exit, and a no-op there: it has already started leaving.
-        PcLinkRemoteActivity.currentInstance?.onSessionEnded()
-    }
-
-    /**
-     * The surface handoff, and the single place that decides which one is live:
-     *
-     * * glasses connected → the [ExternalPlayerPresentation]'s GL view owns the picture, so the
-     *   decoder renders into [presentationSurface];
-     * * no glasses (or the panel just went away) → the activity's own glView, [glSurface].
-     *
-     * Both surfaces arrive asynchronously (GLSurfaceView creates them on its own thread) and can
-     * disappear at any moment when the goggles are taken off; passing null detaches the codec
-     * until one comes back. The decoder rebuilds itself and asks for a fresh IDR on every change,
-     * so a swap costs one sync frame and nothing else.
-     */
-    private fun updatePcLinkSurface() {
-        val surface = if (presentation != null) presentationSurface else glSurface
-        pcDecoder?.setSurface(surface)
-    }
-
-    /**
-     * Whether the glasses' panel is currently the ultrawide side-by-side one — measured, in the
-     * order [StereoPanel] lays out, from whichever screen the picture is actually reaching the
-     * eyes through.
-     *
-     * Being wrong is expensive both ways: stereo for a flat panel puts two half-width desktops on
-     * it, flat for a stereo panel stretches one desktop across both eyes, which cannot be fused.
-     */
-    private fun glassesAreStereo(): Boolean = StereoPanel.isStereo(
-        // The panel we are drawing on is the authority, and it is measured, not remembered — see
-        // [StereoPanel] and `c4e62cd` for what asking the glasses over USB instead cost us.
-        externalPanel = measureDisplay(presentation?.display),
-        // …and where there is no external panel, this device's own screen may itself be the
-        // glasses (a TV box, a pocket PC in desktop mode). A phone's own screen answers "flat"
-        // here, which is exactly right: with the desktop flattened into this window there is no
-        // second eye to send.
-        ownScreen = measureDisplay(ownDisplay()),
-        remembered3d = acquiredGlasses?.let { GlassesProtocol.is3DMode(it.lastMode()) } ?: false,
-    )
-
-    /**
-     * Tells the PC how many pixels one eye is shown. The phone's own screen does not count, only
-     * one that is the glasses; the panel does before anything is drawn on it.
-     */
-    private fun reportPcLinkEye() {
-        val client = pcLinkClient ?: return
-        // A cast kept without a panel is on the glasses only where there is no screen to touch: on a
-        // phone it is on the phone, until the glasses' panel comes up.
-        val glassesAreOwnScreen = pcLinkPrimaryScreen || (pcLinkOnOwnScreen &&
-            (com.teleteh.xplayer2.ui.util.TvFocus.isTelevision(this) || GlassesPresence.ownScreen(this) != GlassesPresence.OwnScreen.UPRIGHT))
-        val panel = presentation?.display ?: DisplayUtils.findUltraWideExternalDisplay(this)
-        val eye = StereoPanel.eye(
-            externalPanel = measureDisplay(panel),
-            ownScreen = if (glassesAreOwnScreen) measureDisplay(ownDisplay()) else null,
-        ) ?: return
-        client.reportEye(eye.widthPx, eye.heightPx)
-    }
-
-    /** [display]'s real pixel size, or null when there is no such display or it will not answer. */
-    private fun measureDisplay(display: Display?): StereoPanel.Size? = display?.let {
-        try {
-            val metrics = android.util.DisplayMetrics().also { m -> it.getRealMetrics(m) }
-            StereoPanel.Size(metrics.widthPixels, metrics.heightPixels)
-        } catch (_: Throwable) {
-            null
-        }
-    }
-
-    /** The display this activity's own window is on — the phone's screen, or the glasses. */
-    private fun ownDisplay(): Display? = try {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display
-        else @Suppress("DEPRECATION") windowManager.defaultDisplay
-    } catch (_: Throwable) {
-        null
-    }
-
-    /**
-     * Pushes the server's `config` into whichever renderer is live:
-     *
-     * * glasses presentation → the world-fixed [VirtualDesktopGlView]: canvas geometry
-     *   (angular width / distance), stereo packing and frame size — head tracking does the rest;
-     * * phone-local fallback → the flat [OuToSbsGlView] (a phone isn't head-tracked): a plain
-     *   full-screen picture, no OU→SBS conversion, no auto-detection (which
-     *   would read a 32:9 canvas as side-by-side content). The one thing honoured is the server
-     *   saying its stream *is* already SBS.
-     *
-     * …and, in the same breath, tells the PC what the glasses are showing (protocol.md §2.16).
-     * That belongs here because it is the same measurement the renderer is being handed, and this
-     * runs at every moment it can change: entering the mode, a `config` landing, a presentation
-     * created or dismissed, the panel reconciled after a hot-plug.
-     */
-    private fun applyPcLinkRenderConfig() {
-        val stereoPanel = glassesAreStereo()
-        // The PC is told the same fact, from the same measurement, at the same moment — this is
-        // the single place either side learns what the glasses are showing, so they cannot drift
-        // apart again. Cheap to repeat: the client sends `glasses` only when the answer changed
-        // (and once more after a reconnect, which starts with the server knowing nothing).
-        // While the glasses change their mode there is no panel to measure, and the PC would
-        // turn its desktop to 2D, or to the phone's size, for those two seconds.
-        if (panelLostAtMs == 0L) {
-            pcLinkClient?.reportGlasses(stereoPanel)
-            reportPcLinkEye()
-        }
-        presentation?.desktopView?.let { desktop ->
-            pcLinkConfig?.let { c -> desktop.setCanvas(c.canvasAngularWidthDeg, c.canvasDistanceM) }
-            desktop.setSourceIsSbs(pcLinkSourceIsSbs)
-            // What the panel is, which is a different question from how the stream is packed:
-            // glasses sitting in 2D are an ordinary flat display and must be drawn once.
-            desktop.setPanelIsStereo(stereoPanel)
-            if (pcVideoWidth > 0 && pcVideoHeight > 0) {
-                desktop.setVideoSize(pcVideoWidth, pcVideoHeight)
-            }
-            return
-        }
-        val v = activeGlView() ?: return
-        // SBS *output* only when the screen is the glasses' 3D panel. In 2D they are an ordinary
-        // 1920x1080 external display — below `findUltraWideExternalDisplay`'s threshold, so no
-        // presentation is made and this window is simply mirrored into them. Splitting it in two
-        // there is what put a pair of half-width desktops on a flat panel.
-        v.setSbsEnabled(pcLinkSourceIsSbs && stereoPanel)
-        v.setSourceIsSbs(pcLinkSourceIsSbs)
-        // A flat desktop in glasses that stand in 3D: once for each eye. The PC sends one for a
-        // second or two after every connection, until its depth is ready, and all the time with 3D
-        // off there. Drawn once, it lay across both eyes and each of them saw a half.
-        v.setDuplicateMonoToSbs(stereoPanel && !pcLinkSourceIsSbs)
-        // Never for a cast, whatever the film preference says — see StereoEyeSwap.rendererFlag.
-        v.setSwapEyes(rendererSwapFlag())
-        v.setColorSource(HdrToneMap.Source.SDR)
-        // The desktop's shape is known exactly and is used as it is: see RESIZE_MODE_SOURCE_ASPECT.
-        // A side-by-side pair gets the same treatment per eye, once the desktop's shape has been
-        // read back off the frame: the server packs the pair at the desktop's own width as
-        // readily as at twice it and announces both as "sbs" — see PcLinkFrameLayout.
-        v.updateResizeMode(RESIZE_MODE_SOURCE_ASPECT)
-        if (pcVideoWidth > 0 && pcVideoHeight > 0) {
-            v.updateVideoAspectRatio(pcVideoWidth, pcVideoHeight)
-        }
-    }
-
-    /**
-     * Builds, rebuilds or tears down the audio path to match what `config.audio` announced —
-     * §2.2's "single wire truth". Main thread (that is where `onConfig` lands).
-     *
-     * The three transitions that matter:
-     *
-     * * **absent → present**: the PC has audio for us. Build a player for that exact format.
-     * * **present → absent**: either side muted, or the PC's capture died. Drop the player; video
-     *   is untouched, because the two never shared anything but the socket.
-     * * **format change**: rebuild, since AudioTrack's rate and channel mask are fixed at build.
-     *
-     * A device that refuses to open the track tells the PC to stop sending (§12) rather than
-     * pretending: the bandwidth is wasted otherwise, and the user gets an honest muted state.
-     */
-    private fun applyPcLinkAudioConfig(format: PcAudioFormat?) {
-        // First, and before any of the early returns below: every `config` is the PC restating what
-        // it has, including the one with no audio that acknowledges our own mute.
-        pcAudioOffered = PcLinkAudioRouting.offeredAfterConfig(
-            configHasAudio = format != null,
-            wasOffered = pcAudioOffered,
-            mutedHere = pcAudioMuted
-        )
-        val current = pcAudio
-        if (format == null) {
-            if (current != null) {
-                current.release()
-                pcAudio = null
-            }
-            updatePcLinkAudioButton()
-            return
-        }
-        if (current != null && current.format == format) {
-            updatePcLinkAudioButton()
-            return
-        }
-        current?.release()
-        val player = PcAudioPlayer(format) { message ->
-            runOnUiThread {
-                if (!isPcLinkMode) return@runOnUiThread
-                android.util.Log.w("XPlayer2", "PC Link audio: $message")
-                pcAudio?.release()
-                pcAudio = null
-                failPcLinkAudio()
-            }
-        }
-        pcAudio = player
-        player.setMuted(pcAudioMuted || panelLostAtMs != 0L)
-        if (!player.start()) {
-            player.release()
-            pcAudio = null
-            failPcLinkAudio()
-        }
-        updatePcLinkAudioButton()
-    }
-
-    /**
-     * This phone couldn't play what the PC offered (§12: no output device, an engine error).
-     *
-     * Tell the PC to stop spending the bandwidth, and show the same muted state a deliberate mute
-     * shows — which is honest (there is no sound) and, unlike a vanished button, leaves the user a
-     * way back: unmuting asks for audio again, and the PC answers with a fresh `config`.
-     */
-    private fun failPcLinkAudio() {
-        pcAudioMuted = true
-        pcLinkClient?.setAudioEnabled(false)
-        updatePcLinkAudioButton()
-    }
-
-    /**
-     * Also silent while the display is away: the glasses' audio may go with it, and the computer's
-     * sound must not come out of the phone meanwhile. Only here; the PC is not told.
-     */
-    private fun applyPcAudioMute() {
-        pcAudio?.setMuted(pcAudioMuted || panelLostAtMs != 0L)
-    }
-
-    /** The overlay's speaker button: mute locally now, ask the PC to stop sending right after. */
-    private fun togglePcLinkMute() {
-        if (!isPcLinkMode) return
-        pcAudioMuted = !pcAudioMuted
-        applyPcAudioMute()
-        // Local gate first (instant), wire second (saves the 1.5 Mbit/s). The PC acknowledges by
-        // re-sending `config` with or without `audio`, which flows back through onConfig.
-        pcLinkClient?.setAudioEnabled(!pcAudioMuted)
-        updatePcLinkAudioButton()
-    }
-
-    /**
-     * Whether this session has sound to route at all — what the overlay's speaker button and the
-     * remote's switch are both drawn from, asked in one place so the two cannot drift apart.
-     */
-    private fun pcHasSoundToRoute(): Boolean = PcLinkAudioRouting.hasSoundToRoute(
-        offered = pcAudioOffered,
-        playing = pcAudio != null,
-        mutedHere = pcAudioMuted
-    )
-
-    /**
-     * Shows the speaker button only while there is audio to mute — a PC that sends none (an older
-     * server, or one whose capture failed) gets no dead control, and the debug overlay is where
-     * "why is there no sound" is answered.
-     *
-     * Muted stays visible: it is the one state the user has to be able to undo. So does the moment
-     * after unmuting, when the PC has stopped sending and its answer is still on the wire — see
-     * [PcLinkAudioRouting].
-     */
-    private fun updatePcLinkAudioButton() {
-        val button = pcAudioButton ?: return
-        val visible = isPcLinkMode && pcHasSoundToRoute()
-        button.visibility = if (visible) View.VISIBLE else View.GONE
-        if (!visible) return
-        button.text = getString(
-            if (pcAudioMuted) R.string.pclink_audio_muted else R.string.pclink_audio_on
-        )
-        dimPcChip(button, !pcAudioMuted)
-    }
-
-    /**
-     * The remote's way to the two buttons over the PC's picture: the first press only shows where it
-     * stands, and after a few quiet seconds the buttons go back to their faint selves.
-     * True when the press was spent on that.
-     */
-    private fun wakePcChips(keyCode: Int): Boolean {
-        val arrow = keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_CENTER
-        if (!arrow && keyCode != KeyEvent.KEYCODE_ENTER) return false
-        val chips = listOfNotNull(pcAudioButton, pcStatusView).filter { it.visibility == View.VISIBLE }
-        if (chips.isEmpty()) return false
-        uiHandler.removeCallbacks(restPcChips)
-        uiHandler.postDelayed(restPcChips, PC_CHIPS_AWAKE_MS)
-        if (chips.any { it.isFocused }) return false
-        chips.forEach { it.isFocusable = true }
-        chips.first().requestFocus()
-        return true
-    }
-
-    private val restPcChips = Runnable {
-        listOfNotNull(pcAudioButton, pcStatusView).forEach { it.isFocusable = false }
-    }
-
-    /** Faint over the picture while all is well, but never while the remote stands on it. */
-    private fun dimPcChip(chip: View, dim: Boolean) {
-        chip.tag = dim
-        chip.alpha = if (dim && !chip.isFocused) 0.35f else 1f
-    }
-
-    /**
-     * Re-anchors the virtual desktop dead ahead of wherever the user is looking right now —
-     * gyro-only yaw drifts over a long session, and this is the one-gesture fix. Reached from
-     * the phone remote's touchpad long-press and a long-press on the PC Link status overlay.
-     */
-    override fun recenterPcLink() {
-        if (!isPcLinkMode) return
-        presentation?.desktopView?.recenter()
-    }
-
     /** Whether this player is running a PC Link session (for the phone remote's gesture routing). */
     fun isPcLinkActive(): Boolean = isPcLinkMode
 
-    // ------------------------------------------------------------------------------------------
-    // PcLinkSession.Host — what the PC-Mirror tab reads and drives
-    // ------------------------------------------------------------------------------------------
+    /** Opens the link again after the client gave up on it. */
+    internal fun reconnectPcLink() = pcLink.reconnect()
 
-    /**
-     * One reading of this session, or null when this instance isn't running one.
-     *
-     * Counters, not rates — the caller has its own clock (see [PcLinkSession.Stats]). Everything
-     * here is a plain field read on the main thread, so it costs nothing to ask once a second and
-     * there is nothing to keep updated while nobody is asking.
-     */
-    override fun pcLinkStats(): PcLinkSession.Stats? {
-        if (!isPcLinkMode) return null
-        val client = pcLinkClient
-        val audio = pcAudio
-        val buffer = audio?.buffer
-        val videoPts = pcLastRenderedPtsUs
-        val audioPts = buffer?.lastPlayedPtsUs ?: 0L
-        return PcLinkSession.Stats(
-            sessionId = pcSessionId,
-            serverName = pcLinkServerName,
-            // A session with no client is parked, not streaming: with no glasses attached, this
-            // activity drops the sockets when it stops (see onStop) and rebuilds them when it comes
-            // back. Reporting the last state it saw would leave the tab saying "streaming" over a
-            // frozen zero. With the glasses on — the case this tab is for — nothing is dropped and
-            // this is the client's own state.
-            link = if (client == null) PcLinkSession.Link.FAILED else pcLinkLink,
-            // Both restart at zero when a dropped link is rebuilt (a new decoder, a new client),
-            // which is why the contract tells readers to floor a negative difference at zero.
-            framesRendered = pcDecoder?.framesRendered ?: 0L,
-            videoBytes = client?.videoBytes?.get() ?: 0L,
-            droppedFrames = pcDecoder?.droppedFrames ?: 0L,
-            // Null all the way through rather than a zero: a parked or refused session has no client
-            // to ask, and until the first pong lands the client has no answer either.
-            rttMs = client?.lastRttUs?.div(1000f),
-            codec = pcLinkConfig?.mime?.removePrefix("video/"),
-            width = pcLinkConfig?.width ?: 0,
-            height = pcLinkConfig?.height ?: 0,
-            stereo = pcLinkConfig?.stereo,
-            audioRateHz = audio?.format?.rate ?: 0,
-            audioChannels = audio?.format?.channels ?: 0,
-            audioBufferedMs = buffer?.bufferedMs ?: 0,
-            // Ours (the stream ran dry) and the platform's (the track ran dry) are one fact to a
-            // reader who is not debugging the feeder.
-            audioDropouts = (buffer?.underruns ?: 0L) + (audio?.platformUnderruns?.toLong() ?: 0L),
-            audioSkewMs = if (videoPts > 0L && audioPts > 0L) (videoPts - audioPts) / 1000L else null,
-            audioToGlasses = !pcAudioMuted,
-            audioAvailable = pcHasSoundToRoute(),
-            // The client's own answer, not a remembered one: `config.input` is a standing statement
-            // the PC repeats and can retract mid-session (§2.19.1), so this has to be read fresh
-            // like every other field here.
-            input = client?.inputAvailability,
-            // Same rule as `input`: `depth` is a standing statement the PC re-sends whenever anything
-            // in it changes (§2.20.2), so it is read fresh rather than remembered.
-            depth = client?.depthState,
-            pcStats = client?.pcStats,
-            mediaEncrypted = client?.mediaEncrypted,
-            mediaDowngraded = client?.mediaDowngraded == true,
-            refusal = pcLinkRefusal
-        )
-    }
-
-    /**
-     * The 3D-slider path of this session (§2.20.3), or null when there is no session.
-     *
-     * The same bare pass-through as [pcLinkInput]: whether there is anything to adjust is the PC's
-     * answer (`depth.active`), carried in [pcLinkStats], and nothing here may add a gate of its own.
-     */
-    override fun pcLinkDepth(): com.teleteh.xplayer2.data.network.PcLinkDepthSender? {
-        if (!isPcLinkMode) return null
-        return pcLinkClient?.depth
-    }
-
-    /**
-     * The input path of this session (§2.19), or null when the PC has not granted input.
-     *
-     * A bare pass-through — the negotiation, the encryption gate and the "not before the video
-     * connection" rule all live in [PcLinkClient], which is the only place that knows the answers.
-     * Nothing here may add a condition of its own: a second gate is a second thing to get wrong.
-     */
-    override fun pcLinkInput(): PcLinkInputSender? {
-        if (!isPcLinkMode) return null
-        return pcLinkClient?.input
-    }
-
-    /**
-     * The routing switch on the tab. Routed through the same [togglePcLinkMute] the overlay button
-     * uses rather than repeating it: the local gate, the `set_audio` on the wire that hands the
-     * PC's own speakers back, and the button's own label all move together there.
-     */
-    override fun setPcLinkAudioToGlasses(enabled: Boolean) {
-        if (!isPcLinkMode) return
-        if (enabled == !pcAudioMuted) return
-        togglePcLinkMute()
-    }
-
-    /** The tab's disconnect. Same ending as an eviction: the session stops and the window goes. */
-    override fun endPcLink() {
-        if (!isPcLinkMode) return
-        exitPcLink()
-        finish()
-    }
+    internal fun bouncePcLinkRepair(): Boolean = pcLink.bounceRepair()
 
     // Last IMU state we asked GlassesController for, so lifecycle churn doesn't spam USB
     // start/stop commands (setImuStreaming is idempotent but each start is blocking USB I/O).
@@ -5596,454 +4837,4 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
         presentation?.renderView?.recenter()
     }
 
-    /** The message is shown once per screen; the status line says it for as long as it lasts (§2.18.7). */
-    private var pcDowngradeShown = false
-
-    private val pcLinkListener = object : PcLinkClient.Listener {
-        /**
-         * Whether what a client is saying still concerns us.
-         *
-         * A client outlives the session that owned it twice over: [close] races its own reader, and
-         * a handover keeps one alive on purpose so its farewell can leave. The `config` that
-         * arrives in either gap used to be applied — and `applyPcLinkAudioConfig` would then build
-         * a fresh AudioTrack, putting the PC's sound back on top of the film we just made room for.
-         * Both callbacks below run on Main, after whatever cleared these fields.
-         */
-        private val isLive: Boolean get() = isPcLinkMode && pcLinkClient != null
-
-        override fun onState(state: PcLinkState) {
-            if (!isLive) return
-            when (state) {
-                is PcLinkState.Connecting -> {
-                    pcLinkLink = PcLinkSession.Link.CONNECTING
-                    setPcLinkStatus(getString(R.string.pclink_connecting), dim = false)
-                }
-                is PcLinkState.Streaming -> {
-                    pcLinkLink = PcLinkSession.Link.STREAMING
-                    if (pcLinkClient?.mediaDowngraded == true && !pcDowngradeShown) {
-                        pcDowngradeShown = true
-                        AppNotice.show(this@PlayerActivity, R.string.pclink_media_downgraded, Toast.LENGTH_LONG)
-                    }
-                    setPcLinkStatus(pcLinkStreamingStatus(), dim = true)
-                }
-                is PcLinkState.Reconnecting -> {
-                    pcLinkLink = PcLinkSession.Link.RECONNECTING
-                    setPcLinkStatus(
-                        "$pcLinkServerName — ${getString(R.string.pclink_stream_reconnecting, state.attempt)}" +
-                            // By now it is not a hiccup, and the reason is worth reading.
-                            if (state.attempt > 8) "\n${state.reason}" else "",
-                        dim = false
-                    )
-                }
-                is PcLinkState.Failed -> {
-                    // The client is done. Let go of it, so that coming back here connects again, and
-                    // the decoder and the audio do not run on for nothing.
-                    disconnectPcLink()
-                    pcLinkGaveUp = true
-                    pcLinkLink = PcLinkSession.Link.FAILED
-                    setPcLinkStatus(
-                        "$pcLinkServerName — ${getString(R.string.pclink_stream_disconnected, state.reason)}",
-                        dim = false
-                    )
-                }
-                is PcLinkState.AuthFailed -> onPcLinkAuthFailed(state.reason)
-            }
-        }
-
-        override fun onConfig(config: PcLinkStreamConfig) {
-            if (!isLive) return
-            pcLinkConfig = config
-            pcLinkSourceIsSbs = config.isSbs
-            pcVideoWidth = config.width
-            pcVideoHeight = config.height
-            pcDecoder?.configure(config.mime, config.width, config.height)
-            applyPcLinkRenderConfig()
-            applyPcLinkAudioConfig(config.audio)
-            android.util.Log.i(
-                "XPlayer2",
-                "PC Link config: ${config.mime} ${config.width}x${config.height}@${config.fps} " +
-                    "${config.stereo} audio=${config.audio?.let { "${it.codec} ${it.rate}/${it.channels}" } ?: "none"}"
-            )
-        }
-
-        /**
-         * The 3D sliders' truth (§2.20.2), handed to the remote the moment it lands rather than on
-         * its next one-second poll. The poll would get there too — [pcLinkStats] carries the same
-         * state — but a Reset that takes a second to show, or a slider that sits where the finger
-         * left it while the PC has already clamped it, reads as a broken control to someone who
-         * cannot see the phone and is judging by the picture.
-         */
-        override fun onDepth(state: com.teleteh.xplayer2.data.network.PcDepthState) {
-            if (!isLive) return
-            PcLinkRemoteActivity.currentInstance?.onDepth(state)
-        }
-
-        /** The PC's own numbers (§2.21), at the message rate — the rate the spec asks for. */
-        override fun onPcStats(stats: com.teleteh.xplayer2.data.network.PcStreamStats) {
-            if (!isLive) return
-            PcLinkRemoteActivity.currentInstance?.onPcStats(stats)
-        }
-
-        /** Network thread — straight into the decoder, no main-thread hop. */
-        override fun onVideoFrame(frame: PcVideoFrame) {
-            pcDecoder?.submit(frame)
-        }
-
-        /**
-         * Network thread, same as [onVideoFrame] — the chunks share that socket. Straight into
-         * the jitter buffer; the feeder thread inside the player is what talks to AudioTrack.
-         */
-        override fun onAudioChunk(ptsUs: Long, payload: ByteArray) {
-            pcAudio?.submit(ptsUs, payload)
-        }
-    }
-
-    /**
-     * The PC refused our stored key. Two outcomes, and the difference is the whole of §8.4:
-     *
-     * * `unknown_client` — the PC has genuinely forgotten this phone. Nothing here can fix that, so
-     *   we hand the user back to [PcConnectActivity] with [PcConnectActivity.EXTRA_PCLINK_REPAIR],
-     *   which offers a fresh ceremony *behind a tap*. Never automatically: a re-pair must always
-     *   resurface the 6-digit code, or a MITM could strip the pairing invisibly.
-     * * anything else — `bad_proof`, an unverifiable server proof, a `protocol` refusal — is an
-     *   impostor or corruption signal. We say so and offer nothing; the client has already stopped
-     *   retrying, and "Forget this PC" stays a deliberate long-press on the connect screen.
-     */
-    private fun onPcLinkAuthFailed(reason: PairingFailure) {
-        if (!isPcLinkMode) return
-        disconnectPcLink()
-        if (reason == PairingFailure.UNKNOWN_TO_PC) {
-            pcLinkRepairPending = true
-            // With the picture on the glasses the link keeps running while this activity is
-            // stopped (see onStop), and a stopped activity may not launch another one — so the
-            // bounce is made by the remote in front of us instead. With neither of us started
-            // (a parked session, no glasses) it waits for onStart, and the overlay says why.
-            if (!bouncePcLinkRepair()) {
-                setPcLinkStatus(
-                    "$pcLinkServerName — ${getString(R.string.pclink_stream_unknown_client)}",
-                    dim = false
-                )
-            }
-            return
-        }
-        val message = when (reason) {
-            PairingFailure.AUTH_FAILED -> R.string.pclink_stream_auth_failed
-            // §2.18.7: the pin says this PC has run encrypted before and this session did not.
-            PairingFailure.ENCRYPTION_REQUIRED -> R.string.pclink_stream_encryption_required
-            else -> R.string.pclink_stream_auth_error
-        }
-        pcLinkRefusal = message
-        setPcLinkStatus("$pcLinkServerName — ${getString(message)}", dim = false)
-    }
-
-    /**
-     * Hands the user back to [PcConnectActivity] with the re-pair request, if anyone is in a
-     * position to. Returns true once that's under way — the caller must then not re-open the link,
-     * which would only earn the same refusal.
-     *
-     * During a cast this activity is *stopped* behind [PcLinkRemoteActivity] and may not launch
-     * anything, and it never comes back to STARTED while the remote is up — so waiting for its own
-     * `onStart` waited forever and the remote sat on a bare "Disconnected" with no route to the
-     * ceremony. The app is in the foreground either way, so the launch is simply made by whichever
-     * screen is in front (see [PcLinkRemotePolicy.repairLauncher]).
-     */
-    internal fun bouncePcLinkRepair(): Boolean {
-        if (!pcLinkRepairPending) return false
-        val remote = PcLinkRemoteActivity.currentInstance
-            ?.takeIf { it.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) }
-        val launcher = PcLinkRemotePolicy.repairLauncher(
-            playerStarted = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),
-            remoteStarted = remote != null
-        )
-        val intent = Intent(this, PcConnectActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            putExtra(PcConnectActivity.EXTRA_PCLINK_REPAIR, true)
-            putExtra(PcConnectActivity.EXTRA_PCLINK_PRIMARY_SCREEN, pcLinkPrimaryScreen)
-            putExtra(PcConnectActivity.EXTRA_PCLINK_HOST, pcLinkHost)
-            putExtra(PcConnectActivity.EXTRA_PCLINK_CONTROL_PORT, pcLinkControlPort)
-            putExtra(PcConnectActivity.EXTRA_PCLINK_VIDEO_PORT, pcLinkVideoPort)
-            putExtra(PcConnectActivity.EXTRA_PCLINK_NAME, pcLinkServerName)
-            putExtra(PcConnectActivity.EXTRA_PCLINK_SERVER_ID, pcLinkServerId)
-        }
-        when (launcher) {
-            PcLinkRemotePolicy.RepairLauncher.PLAYER -> startActivity(intent)
-            // Already leaving of its own accord: keep the request pending rather than dropping it.
-            PcLinkRemotePolicy.RepairLauncher.REMOTE ->
-                if (remote?.startRepair(intent) != true) return false
-            PcLinkRemotePolicy.RepairLauncher.NOBODY -> return false
-        }
-        pcLinkRepairPending = false
-        // Still the usual ending: onDestroy runs exitPcLink(), so the PC gets its speakers back.
-        finish()
-        return true
-    }
-
-    private val pcDecoderListener = object : PcStreamDecoder.Listener {
-        override fun onRequestIdr() {
-            pcLinkClient?.requestIdr()
-        }
-
-        override fun onDecoderError(message: String) {
-            runOnUiThread {
-                if (!isPcLinkMode) return@runOnUiThread
-                setPcLinkStatus("$pcLinkServerName — decoder: $message", dim = false)
-                pcDecoderErrorShown = true
-            }
-        }
-
-        /** Codec callback thread: volatile access only, and one post when an error is over. */
-        override fun onFrameRendered(ptsUs: Long) {
-            if (pcDecoderErrorShown) {
-                pcDecoderErrorShown = false
-                runOnUiThread {
-                    if (isPcLinkMode && pcLinkLink == PcLinkSession.Link.STREAMING) {
-                        setPcLinkStatus(pcLinkStreamingStatus(), dim = true)
-                    }
-                }
-            }
-            val delta = android.os.SystemClock.elapsedRealtimeNanos() / 1000L - ptsUs
-            if (delta < pcLatencyFloorUs) pcLatencyFloorUs = delta
-            pcLatencyUs = delta - pcLatencyFloorUs
-            // Both streams carry the server's clock, so the difference between this and the pts
-            // of the audio at the DAC is the A/V skew — free to compute, and the only honest way
-            // to check lipsync without a slow-motion camera (audio-design §9).
-            pcLastRenderedPtsUs = ptsUs
-        }
-
-        override fun onVideoSize(width: Int, height: Int) {
-            runOnUiThread {
-                if (!isPcLinkMode || width <= 0 || height <= 0) return@runOnUiThread
-                pcVideoWidth = width
-                pcVideoHeight = height
-                applyPcLinkRenderConfig()
-            }
-        }
-    }
-
-    // --- overlay: connection state + a tappable latency/throughput readout ---------------------
-
-    private fun ensurePcLinkOverlay() {
-        if (pcStatusView != null) return
-        val root = findViewById<ViewGroup>(android.R.id.content) ?: return
-        val pad = (12 * resources.displayMetrics.density).toInt()
-        val chips = android.widget.FrameLayout(this)
-        val status = TextView(this).apply {
-            com.teleteh.xplayer2.ui.util.TvFocus.ring(this)
-            setTextColor(Color.WHITE)
-            setBackgroundColor("#B0000000".toColorInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setPadding(pad, pad / 2, pad, pad / 2)
-            isClickable = true
-            // The overlay is also the toggle: there is no other UI in this mode, and the debug
-            // readout is exactly what a "why is it laggy?" report needs.
-            setOnClickListener { togglePcLinkDebug() }
-            // …and the re-center handle: long-press snaps the world-fixed desktop back to dead
-            // ahead (gyro yaw drifts over a long session). Harmless no-op on the phone fallback.
-            setOnLongClickListener {
-                if (presentation?.desktopView == null) return@setOnLongClickListener false
-                recenterPcLink()
-                setPcLinkStatus(getString(R.string.pclink_recentered), dim = false)
-                uiHandler.postDelayed({
-                    if (isPcLinkMode && pcLinkLink == PcLinkSession.Link.STREAMING) setPcLinkStatus(pcLinkStreamingStatus(), dim = true)
-                }, 1200L)
-                true
-            }
-        }
-        chips.addView(
-            status,
-            android.widget.FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
-                gravity = android.view.Gravity.TOP or android.view.Gravity.START
-                setMargins(pad, pad, pad, pad)
-            }
-        )
-        // The mute control. Its own tap target opposite the status line: the status line is
-        // already the debug toggle, and muting must never be one mis-tap away from that.
-        val audio = TextView(this).apply {
-            com.teleteh.xplayer2.ui.util.TvFocus.ring(this)
-            setTextColor(Color.WHITE)
-            setBackgroundColor("#B0000000".toColorInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setPadding(pad, pad / 2, pad, pad / 2)
-            isClickable = true
-            visibility = View.GONE
-            setOnClickListener { togglePcLinkMute() }
-        }
-        chips.addView(
-            audio,
-            android.widget.FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
-                gravity = android.view.Gravity.TOP or android.view.Gravity.END
-                setMargins(pad, pad, pad, pad)
-            }
-        )
-        val debug = TextView(this).apply {
-            setTextColor("#80FF80".toColorInt())
-            setBackgroundColor("#B0000000".toColorInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            typeface = Typeface.MONOSPACE
-            setPadding(pad, pad / 2, pad, pad / 2)
-            visibility = View.GONE
-        }
-        chips.addView(
-            debug,
-            android.widget.FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
-                gravity = android.view.Gravity.BOTTOM or android.view.Gravity.START
-                setMargins(pad, pad, pad, pad)
-            }
-        )
-        // Out of reach of the focus until a remote asks: the first view able to take it would get it at
-        // once and stand bright, ringed, over the desktop for the whole session.
-        listOf(status, audio).forEach { chip ->
-            chip.isFocusable = false
-            chip.setOnFocusChangeListener { v, _ -> dimPcChip(v, v.tag == true) }
-        }
-        val overlay = com.teleteh.xplayer2.ui.SbsMirrorLayout(this).apply {
-            addView(chips)
-            attachOverlay()
-        }
-        root.addView(overlay)
-        pcOverlay = overlay
-        pcStatusView = status
-        pcAudioButton = audio
-        pcDebugView = debug
-        updatePcLinkAudioButton()
-    }
-
-    /** The status line while everything is fine: the PC, and that its picture lost the encryption. */
-    private fun pcLinkStreamingStatus(): String =
-        if (pcLinkLink != PcLinkSession.Link.STREAMING || pcLinkClient?.mediaDowngraded != true) pcLinkServerName
-        else "$pcLinkServerName — ${getString(R.string.pclink_state_streaming_clear)}"
-
-    /** What is wrong with the desktop, or null while all is well. */
-    private var pcLinkTrouble: String? = null
-
-    /**
-     * The viewer in the glasses does not see the phone. When the connection goes, the last picture
-     * stays, and without a word it looks as if the PC hung.
-     */
-    private val pcLinkNoteTick = object : Runnable {
-        override fun run() {
-            uiHandler.removeCallbacks(this)
-            if (!isPcLinkMode) {
-                presentation?.showNote(null)
-                return
-            }
-            val silent = pcLinkLink == PcLinkSession.Link.STREAMING &&
-                (pcLinkClient?.silentMs ?: 0L) > PcLinkClient.SILENT_MS
-            presentation?.showNote(
-                pcLinkTrouble ?: if (silent) "$pcLinkServerName — ${getString(R.string.pclink_state_reconnecting)}" else null
-            )
-            uiHandler.postDelayed(this, PCLINK_NOTE_INTERVAL_MS)
-        }
-    }
-
-    private fun setPcLinkStatus(text: String, dim: Boolean) {
-        pcLinkTrouble = if (dim) null else text
-        pcLinkNoteTick.run()
-        val view = pcStatusView ?: return
-        view.text = text
-        // Dimmed = "everything is fine": still there (and still tappable) but out of the way of
-        // the picture. Anything else stays fully legible.
-        dimPcChip(view, dim)
-    }
-
-    private fun togglePcLinkDebug() {
-        val debug = pcDebugView ?: return
-        if (debug.visibility == View.VISIBLE) {
-            debug.visibility = View.GONE
-            stopPcLinkDebugTicker()
-        } else {
-            debug.visibility = View.VISIBLE
-            startPcLinkDebugTicker()
-        }
-    }
-
-    private fun startPcLinkDebugTicker() {
-        stopPcLinkDebugTicker()
-        pcStatsAtMs = 0L
-        val tick = object : Runnable {
-            override fun run() {
-                updatePcLinkDebugText()
-                uiHandler.postDelayed(this, PCLINK_DEBUG_INTERVAL_MS)
-            }
-        }
-        pcDebugTicker = tick
-        uiHandler.post(tick)
-    }
-
-    private fun stopPcLinkDebugTicker() {
-        pcDebugTicker?.let { uiHandler.removeCallbacks(it) }
-        pcDebugTicker = null
-    }
-
-    private fun updatePcLinkDebugText() {
-        val view = pcDebugView ?: return
-        val client = pcLinkClient
-        val decoder = pcDecoder
-        val now = android.os.SystemClock.elapsedRealtime()
-        val frames = decoder?.framesRendered ?: 0L
-        val bytes = client?.videoBytes?.get() ?: 0L
-        if (pcStatsAtMs > 0L && now > pcStatsAtMs) {
-            val dt = (now - pcStatsAtMs) / 1000f
-            pcStatsFps = (frames - pcStatsFrames) / dt
-            pcStatsMbps = (bytes - pcStatsBytes) * 8f / dt / 1_000_000f
-        }
-        pcStatsAtMs = now
-        pcStatsFrames = frames
-        pcStatsBytes = bytes
-        val config = pcLinkConfig
-        view.text = buildString {
-            append(config?.let { "${it.mime.removePrefix("video/")} ${it.width}x${it.height} ${it.stereo}" }
-                ?: "no config")
-            append("\nfps ").append("%.1f".format(pcStatsFps))
-            append("  drop ").append(decoder?.droppedFrames ?: 0L)
-            append("  frames ").append(frames)
-            append("\nrate ").append("%.1f".format(pcStatsMbps)).append(" Mbps")
-            append("  resync ").append(client?.resyncBytes?.get() ?: 0L).append(" B")
-            append("\nlat +").append(pcLatencyUs / 1000L).append(" ms")
-            append("  rtt ").append("%.1f".format((client?.lastRttUs ?: 0L) / 1000f)).append(" ms")
-            appendPcLinkAudioDebug(client)
-        }
-    }
-
-    /**
-     * The audio line of the debug overlay: buffer depth, the corrections the jitter buffer has
-     * had to make, and the A/V skew — which is what a "the sound is out of sync" report needs and
-     * what §9's field measurement is checked against.
-     *
-     * Skew is (video pts rendered − audio pts at the DAC) on the server's own clock: positive
-     * means audio is behind the picture, the direction the design deliberately chose.
-     */
-    private fun StringBuilder.appendPcLinkAudioDebug(client: PcLinkClient?) {
-        val audio = pcAudio
-        if (audio == null) {
-            append("\naudio ").append(if (pcAudioMuted) "muted" else "none")
-            return
-        }
-        val buffer = audio.buffer
-        append("\naudio ").append(audio.format.rate / 1000).append("k/")
-            .append(audio.format.channels).append("ch")
-        if (audio.isMuted) append(" muted")
-        append("  buf ").append(buffer.bufferedMs).append(" ms")
-        // Ours (the stream ran dry) and the platform's (the track ran dry, which our silence is
-        // there to prevent) — a rising second number means the feeder isn't keeping up locally.
-        append("  under ").append(buffer.underruns).append("/").append(audio.platformUnderruns)
-        append("\ncorr -").append(buffer.driftDrops).append("/+").append(buffer.driftInserts)
-        append("  resync ").append(buffer.hardResyncs)
-        append("  gap ").append(buffer.discontinuities)
-        append("  drop ").append(client?.audioDropped?.get() ?: 0L)
-        val videoPts = pcLastRenderedPtsUs
-        val audioPts = buffer.lastPlayedPtsUs
-        if (videoPts > 0L && audioPts > 0L) {
-            append("  skew ").append((videoPts - audioPts) / 1000L).append(" ms")
-        }
-    }
 }

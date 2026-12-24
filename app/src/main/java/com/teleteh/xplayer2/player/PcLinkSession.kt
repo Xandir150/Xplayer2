@@ -5,7 +5,7 @@ import com.teleteh.xplayer2.R
 /**
  * How the running PC Link session is doing, for everyone who is not the player.
  *
- * The session itself lives in [PlayerActivity] — the sockets, the codec, the audio track — and that
+ * The session itself lives in [PcLinkCast], which [PlayerActivity] owns — the sockets, the codec, the audio track — and that
  * is where it belongs: it is the thing putting a picture on the glasses. But the *phone* is a remote
  * control in this app, and the screen the user watches the numbers on (the PC-Mirror tab, in
  * `MainActivity`) is a different activity in a different task position, often with the player
@@ -115,7 +115,7 @@ object PcLinkSession {
     }
 
     /**
-     * Whoever is running a session. [PlayerActivity] is the only real implementation; the interface
+     * Whoever is running a session. [PcLinkCast] is the only real implementation; the interface
      * exists so this can be exercised — and the tab's history driven — without an Android runtime.
      */
     interface Host {
