@@ -24,6 +24,7 @@ import org.junit.runner.RunWith
 @UnstableApi
 @RunWith(AndroidJUnit4::class)
 class FoldPlayerLayoutTest {
+    @get:Rule val noGlasses = GlassesBench(null)
     @get:Rule val layoutInfo = WindowLayoutInfoPublisherRule()
 
     @Test fun tabletopBookAndUnfoldKeepVideoAndControlsOutsideHinge() {

@@ -16,12 +16,15 @@ import com.teleteh.xplayer2.R
 import com.teleteh.xplayer2.data.RecentStore
 import java.io.File
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @UnstableApi
 @RunWith(AndroidJUnit4::class)
 class PlaybackFailureDialogTest {
+    @get:Rule val noGlasses = GlassesBench(null)
+
     @Test fun missingLocalFileOffersReselectionAndStopEvenAfterBackgrounding() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val uri = Uri.fromFile(File(context.cacheDir, "missing-${SystemClock.uptimeMillis()}.mp4"))
