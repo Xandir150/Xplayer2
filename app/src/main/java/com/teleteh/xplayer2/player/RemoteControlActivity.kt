@@ -46,12 +46,14 @@ import java.util.concurrent.TimeUnit
  * This activity runs on the phone screen while PlayerActivity runs on glasses/external display.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
-class RemoteControlActivity : AppCompatActivity() {
+class RemoteControlActivity : AppCompatActivity(), PlayerRemote {
+
+    override val screen: android.app.Activity get() = this
 
     private val failureDialog = PlaybackFailureDialog(this)
 
-    internal fun syncPlaybackFailure() {
-        val player = PlayerActivity.currentInstance
+    override fun syncPlaybackFailure() {
+        val player = PlayerLink.player
         if (player?.playbackFailure != null && !lockOverlay.isLocked) {
             dim.cancel()
             dim.wake()
@@ -160,7 +162,7 @@ class RemoteControlActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        currentInstance = this
+        PlayerLink.remoteUp(this)
         setContentView(R.layout.activity_remote_control)
         findViewById<com.teleteh.xplayer2.ui.fold.FoldRemoteLayout>(R.id.foldRemoteRoot).observe(this)
         // Keep the *device* awake for the whole session. The glasses are a DisplayPort output, so
@@ -205,20 +207,20 @@ class RemoteControlActivity : AppCompatActivity() {
         // Play/Pause
         btnPlayPause.setOnClickListener {
             hapticClick()
-            PlayerActivity.currentInstance?.togglePlayPause()
+            PlayerLink.player?.togglePlayPause()
             updatePlayPauseButton()
         }
 
         // Rewind 10s
         findViewById<ImageButton>(R.id.btnRewind).setOnClickListener {
             hapticSeekBack()
-            PlayerActivity.currentInstance?.seekRelative(-10000)
+            PlayerLink.player?.seekRelative(-10000)
         }
 
         // Forward 10s
         findViewById<ImageButton>(R.id.btnForward).setOnClickListener {
             hapticSeekForward()
-            PlayerActivity.currentInstance?.seekRelative(10000)
+            PlayerLink.player?.seekRelative(10000)
         }
 
         // SeekBar. This listener only matters for D-pad/TV key events now — finger input is fully
@@ -226,7 +228,7 @@ class RemoteControlActivity : AppCompatActivity() {
         seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (fromUser) {
-                    PlayerActivity.currentInstance?.seekTo(progress.toLong())
+                    PlayerLink.player?.seekTo(progress.toLong())
                 }
             }
             override fun onStartTrackingTouch(seekBar: SeekBar?) {}
@@ -262,7 +264,7 @@ class RemoteControlActivity : AppCompatActivity() {
         }
         btnRecenter.setOnClickListener {
             hapticClick()
-            PlayerActivity.currentInstance?.recenterHeadLock()
+            PlayerLink.player?.recenterHeadLock()
         }
 
         // Lock screen: black, touch-proof, glasses keep playing — see [RemoteLockOverlay].
@@ -305,7 +307,7 @@ class RemoteControlActivity : AppCompatActivity() {
             hapticHeavy()
             // This one first: the film then is alone in its task and can take the task with it.
             finish()
-            PlayerActivity.currentInstance?.finishAndClose()
+            PlayerLink.player?.finishAndClose()
         }
         
         // Dimming exists so the phone doesn't glow at the user while the picture is on the
@@ -314,7 +316,7 @@ class RemoteControlActivity : AppCompatActivity() {
         dim = RemoteScreenDim(this, handler) {
             // Nor behind the explanation of the pocket mode: touches there do not reach this window.
             pocketHint?.isShowing != true && sheet == null &&
-                PlayerActivity.currentInstance?.isPlaying() == true
+                PlayerLink.player?.isPlaying() == true
         }
         dim.attach()
 
@@ -333,7 +335,7 @@ class RemoteControlActivity : AppCompatActivity() {
         // video — confusing for users and looks like a second concurrent player.
         onBackPressedDispatcher.addCallback(this) {
             if (lockOverlay.isLocked) return@addCallback   // a back swipe in a pocket is not a wish
-            val player = PlayerActivity.currentInstance
+            val player = PlayerLink.player
             if (player?.openedFromList == true) {
                 finish()
                 player.finishAndClose()
@@ -375,7 +377,7 @@ class RemoteControlActivity : AppCompatActivity() {
             }
 
             fun tapPlayPause() {
-                val player = PlayerActivity.currentInstance ?: return
+                val player = PlayerLink.player ?: return
                 player.togglePlayPause()
                 hapticClick()
                 // togglePlayPause is synchronous on ExoPlayer, so the flipped state is readable
@@ -424,7 +426,7 @@ class RemoteControlActivity : AppCompatActivity() {
                 velocityX: Float, velocityY: Float
             ): Boolean {
                 if (swipeAxis != SwipeAxis.HORIZONTAL || abs(velocityX) < 600) return false
-                val player = PlayerActivity.currentInstance ?: return true
+                val player = PlayerLink.player ?: return true
                 if (velocityX > 0) {
                     player.seekRelative(10_000)
                     hapticSeekForward()
@@ -439,7 +441,7 @@ class RemoteControlActivity : AppCompatActivity() {
 
             override fun onLongPress(e: MotionEvent) {
                 hapticHeavy()
-                val player = PlayerActivity.currentInstance
+                val player = PlayerLink.player
                 if (player?.isPcLinkActive() == true) {
                     // PC Link: long-press re-centers the world-fixed virtual desktop to wherever
                     // the head points right now (gyro yaw drifts over a long session).
@@ -489,7 +491,7 @@ class RemoteControlActivity : AppCompatActivity() {
         val tvFeedback = findViewById<TextView>(R.id.tvButtonPageFeedback)
 
         fun seek(forward: Boolean) {
-            val player = PlayerActivity.currentInstance ?: return
+            val player = PlayerLink.player ?: return
             if (forward) {
                 player.seekRelative(10_000)
                 hapticSeekForward()
@@ -505,7 +507,7 @@ class RemoteControlActivity : AppCompatActivity() {
             override fun onDown(e: MotionEvent) = true
 
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-                val player = PlayerActivity.currentInstance ?: return true
+                val player = PlayerLink.player ?: return true
                 player.togglePlayPause()
                 hapticClick()
                 showFeedback(tvFeedback, if (player.isPlaying()) "▶" else "⏸")
@@ -596,14 +598,14 @@ class RemoteControlActivity : AppCompatActivity() {
                     val now = android.os.SystemClock.uptimeMillis()
                     if (now - lastLiveSeekMs > 250) {
                         lastLiveSeekMs = now
-                        PlayerActivity.currentInstance?.seekTo(scrubProgress.toLong())
+                        PlayerLink.player?.seekTo(scrubProgress.toLong())
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     if (isScrubbing) {
                         isScrubbing = false
                         if (ev.actionMasked == MotionEvent.ACTION_UP) {
-                            PlayerActivity.currentInstance?.seekTo(scrubProgress.toLong())
+                            PlayerLink.player?.seekTo(scrubProgress.toLong())
                             hapticClick()
                         }
                         hideScrubInfo()
@@ -760,7 +762,7 @@ class RemoteControlActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         // Check if PlayerActivity is still running
-        if (PlayerActivity.currentInstance == null) {
+        if (PlayerLink.player == null) {
             finish()
             return
         }
@@ -769,8 +771,8 @@ class RemoteControlActivity : AppCompatActivity() {
         updateButtons()
         updateProgress()
         handler.post(updateRunnable)
-        failureDialog.resume(PlayerActivity.currentInstance)
-        PlayerActivity.currentInstance?.onRemoteResumed()
+        failureDialog.resume(PlayerLink.player)
+        PlayerLink.player?.onRemoteResumed()
         // Start dim timer — unless the lock screen is up, which is its own kind of dark and must
         // not be woken by the dim's any-touch rule.
         if (lockOverlay.isLocked) lockOverlay.reapply() else dim.schedule()
@@ -794,27 +796,27 @@ class RemoteControlActivity : AppCompatActivity() {
         super.onDestroy()
         pocketHint?.run { setOnDismissListener(null); dismiss() }
         sheet?.run { setOnDismissListener(null); dismiss() }
-        if (currentInstance === this) currentInstance = null
+        PlayerLink.remoteGone(this)
     }
 
     /** Refresh the control labels/states from the player. Called by PlayerActivity when the
      *  render mode changes (e.g. stereo auto-detected after the remote already drew its buttons),
      *  so the SBS button doesn't keep showing a stale "2D". */
-    fun syncControls() {
-        if (PlayerActivity.currentInstance == null) return
+    override fun syncControls() {
+        if (PlayerLink.player == null) return
         updateButtons()
         sheet?.refresh()
     }
 
     /** Another film: what a sheet lists belongs to the old one. */
-    fun closeSheet() {
+    override fun closeSheet() {
         sheet?.dismiss()
     }
 
     /** Push-path from the player's onIsPlayingChanged: refresh the transport UI immediately
      *  instead of waiting out the 500 ms poll (which read as lag after every remote tap). */
-    fun onTransportChanged() {
-        if (PlayerActivity.currentInstance == null) return
+    override fun onTransportChanged() {
+        if (PlayerLink.player == null) return
         updateProgress()
     }
 
@@ -826,16 +828,12 @@ class RemoteControlActivity : AppCompatActivity() {
         private const val POCKET_PREFS = "remote"
         private const val POCKET_KEY = "pocket_mode"
         private const val POCKET_EXPLAINED_KEY = "explained"
-        /** Live remote-control instance, so PlayerActivity can dismiss it when the goggles come
-         *  off and playback moves back to the phone screen. */
-        @Volatile
-        var currentInstance: RemoteControlActivity? = null
     }
 
     // Back press handled by default - just finishes this activity without affecting PlayerActivity
 
     private fun updateTitle() {
-        val title = PlayerActivity.currentInstance?.getCurrentTitle() ?: "No video"
+        val title = PlayerLink.player?.getCurrentTitle() ?: "No video"
         tvTitle.text = title
     }
 
@@ -848,7 +846,7 @@ class RemoteControlActivity : AppCompatActivity() {
      * until there is one the drawn scene. Looked at twice a second, loaded only on a change.
      */
     private fun updateBackdrop() {
-        val wanted = PlayerActivity.currentInstance?.pictureKey() to PosterStore.revision.value
+        val wanted = PlayerLink.player?.pictureKey() to PosterStore.revision.value
         if (wanted == backdropFor) return
         val sameFilm = backdropFor?.first == wanted.first
         backdropFor = wanted
@@ -895,7 +893,7 @@ class RemoteControlActivity : AppCompatActivity() {
     }
 
     private fun updateProgress() {
-        val player = PlayerActivity.currentInstance
+        val player = PlayerLink.player
         if (player == null) {
             finish()
             return
@@ -918,7 +916,7 @@ class RemoteControlActivity : AppCompatActivity() {
     }
 
     private fun updatePlayPauseButton() {
-        val isPlaying = PlayerActivity.currentInstance?.isPlaying() ?: false
+        val isPlaying = PlayerLink.player?.isPlaying() ?: false
         btnPlayPause.setImageResource(
             if (isPlaying) R.drawable.ic_pause_24
             else R.drawable.ic_play_24
@@ -942,7 +940,7 @@ class RemoteControlActivity : AppCompatActivity() {
     }
 
     private fun updateButtons() {
-        val player = PlayerActivity.currentInstance ?: return
+        val player = PlayerLink.player ?: return
 
         var format = player.getStereoModeLabel()
         if (player.isLazy3dEnabled()) {
@@ -993,22 +991,22 @@ class RemoteControlActivity : AppCompatActivity() {
         btnRecenter.layoutParams = params
     }
 
-    private fun headLockLabel(player: PlayerActivity): String = getString(
+    private fun headLockLabel(player: PlayerControls): String = getString(
         when (player.headLockMode()) {
-            PlayerActivity.HEAD_LOCK_PINNED -> R.string.remote_head_lock_pinned
-            PlayerActivity.HEAD_LOCK_FOLLOW -> R.string.remote_head_lock_follow
+            PlayerControls.HEAD_LOCK_PINNED -> R.string.remote_head_lock_pinned
+            PlayerControls.HEAD_LOCK_FOLLOW -> R.string.remote_head_lock_follow
             else -> R.string.remote_3dof
         }
     )
 
     /** "3DoF", and how the screen is held while it is on. */
-    private fun headLockDescription(player: PlayerActivity): String {
+    private fun headLockDescription(player: PlayerControls): String {
         val name = getString(R.string.remote_3dof)
         return if (player.isHeadLockEnabled()) "$name: ${headLockLabel(player)}" else name
     }
 
     private fun cycleHeadLock() {
-        PlayerActivity.currentInstance?.cycleHeadLockMode()
+        PlayerLink.player?.cycleHeadLockMode()
         updateButtons()
     }
 
@@ -1067,12 +1065,12 @@ class RemoteControlActivity : AppCompatActivity() {
     }
 
     /** One sheet at a time; its content follows the player until it leaves. */
-    private fun showSheet(title: Int, content: ChoiceSheet.(PlayerActivity) -> Unit) {
-        if (PlayerActivity.currentInstance == null || sheet != null) return
+    private fun showSheet(title: Int, content: ChoiceSheet.(PlayerControls) -> Unit) {
+        if (PlayerLink.player == null || sheet != null) return
         val opened = ChoiceSheet(this, getString(title))
         opened.content {
             // Asked again on every rebuild: the film can be another one by now.
-            PlayerActivity.currentInstance?.let { content(it) }
+            PlayerLink.player?.let { content(it) }
         }
         opened.setOnDismissListener {
             sheet = null
@@ -1082,7 +1080,7 @@ class RemoteControlActivity : AppCompatActivity() {
             if (isResumedNow && !lockOverlay.isLocked) dim.schedule()
         }
         // Touches on a sheet do not reach this window: it leaves by itself, then the screen dims.
-        opened.leaveWhenIdle(SHEET_IDLE_MS) { PlayerActivity.currentInstance?.isPlaying() == true }
+        opened.leaveWhenIdle(SHEET_IDLE_MS) { PlayerLink.player?.isPlaying() == true }
         sheet = opened
         dim.cancel()
         opened.show()
@@ -1125,7 +1123,7 @@ class RemoteControlActivity : AppCompatActivity() {
         showSheet(R.string.dialog_audio_track_title) { player -> addSound(player, shown) }
     }
 
-    private fun ChoiceSheet.addSound(player: PlayerActivity, shown: SoundSheetRows) {
+    private fun ChoiceSheet.addSound(player: PlayerControls, shown: SoundSheetRows) {
         val (tracks, checked) = shown.tracks(player.getAudioTracks(), player.getSelectedAudioTrackIndex())
         tracks.forEachIndexed { i, (label, _) ->
             addChoice(label, i == checked) {

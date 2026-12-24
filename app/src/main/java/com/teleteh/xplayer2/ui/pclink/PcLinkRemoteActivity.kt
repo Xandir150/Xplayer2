@@ -31,7 +31,8 @@ import com.teleteh.xplayer2.data.network.PcLinkMediaKeys
 import com.teleteh.xplayer2.data.network.PcStreamStats
 import com.teleteh.xplayer2.player.GlassesModeSheet
 import com.teleteh.xplayer2.player.PcLinkSession
-import com.teleteh.xplayer2.player.PlayerActivity
+import com.teleteh.xplayer2.player.PlayerControls
+import com.teleteh.xplayer2.player.PlayerLink
 import com.teleteh.xplayer2.player.RemoteHaptics
 import com.teleteh.xplayer2.player.RemoteScreenDim
 import com.teleteh.xplayer2.player.RemoteStyling
@@ -1029,7 +1030,7 @@ class PcLinkRemoteActivity : AppCompatActivity() {
         super.onResume()
         // The PC may have forgotten this phone while it was locked, when nobody could go and pair.
         // Not in onStart: the lifecycle state it is checked against becomes STARTED after that.
-        val player = com.teleteh.xplayer2.player.PlayerActivity.currentInstance
+        val player = PlayerLink.player
         if (player?.bouncePcLinkRepair() == true) return
         // Behind this screen the player stays stopped, so nobody else would try again after a link
         // that was given up on.
@@ -1115,7 +1116,7 @@ class PcLinkRemoteActivity : AppCompatActivity() {
     }
 
     /** The player that holds the running session, to ask it about the glasses. */
-    private fun sessionPlayer(): PlayerActivity? = PlayerActivity.currentInstance?.takeIf { it.isPcLinkActive() }
+    private fun sessionPlayer(): PlayerControls? = PlayerLink.player?.takeIf { it.isPcLinkActive() }
 
     /**
      * The glasses' own 2D or 3D, which the PC follows. Gone when there is nothing the app can

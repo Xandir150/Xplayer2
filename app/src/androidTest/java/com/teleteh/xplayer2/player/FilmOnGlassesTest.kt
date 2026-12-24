@@ -9,6 +9,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.teleteh.xplayer2.MainActivity
 import com.teleteh.xplayer2.R
+import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -100,7 +101,9 @@ class FilmOnGlassesTest {
         val player = start()
         for (panel in listOf(GlassesBench.STEREO, GlassesBench.FLAT)) {
             bench.panel(panel)
-            await("the picture on $panel") { onMain { player.holdsPanel } }
+            await("the picture on $panel") { bench.filmOnPanel()?.second == panel.substringBefore('/') }
+            // A flat film is shown to both eyes in 3D, and once in 2D.
+            await("the layout for $panel") { shownTwice(bench.filmOnPanel()!!.first) == (panel == GlassesBench.STEREO) }
             await("the film on $panel") { onMain { isSounding(player) } }
             val at = onMain { player.getCurrentPosition() }
             await("the film going on") { onMain { player.getCurrentPosition() } != at }
@@ -111,6 +114,8 @@ class FilmOnGlassesTest {
 
     @Test fun turningThePhoneChangesNothingOnTheGlasses() {
         val player = start()
+        val locked = bench.shell("settings get system accelerometer_rotation").trim() == "0"
+        val before = bench.shell("settings get system user_rotation").trim()
         try {
             for (turn in listOf("1", "0")) {
                 bench.shell("cmd window user-rotation lock $turn")
@@ -121,7 +126,7 @@ class FilmOnGlassesTest {
                 await("the remote in front") { bench.resumed(remote()) }
             }
         } finally {
-            bench.shell("cmd window user-rotation free")
+            bench.shell("cmd window user-rotation " + if (locked) "lock $before" else "free")
         }
     }
 
@@ -134,7 +139,13 @@ class FilmOnGlassesTest {
         return bench.player()!!
     }
 
-    private fun remote(): RemoteControlActivity? = RemoteControlActivity.currentInstance
+    private fun remote(): RemoteControlActivity? = PlayerLink.remote as RemoteControlActivity?
+
+    private fun shownTwice(view: OuToSbsGlView): Boolean {
+        val renderer = OuToSbsGlView::class.java.getDeclaredField("renderer").apply { isAccessible = true }.get(view)!!
+        val twice = renderer.javaClass.getDeclaredField("duplicateMonoToSbs").apply { isAccessible = true }.get(renderer)
+        return (twice as AtomicBoolean).get()
+    }
 
     private fun isSounding(player: PlayerActivity): Boolean =
         player.lifecycle.currentState != Lifecycle.State.DESTROYED && player.isPlaying()

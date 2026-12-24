@@ -93,7 +93,7 @@ object GlassesStage {
      *
      * A null [claimant] is "nobody is taking them" — clear the stage. That is what the playback
      * notification's Stop button means, and it goes through here rather than through
-     * `PlayerActivity.currentInstance` because this list is identity-scoped: it holds the instance
+     * `PlayerLink.player` because this list is identity-scoped: it holds the instance
      * that is actually streaming, not whichever one happened to be created last.
      */
     fun claim(claimant: Occupant?): Handover {

@@ -7,7 +7,11 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.Display
+import android.view.View
+import android.view.ViewGroup
+import android.view.inspector.WindowInspector
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.children
 import androidx.lifecycle.Lifecycle
 import androidx.media3.common.util.UnstableApi
 import androidx.test.core.app.ApplicationProvider
@@ -33,7 +37,13 @@ class GlassesBench : ExternalResource() {
             .takeIf { it.isNotEmpty() && it != "null" }
         shell("input keyevent KEYCODE_WAKEUP")
         shell("wm dismiss-keyguard")
-        panel(FLAT)
+        // [after] is not called for a setup that fails, and the screen must not stay on the device.
+        try {
+            panel(FLAT)
+        } catch (e: Throwable) {
+            runCatching { panel(panelBefore) }
+            throw e
+        }
     }
 
     override fun after() {
@@ -58,10 +68,23 @@ class GlassesBench : ExternalResource() {
         }
     }
 
-    fun player(): PlayerActivity? = PlayerActivity.currentInstance
+    fun player(): PlayerActivity? = PlayerLink.player as PlayerActivity?
 
     fun resumed(activity: AppCompatActivity?): Boolean =
         onMain { activity?.lifecycle?.currentState == Lifecycle.State.RESUMED }
+
+    /** The film's view on the glasses, and the size of the screen it is on. */
+    fun filmOnPanel(): Pair<OuToSbsGlView, String>? = onMain {
+        WindowInspector.getGlobalWindowViews().filter { it.display?.displayId != Display.DEFAULT_DISPLAY }
+            .firstNotNullOfOrNull { film(it) }
+            ?.let { view -> view to view.display.mode.run { "${physicalWidth}x$physicalHeight" } }
+    }
+
+    private fun film(view: View): OuToSbsGlView? = when (view) {
+        is OuToSbsGlView -> view.takeIf { it.isAttachedToWindow }
+        is ViewGroup -> view.children.firstNotNullOfOrNull { film(it) }
+        else -> null
+    }
 
     /** A short film from the tests' own files, opened as another screen of the app does. */
     fun openFilm(title: String) {

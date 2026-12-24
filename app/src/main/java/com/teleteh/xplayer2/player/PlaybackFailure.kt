@@ -9,7 +9,7 @@ import jcifs.util.transport.TransportException
 import java.io.EOFException
 
 /** User-facing causes only. Do not display exception text, signed URLs or server responses. */
-internal enum class PlaybackFailure(val message: Int) {
+enum class PlaybackFailure(val message: Int) {
     FILE(R.string.file_unavailable),
     INCOMPLETE(R.string.playback_incomplete_file),
     SERVER(R.string.playback_server_unavailable),

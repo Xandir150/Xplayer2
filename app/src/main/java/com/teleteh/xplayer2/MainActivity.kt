@@ -41,6 +41,7 @@ import com.teleteh.xplayer2.data.glasses.GlassesProtocol
 import com.teleteh.xplayer2.data.glasses.XrealOneController
 import com.teleteh.xplayer2.databinding.ActivityMainBinding
 import com.teleteh.xplayer2.player.PlayerActivity
+import com.teleteh.xplayer2.player.PlayerLink
 import com.teleteh.xplayer2.player.StereoEyeSwap
 import com.teleteh.xplayer2.player.StereoEyeSwapIcon
 import com.teleteh.xplayer2.data.RecentEntry
@@ -108,7 +109,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // A film opened from another app is in that app's task, and then we are the root of our own.
-        val overPlayer = !isTaskRoot || (com.teleteh.xplayer2.player.PlayerActivity.currentInstance != null &&
+        val overPlayer = !isTaskRoot || (PlayerLink.player != null &&
             (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0)
         if (savedInstanceState == null && overPlayer &&
             intent?.action == android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED
@@ -117,12 +118,10 @@ class MainActivity : AppCompatActivity() {
             // which stopped the film. The screen below hears about the glasses itself, except a
             // player opened from another app: nothing has made a controller for it yet.
             glasses
-            val film = com.teleteh.xplayer2.player.PlayerActivity.currentInstance
+            val film = PlayerLink.player
             film?.acquireGlasses()
             // Its task was covered by ours, and the library in ours would end the film.
-            if (film != null && film.taskId != taskId && (film.holdsPanel ||
-                    film.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
-            ) moveTaskToBack(true)
+            if (film?.isShownOutside(taskId) == true) moveTaskToBack(true)
             finish()
             return
         }
@@ -868,7 +867,7 @@ class MainActivity : AppCompatActivity() {
     private fun toggleSwapEyes() {
         StereoEyeSwap.setEnabled(this, !StereoEyeSwap.isEnabled(this))
         // A film already on the glasses behind this screen: its next frame is the other way round.
-        PlayerActivity.currentInstance?.applySwapEyesPreference()
+        PlayerLink.player?.applySwapEyesPreference()
         updateSwapEyesMenu(shown = swapEyesMenuItem?.isVisible == true)
     }
 

@@ -78,6 +78,10 @@ external display (the glasses, presented as a secondary `Display`).
   actual `PlayerView`/video surface.
 - `RemoteControlActivity` — the phone-side UI once video is playing on the glasses (play/pause/seek/etc.
   without touching the glasses' own screen).
+- `PlayerLink` — where the player and the screens around it find each other. The remotes, their sheets
+  and `MainActivity` see the player only as `PlayerControls`, the player sees the film's remote only as
+  `PlayerRemote`. Do not add a static to an activity for this; the PC Link remote still has one, used
+  by `PcLinkCast`.
 - `MenuMirrorPresentation` — mirrors the phone's menu/UI onto the glasses per-eye (`SbsMirrorLayout`) so
   menus are visible in the headset, laid out to reflect phone focus.
 - `PlaybackService` — foreground `MediaSession` service so playback survives backgrounding and gets

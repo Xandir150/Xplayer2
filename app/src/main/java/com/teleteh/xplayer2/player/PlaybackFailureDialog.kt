@@ -12,7 +12,7 @@ internal class PlaybackFailureDialog(private val host: AppCompatActivity) {
     private var dialog: Dialog? = null
     private var active = false
 
-    fun resume(player: PlayerActivity?) {
+    fun resume(player: PlayerControls?) {
         active = true
         update(player)
     }
@@ -27,7 +27,7 @@ internal class PlaybackFailureDialog(private val host: AppCompatActivity) {
         dialog = null
     }
 
-    fun update(player: PlayerActivity?) {
+    fun update(player: PlayerControls?) {
         dismiss()
         val failure = player?.playbackFailure ?: return
         if (!active || host.isFinishing || host.isDestroyed) return
@@ -45,7 +45,7 @@ internal class PlaybackFailureDialog(private val host: AppCompatActivity) {
 }
 
 /** A distinct instance for each failure prevents a late click retrying the next film. */
-internal class PendingPlaybackFailure(
+class PendingPlaybackFailure(
     val cause: PlaybackFailure,
     val positionMs: Long?,
     val reselect: Boolean,
