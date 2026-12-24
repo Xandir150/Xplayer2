@@ -50,6 +50,8 @@
   with the buttons: the app shows its own keyboard there.
 - PC Link: in 3D the computer's name, the sound button and the figures are shown to both eyes, and
   the remote reaches them: an arrow or OK shows where you are.
+- PC Link: the picture no longer stays black on XREAL Beam and other devices whose video decoder
+  has no low-latency mode.
 
 ## Remote
 

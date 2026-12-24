@@ -121,6 +121,25 @@ object PcAnnexB {
 }
 
 /**
+ * Starts a decoder with the low-latency switches and, if that fails, without them. A decoder that
+ * has no low-latency mode may refuse the whole configuration for the key instead of ignoring it:
+ * the XREAL Beam's HEVC decoder does, and PC Link showed a black picture there.
+ *
+ * Nothing is remembered: a failure that had another cause must not cost the latency for good.
+ */
+internal fun <T> withLowLatencyFallback(start: (lowLatency: Boolean) -> T): T =
+    try {
+        start(true)
+    } catch (first: Exception) {
+        try {
+            start(false)
+        } catch (second: Exception) {
+            second.addSuppressed(first)
+            throw second
+        }
+    }
+
+/**
  * Input-side "keep up with the wire, drop is fine" policy for the decoder, extracted as a pure
  * state machine so it can be unit-tested without a MediaCodec.
  *
@@ -404,6 +423,34 @@ class PcStreamDecoder(private val listener: Listener) {
         val c = csd ?: return false
         if (width <= 0 || height <= 0) return false
         val h = ensureHandlerLocked()
+        return try {
+            var switches = true
+            val created = withLowLatencyFallback { lowLatency ->
+                switches = lowLatency
+                startCodec(m, s, c, h, lowLatency)
+            }
+            codec = created
+            codecStarted = true
+            freeInputBuffers.clear()
+            android.util.Log.i(
+                TAG, "MediaCodec started: ${created.name} $m ${width}x$height, lowLatency=$switches"
+            )
+            true
+        } catch (t: Throwable) {
+            android.util.Log.e(TAG, "Failed to start decoder for $m ${width}x$height", t)
+            listener.onDecoderError(t.message ?: "decoder init failed")
+            false
+        }
+    }
+
+    /** A started codec, or nothing left behind and the reason thrown. */
+    private fun startCodec(
+        m: String,
+        s: Surface,
+        c: PcAnnexB.Csd,
+        h: Handler,
+        lowLatency: Boolean
+    ): MediaCodec {
         val format = MediaFormat.createVideoFormat(m, width, height)
         format.setByteBuffer("csd-0", java.nio.ByteBuffer.wrap(c.csd0))
         c.csd1?.let { format.setByteBuffer("csd-1", java.nio.ByteBuffer.wrap(it)) }
@@ -411,38 +458,33 @@ class PcStreamDecoder(private val listener: Listener) {
         // without a full reconfigure.
         format.setInteger(MediaFormat.KEY_MAX_WIDTH, width)
         format.setInteger(MediaFormat.KEY_MAX_HEIGHT, height)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            format.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
-        }
-        // Vendor low-latency switches: same intent as KEY_LOW_LATENCY on SoCs whose decoders
-        // predate it (or ignore it). Each is speculative, so each is guarded — an unknown key is
-        // usually ignored, but a few OMX shims have thrown on it.
-        for (key in VENDOR_LOW_LATENCY_KEYS) {
-            try { format.setInteger(key, 1) } catch (_: Throwable) { }
+        if (lowLatency) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                format.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
+            }
+            // Vendor low-latency switches: same intent as KEY_LOW_LATENCY on SoCs whose decoders
+            // predate it (or ignore it). Each is speculative, so each is guarded — an unknown key
+            // is usually ignored, but a few OMX shims have thrown on it.
+            for (key in VENDOR_LOW_LATENCY_KEYS) {
+                try { format.setInteger(key, 1) } catch (_: Throwable) { }
+            }
         }
         try { format.setInteger("vendor.qti-ext-dec-picture-order.enable", 0) } catch (_: Throwable) { }
         // Realtime priority: this is a live link, not a file being transcoded.
         try { format.setInteger(MediaFormat.KEY_PRIORITY, 0) } catch (_: Throwable) { }
 
-        var created: MediaCodec? = null
-        return try {
-            created = createCodecForMime(m)
+        val created = createCodecForMime(m)
+        try {
             created.setCallback(callback, h)
             created.configure(format, s, null, 0)
             created.start()
-            codec = created
-            codecStarted = true
-            freeInputBuffers.clear()
-            android.util.Log.i(TAG, "MediaCodec started: ${created.name} $m ${width}x$height")
-            true
         } catch (t: Throwable) {
-            android.util.Log.e(TAG, "Failed to start decoder for $m ${width}x$height", t)
-            // Not in [codec] yet, so nobody else will release it, and a leaked instance can keep the
-            // only hardware decoder busy for every later attempt.
-            try { created?.release() } catch (_: Throwable) { }
-            listener.onDecoderError(t.message ?: "decoder init failed")
-            false
+            // Nobody else holds it, and a leaked instance can keep the only hardware decoder busy
+            // for every later attempt.
+            try { created.release() } catch (_: Throwable) { }
+            throw t
         }
+        return created
     }
 
     private fun createCodecForMime(mime: String): MediaCodec {
