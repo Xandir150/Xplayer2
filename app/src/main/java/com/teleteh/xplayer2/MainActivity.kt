@@ -3,6 +3,7 @@ package com.teleteh.xplayer2
 import com.teleteh.xplayer2.ui.util.AppNotice
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.drawable.BitmapDrawable
@@ -619,6 +620,12 @@ class MainActivity : AppCompatActivity() {
         glasses.unregister()
         displayManager?.unregisterDisplayListener(displayListener)
         binding.viewPager.unregisterOnPageChangeCallback(glassesPageCallback)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // Where the glasses are the only screen, their 2D/3D button changes our width in place.
+        updateGlassesMenu()
     }
 
     override fun onResume() {
