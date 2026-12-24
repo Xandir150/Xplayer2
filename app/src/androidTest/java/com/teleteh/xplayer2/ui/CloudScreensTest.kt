@@ -93,7 +93,7 @@ class CloudScreensTest {
         answer = yandex()
         openLink(YA_LINK)
         assertRows("Season", "clip.mp4")
-        assertEquals(context.getString(R.string.yadisk_title), title())
+        await("the title") { title() == context.getString(R.string.yadisk_title) }
         val saved = saved().single()
         assertEquals(WebSourceType.YADISK_FOLDER, saved.type)
         assertEquals("Films", saved.title)
@@ -205,7 +205,7 @@ class CloudScreensTest {
         answer = yandex()
         openSaved(WebSourceType.YADISK_FOLDER, YA_LINK)
         assertRows("Season", "clip.mp4")
-        assertEquals(context.getString(R.string.yadisk_title), title())
+        await("the title") { title() == context.getString(R.string.yadisk_title) }
         assertEquals("My films", saved().single().title)
     }
 
@@ -230,7 +230,7 @@ class CloudScreensTest {
         answer = mail()
         openLink(MAIL_LINK)
         assertRows("Season", "clip.mp4")
-        assertEquals(context.getString(R.string.mailru_title), title())
+        await("the title") { title() == context.getString(R.string.mailru_title) }
         val saved = saved().single()
         assertEquals(WebSourceType.MAILRU_FOLDER, saved.type)
         assertEquals("Kino", saved.title)
