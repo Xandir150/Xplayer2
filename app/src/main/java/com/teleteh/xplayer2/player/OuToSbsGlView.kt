@@ -253,43 +253,59 @@ class OuToSbsGlView @JvmOverloads constructor(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        renderer.viewWidth = w
+        renderer.viewHeight = h
         // A size set for the old width would stretch the picture: the glasses changed to or from 3D.
-        post(::watchLoad)
+        post(::chooseLoad)
+    }
+
+    /** A PC's desktop is coming: there is text on it, and it is always drawn at full size. */
+    fun setCastDesktop() {
+        if (renderer.castDesktop) return
+        renderer.castDesktop = true
+        post(::chooseLoad)
+    }
+
+    /** Takes up what was learned for the work at hand. Each kind costs its own. */
+    private fun chooseLoad() {
+        if (width <= 0 || height <= 0) return
+        if (renderer.castDesktop) {
+            if (load != null) holder.setSizeFromLayout()
+            load = null
+            return
+        }
+        val key = "${width}x$height hdr=${renderer.colorSource != HdrToneMap.Source.SDR} " +
+            "depth=${renderer.lazy3dStereoEnabled.get()}"
+        if (load != null && key == loadKey) return
+        loadKey = key
+        load = PictureLoad(
+            PictureLoad.Memory(
+                loadStore.getInt("$key level", 0),
+                loadStore.getInt("$key failed", 0),
+                loadStore.getInt("$key gaveUp", 0),
+            )
+        ).also { drawAt(it.scale) }
     }
 
     private fun watchLoad() {
-        if (width <= 0 || height <= 0) return
+        chooseLoad()
+        val current = load ?: return
         if (!isShown || windowVisibility != VISIBLE) {
-            load?.restart()
-            return
-        }
-        // A PC's desktop names no moments for its pictures and there is text on it: always full size.
-        if (renderer.untimed > UNTIMED_DESKTOP) {
-            load = null
-            holder.setSizeFromLayout()
-            return
-        }
-        // Each kind of work costs its own, so each has its own size.
-        val key = "${width}x$height hdr=${renderer.colorSource != HdrToneMap.Source.SDR} " +
-            "depth=${renderer.lazy3dStereoEnabled.get()}"
-        val current = load
-        if (current == null || key != loadKey) {
-            loadKey = key
-            load = PictureLoad(
-                PictureLoad.Memory(loadStore.getInt("$key level", 0), loadStore.getInt("$key failed", 0))
-            ).also { drawAt(it.scale) }
+            current.restart()
             return
         }
         val before = current.memory
         val changed = current.sample(
             android.os.SystemClock.uptimeMillis(), renderer.released, renderer.drawn, display?.refreshRate ?: 0f
         )
-        if (current.memory != before) {
-            loadStore.edit().putInt("$key level", current.memory.level)
-                .putInt("$key failed", current.memory.failedProbes).apply()
+        val after = current.memory
+        if (after != before) {
+            loadStore.edit().putInt("$loadKey level", after.level)
+                .putInt("$loadKey failed", after.failedProbes)
+                .putInt("$loadKey gaveUp", after.gaveUp).apply()
         }
         if (changed) {
-            android.util.Log.w("OuToSbsGlView", "Picture drawn at ${current.scale} of $key")
+            android.util.Log.w("OuToSbsGlView", "Picture drawn at ${current.scale} of $loadKey")
             drawAt(current.scale)
         }
     }
@@ -414,6 +430,7 @@ class OuToSbsGlView @JvmOverloads constructor(
     fun setColorSource(source: HdrToneMap.Source) {
         if (renderer.colorSource == source) return
         renderer.colorSource = source
+        post(::chooseLoad)
         requestRender()
     }
 
@@ -458,6 +475,7 @@ class OuToSbsGlView @JvmOverloads constructor(
     fun setLazy3dStereoEnabled(enabled: Boolean) {
         renderer.lazy3dStereoEnabled.set(enabled)
         if (!enabled) queueEvent { renderer.resetDepthSession() }
+        post(::chooseLoad)
         requestRender()
     }
 
@@ -498,6 +516,8 @@ class OuToSbsGlView @JvmOverloads constructor(
         // Nobody draws while the view is hidden: keep the newest ones.
         while (renderer.moments.size >= 16) renderer.moments.poll()
         renderer.released++
+        // A film hands frames with their moments, a PC's desktop does not.
+        renderer.castDesktop = false
         renderer.moments.add(FrameMoment(nanos, steps.shortest(nanos)))
     }
 
@@ -646,8 +666,10 @@ class OuToSbsGlView @JvmOverloads constructor(
         val moments = ConcurrentLinkedQueue<FrameMoment>()
         @Volatile var released = 0
         @Volatile var drawn = 0
-        /** New pictures in a row that came without a moment to show them at. */
-        @Volatile var untimed = 0
+        @Volatile var castDesktop = false
+        /** The view's size. The surface may be smaller, see [PictureLoad]. */
+        @Volatile var viewWidth = 0
+        @Volatile var viewHeight = 0
         /** Drawn after their moment had passed. */
         @Volatile var late = 0
         /** Redrawn with the head: drawn at another distance from their moment than the frame before. */
@@ -1233,7 +1255,6 @@ class OuToSbsGlView @JvmOverloads constructor(
                 it.getTransformMatrix(texMatrix)
                 hasFrame = true
                 shown.mark()
-                untimed = if (next == null) untimed + 1 else 0
                 if (next != null) {
                     drawn++
                     if (it.timestamp < System.nanoTime()) late++
@@ -1340,7 +1361,8 @@ class OuToSbsGlView @JvmOverloads constructor(
                     ?.let { c ->
                         floatArrayOf(
                             c[0], c[1], if (rollWithHead) 0f else pose[2], screenScale,
-                            eyeW.toFloat(), surfaceHeight.toFloat()
+                            // In the view's pixels: what is moved by this is not drawn smaller.
+                            (if (perEye) viewWidth / 2 else viewWidth).toFloat(), viewHeight.toFloat()
                         )
                     }
             }
@@ -1649,8 +1671,6 @@ class OuToSbsGlView @JvmOverloads constructor(
 
 private const val TONE_MAP_UNIT = 2
 private const val NOISE_UNIT = 3
-/** More pictures than a film's first ones or a seek bring without a moment. */
-private const val UNTIMED_DESKTOP = 30
 
 private fun floatBufferOf(vararg floats: Float): FloatBuffer =
     ByteBuffer.allocateDirect(floats.size * 4)
