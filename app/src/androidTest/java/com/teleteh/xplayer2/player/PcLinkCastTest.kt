@@ -3,14 +3,8 @@ package com.teleteh.xplayer2.player
 import android.app.ActivityManager
 import android.app.Instrumentation
 import android.content.Intent
-import android.hardware.display.DisplayManager
-import android.net.Uri
-import android.os.ParcelFileDescriptor
 import android.os.SystemClock
-import android.view.Display
-import androidx.lifecycle.Lifecycle
 import androidx.media3.common.util.UnstableApi
-import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.media3.ui.PlayerView
@@ -19,9 +13,6 @@ import com.teleteh.xplayer2.data.network.PcLinkPairingStore
 import com.teleteh.xplayer2.data.network.PcLinkProtocol
 import com.teleteh.xplayer2.ui.network.PcConnectActivity
 import com.teleteh.xplayer2.ui.pclink.PcLinkRemoteActivity
-import java.io.File
-import java.io.PrintWriter
-import java.io.StringWriter
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -34,7 +25,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
-import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -47,31 +38,16 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class PcLinkCastTest {
 
-    private val instrumentation = InstrumentationRegistry.getInstrumentation()
-    private val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-    private val pc = FakePc(instrumentation.context.assets.open("pc-desktop.h265").use { it.readBytes() })
-    private var panelBefore: String? = null
+    @get:Rule val bench = GlassesBench()
 
-    @Before fun panelOn() {
-        panelBefore = shell("settings get global overlay_display_devices").trim()
-            .takeIf { it.isNotEmpty() && it != "null" }
-        shell("input keyevent KEYCODE_WAKEUP")
-        shell("wm dismiss-keyguard")
-        panel("1920x1080/240")
-    }
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context = bench.context
+    private val pc = FakePc(instrumentation.context.assets.open("pc-desktop.h265").use { it.readBytes() })
 
     @After fun cleanUp() {
-        try {
-            onMain {
-                PcLinkSession.end()
-                PlayerActivity.currentInstance?.finish()
-            }
-            pc.close()
-            PcLinkPairingStore(context).forget(SERVER_ID)
-        } finally {
-            panel(panelBefore)
-            SystemClock.sleep(500)
-        }
+        onMain { PcLinkSession.end() }
+        pc.close()
+        PcLinkPairingStore(context).forget(SERVER_ID)
     }
 
     @Test fun startsOnTheGlassesWithItsOwnRemote() {
@@ -131,16 +107,7 @@ class PcLinkCastTest {
 
     @Test fun aFilmOpenedDuringACastTakesItsPlace() {
         start()
-        val file = File(context.cacheDir, "player-regression.mp4")
-        instrumentation.context.assets.open("player-regression.mp4").use { input ->
-            file.outputStream().use { input.copyTo(it) }
-        }
-        context.startActivity(InternalLaunch.mark(Intent(context, PlayerActivity::class.java)).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            action = Intent.ACTION_VIEW
-            setDataAndType(Uri.fromFile(file), "video/mp4")
-            putExtra(PlayerActivity.EXTRA_TITLE, "Film after a cast")
-        })
+        bench.openFilm("Film after a cast")
         await("the goodbye") { pc.last("set_audio")?.optBoolean("enabled", true) == false }
         await("no session") { stats() == null }
         await("the film") { onMain { player()?.let { it.getDuration() > 0 && it.isPlaying() } == true } }
@@ -281,12 +248,9 @@ class PcLinkCastTest {
         await("a moving picture on the glasses") { drawn() >= before + 5 }
     }
 
-    /** How many pictures the view that is live now has drawn, as the smoothness script reads it. */
-    private fun drawn(): Long = onMain {
-        val out = StringWriter()
-        player()?.dump("", null, PrintWriter(out), null)
-        Regex("""^pc shown=(\d+)""", RegexOption.MULTILINE).find(out.toString())?.groupValues?.get(1)?.toLong() ?: 0L
-    }
+    /** How many pictures the view that is live now has drawn. */
+    private fun drawn(): Long =
+        Regex("""^pc shown=(\d+)""", RegexOption.MULTILINE).find(bench.dump())?.groupValues?.get(1)?.toLong() ?: 0L
 
     private fun launch(serverId: String?) {
         context.startActivity(InternalLaunch.mark(Intent(context, PlayerActivity::class.java)).apply {
@@ -299,43 +263,14 @@ class PcLinkCastTest {
         })
     }
 
-    private fun player(): PlayerActivity? = PlayerActivity.currentInstance
-
     private fun stats(): PcLinkSession.Stats? = onMain { PcLinkSession.stats() }
 
-    private fun resumed(activity: PcLinkRemoteActivity?): Boolean =
-        onMain { activity?.lifecycle?.currentState == Lifecycle.State.RESUMED }
-
-    private fun <T> onMain(block: () -> T): T {
-        var result: Result<T>? = null
-        instrumentation.runOnMainSync { result = runCatching(block) }
-        return result!!.getOrThrow()
-    }
-
-    private fun await(what: String, condition: () -> Boolean) {
-        val deadline = SystemClock.elapsedRealtime() + 20_000
-        while (!condition()) {
-            assertTrue("waited in vain for $what", SystemClock.elapsedRealtime() < deadline)
-            SystemClock.sleep(50)
-        }
-    }
-
-    /** The simulated second screen, or none. */
-    private fun panel(spec: String?) {
-        if (spec == null) shell("settings delete global overlay_display_devices")
-        else shell("settings put global overlay_display_devices $spec")
-        val size = spec?.substringBefore('/')
-        val displays = context.getSystemService(DisplayManager::class.java)
-        await("the simulated screen $spec") {
-            val sizes = displays.displays.filter { it.displayId != Display.DEFAULT_DISPLAY }
-                .map { "${it.mode.physicalWidth}x${it.mode.physicalHeight}" }
-            if (size == null) sizes.isEmpty() else sizes == listOf(size)
-        }
-    }
-
-    private fun shell(command: String): String =
-        ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command))
-            .use { it.readBytes().decodeToString() }
+    private fun player(): PlayerActivity? = bench.player()
+    private fun resumed(activity: PcLinkRemoteActivity?): Boolean = bench.resumed(activity)
+    private fun panel(spec: String?) = bench.panel(spec)
+    private fun shell(command: String) = bench.shell(command)
+    private fun <T> onMain(block: () -> T): T = bench.onMain(block)
+    private fun await(what: String, condition: () -> Boolean) = bench.await(what, condition)
 
     /**
      * The PC's side of protocol.md, as far as a cast needs it. [pictures] is H.265: whole
