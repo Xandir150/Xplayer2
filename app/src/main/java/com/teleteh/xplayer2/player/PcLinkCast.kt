@@ -438,7 +438,7 @@ internal class PcLinkCast(
         disconnect(sayGoodbye = true)
         // A world-fixed presentation is PC Link-only: drop it so whatever comes next (a file, or
         // nothing) gets the normal OuToSbsGlView presentation recreated by the usual lifecycle
-        // paths. This also turns the IMU off via the player's dismissPresentation().
+        // paths. This also turns the IMU off via [Screen.dropPresentation].
         if (screen.presentation?.isWorldFixedDesktop == true) screen.dropPresentation()
         pcHost = null
         noteTick.run()

@@ -73,7 +73,11 @@ external display (the glasses, presented as a secondary `Display`).
 
 - `PlayerActivity` (`player/`) — the real player: owns the Media3 `ExoPlayer`, format/track selection,
   SBS/OU detection, subtitle handling, resume position, and orchestrates everything below. Large/central
-  file (~4600 lines) — most player-facing changes touch this.
+  file (~4100 lines) — most player-facing changes touch this.
+- `GlassesScreen` — the glasses' screen for the player: shows and drops the presentation, holds the film
+  while the screen is away, tells a change between 2D and 3D from glasses taken off
+  (`GlassesModeSwitch`), and switches the mode for a picture that needs it. It asks the player through
+  `GlassesScreen.Film`.
 - `ExternalPlayerPresentation` — an Android `Presentation` shown on the glasses' `Display` that hosts the
   actual `PlayerView`/video surface.
 - `RemoteControlActivity` — the phone-side UI once video is playing on the glasses (play/pause/seek/etc.
