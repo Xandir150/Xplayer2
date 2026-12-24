@@ -323,14 +323,7 @@
             android:exported="false"
             android:theme="@style/Theme.XPlayer2" />
         <activity
-            android:name=".ui.YaDiskActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
-            android:windowSoftInputMode="adjustResize"
-            android:screenOrientation="nosensor"
-            android:exported="false"
-            android:theme="@style/Theme.XPlayer2" />
-        <activity
-            android:name=".ui.MailCloudActivity"
+            android:name=".ui.CloudFolderActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:windowSoftInputMode="adjustResize"
             android:screenOrientation="nosensor"

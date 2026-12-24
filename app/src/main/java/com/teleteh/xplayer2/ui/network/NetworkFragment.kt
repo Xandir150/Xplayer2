@@ -169,7 +169,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
             }
             // Classify the link. Container types (VK playlist/group, Yandex Disk folder) are opened
             // in their browser AND remembered as a Sources row; single videos / direct links play as
-            // before. (YaDisk folder-vs-file is settled inside YaDiskActivity — see EXTRA_REMEMBER_URL.)
+            // before. (YaDisk folder-vs-file is settled inside CloudFolderActivity, which saves a folder only.)
             cancelNavigation()
             val kind = WebSourceClassifier.classify(raw)
             val intent = WebSourceClassifier.openIntent(requireContext(), raw, kind)
@@ -329,7 +329,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
             startDiscovery()
         }
         // A web source (YaDisk folder, VK playlist/group) can be saved while we're away — notably
-        // YaDiskActivity persists a folder only AFTER it confirms the listing, i.e. after we've
+        // CloudFolderActivity persists a folder only AFTER it confirms the listing, i.e. after we've
         // already returned from tryOpen(). Rebuild on return so the new row shows up. Skip while
         // browsing a DLNA device or an SMB share so we don't drop out of that view.
         // What did not answer before may be switched on by now.
