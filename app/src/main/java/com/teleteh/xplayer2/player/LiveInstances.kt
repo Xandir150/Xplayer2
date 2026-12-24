@@ -3,9 +3,8 @@ package com.teleteh.xplayer2.player
 /**
  * The live instances of an activity there can be more than one of, newest last.
  *
- * `PlayerActivity` publishes itself in a static so the phone-side remote and the playback
- * notification can find it, and there is routinely more than one of it: it is `singleTop`, which
- * routes an intent into the running instance only while that instance is the top of the task — and
+ * `PlayerActivity` is published in [PlayerLink] so the screens around it can find it, and there is
+ * routinely more than one of it: it is `singleTop`, which routes an intent into the running instance only while that instance is the top of the task — and
  * with the glasses attached it never is, because the remote sits in front of it (see [GlassesStage],
  * which exists for the same reason). The notification's own body intent is the everyday example: it
  * lands in a *second* activity, which finds no URI on it and finishes inside `onCreate`.

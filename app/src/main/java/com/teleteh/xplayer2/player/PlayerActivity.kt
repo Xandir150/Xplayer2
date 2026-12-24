@@ -126,7 +126,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @androidx.annotation.OptIn(UnstableApi::class)
-class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
+class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControls {
 
     companion object {
         /** One arrow press on the seek bar. Holding the key repeats it, about 20 times a second. */
@@ -158,9 +158,6 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
         const val HEAD_LOCK_SCALE_KEY = "scale"
         const val HEAD_LOCK_TILT_KEY = "tilt_with_head"
         const val HEAD_LOCK_CURVED_KEY = "curved"
-        const val HEAD_LOCK_OFF = 0
-        const val HEAD_LOCK_PINNED = 1
-        const val HEAD_LOCK_FOLLOW = 2
         const val IMU_OWNER = "player"
         const val IMU_KEEPALIVE_MS = 2000L
         const val AUDIO_ROUTE_SETTLE_MS = 700L
@@ -228,14 +225,6 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
             activity.getSystemService(android.app.ActivityManager::class.java).appTasks
                 .mapNotNull { it.taskInfo }.firstOrNull { it.taskId == activity.taskId }
         }.getOrNull()
-
-        // Current instance for remote control access. Newest of the live ones rather than "the
-        // last one created": a second PlayerActivity is routine (see LiveInstances and
-        // GlassesStage), and the throwaway one the playback notification's own body intent creates
-        // used to take this with it when it finished — leaving the notification's Stop button
-        // stopping nothing and the film remote closing itself over a player that was still there.
-        private val liveInstances = LiveInstances<PlayerActivity>()
-        val currentInstance: PlayerActivity? get() = liveInstances.newest
 
         /** After a command that did not make the display go away. */
         private const val MODE_CHECK_MS = 4_000L
@@ -305,7 +294,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
     }
 
     /** The library would come up over the list, and hide it. */
-    internal val openedFromList: Boolean get() = intent.getBooleanExtra(EXTRA_FROM_LIST, false)
+    override val openedFromList: Boolean get() = intent.getBooleanExtra(EXTRA_FROM_LIST, false)
 
     private fun navigateBackToPrimary() {
         // PC Link goes back where it came from — the PC picker — not to the media library.
@@ -332,7 +321,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
     private var presentationSurface: Surface? = null
     private var player: ExoPlayer? = null
     private val failureDialog = PlaybackFailureDialog(this)
-    internal var playbackFailure: PendingPlaybackFailure? = null
+    override var playbackFailure: PendingPlaybackFailure? = null
         private set
     private var trackSelector: DefaultTrackSelector? = null
     private var presentation: ExternalPlayerPresentation? = null
@@ -514,7 +503,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
      * There is a subwoofer channel to add: a surround film that is made stereo here. Asked about
      * the film and the outputs, not about the sink, which is empty while it is set up anew.
      */
-    fun canAddSubwoofer(): Boolean {
+    override fun canAddSubwoofer(): Boolean {
         val fold = foldDown ?: return false
         // While the sink stands, what it does; the platform is asked only while it is set up anew.
         if (fold.surroundChannels != 0) return fold.foldsSurround
@@ -523,10 +512,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
             !spatialiserTakesFilm()
     }
 
-    fun isSubwooferEnabled(): Boolean = subwooferOn
+    override fun isSubwooferEnabled(): Boolean = subwooferOn
 
     /** Heard at once, and kept for all films. */
-    fun setSubwooferEnabled(on: Boolean) {
+    override fun setSubwooferEnabled(on: Boolean) {
         // A row of an open sheet can be older than the outputs.
         if (!canAddSubwoofer()) return
         subwooferOn = on
@@ -581,7 +570,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
     }
 
     private fun refreshSoundSheets() {
-        RemoteControlActivity.currentInstance?.syncControls()
+        PlayerLink.remote?.syncControls()
         menuSheet?.refresh()
     }
 
@@ -687,7 +676,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
             if (presentation == null) glView?.visibility = View.VISIBLE
             // A remote left over from a previous file session drives an ExoPlayer that no longer
             // exists, and there is no PC Link transport for it to control.
-            RemoteControlActivity.currentInstance?.finish()
+            PlayerLink.remote?.finish()
             // A presentation carried over from a file session hosts the flat OuToSbsGlView; PC Link
             // on the glasses wants the world-fixed VirtualDesktopGlView. The mode is baked into the
             // presentation, so recreate it (only when we're in a state to show one — otherwise
@@ -724,7 +713,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
         if (intent?.action == PlaybackService.ACTION_REOPEN) {
             // The film can be in the task of another app that opened it, where the notification does
             // not reach it. Opening the library instead would end it.
-            currentInstance?.takeIf { it.holdsPanel }?.let {
+            (PlayerLink.player as? PlayerActivity)?.takeIf { it.holdsPanel }?.let {
                 it.showRemoteControlFront()
                 finish()
                 return
@@ -756,7 +745,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
             }
             restoredRecentKey = it.getString("playback.recentKey")
         }
-        liveInstances.add(this)
+        PlayerLink.playerUp(this)
         // Scoped to the activity's whole life, not to onStart/onStop: a player whose picture is on
         // the glasses keeps running while this window is stopped (see onStop), and that is exactly
         // the instance a later claim has to be able to find.
@@ -926,7 +915,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
     }
 
     /** Takes a hold on the shared controller, if there is one by now. */
-    internal fun acquireGlasses() {
+    override fun acquireGlasses() {
         if (acquiredGlasses == null) {
             // A film shared from another app comes here without the main screen. Then the player
             // makes the controller, unless that would ask the user for USB access over the film.
@@ -960,7 +949,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
         // ExoPlayer + LoudnessEnhancer alive while a new one starts has been observed to lock
         // the USB audio device on XREAL Air goggles (no audio in any app until uninstall).
         menuSheet?.dismiss()
-        RemoteControlActivity.currentInstance?.closeSheet()
+        PlayerLink.remote?.closeSheet()
         saveProgress()
         sourceOpened = false
         // A frame asked for and not yet read belongs to the film that is going.
@@ -1178,7 +1167,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
             initializePlayer()
             updateCenterTitle()
             updateQualityButtonVisibility()
-            RemoteControlActivity.currentInstance?.syncControls()
+            PlayerLink.remote?.syncControls()
         } else if (refreshLink || VideoStreamExtractor.isSupported(uri, isYouTubeEnabled())) {
             titleCenterView?.text = getString(R.string.loading_stream)
             android.util.Log.i("XPlayer2", "Starting stream extraction for: ${redactUrl(uri)}")
@@ -1220,7 +1209,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
                         updateQualityButtonVisibility()
                         // The remote may already be up (glasses connected) — refresh its controls
                         // so the quality button appears once variants are known.
-                        RemoteControlActivity.currentInstance?.syncControls()
+                        PlayerLink.remote?.syncControls()
                     } else {
                         android.util.Log.w("XPlayer2", "Stream extraction failed for: ${redactUrl(uri)}")
                         setPlaybackFailure(PendingPlaybackFailure(PlaybackFailure.EXTRACTION, resumePositionMs, false))
@@ -1246,10 +1235,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
         playbackFailure = failure
         presentation?.showPlaybackError(failure?.let { getString(it.cause.message) })
         failureDialog.update(this)
-        if (currentInstance === this) RemoteControlActivity.currentInstance?.syncPlaybackFailure()
+        if (PlayerLink.player === this) PlayerLink.remote?.syncPlaybackFailure()
     }
 
-    internal fun respondToFailure(failure: PendingPlaybackFailure, retry: Boolean) {
+    override fun respondToFailure(failure: PendingPlaybackFailure, retry: Boolean) {
         if (playbackFailure !== failure || isFinishing || isDestroyed) return
         setPlaybackFailure(null)
         if (!retry || failure.reselect) {
@@ -1257,7 +1246,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
                 val files = libraryIntent(this).putExtra(MainActivity.EXTRA_TAB, MainPages.FILES)
                 DisplayUtils.startOnPrimaryDisplay(this, files)
             }
-            if (currentInstance === this) RemoteControlActivity.currentInstance?.finish()
+            if (PlayerLink.player === this) PlayerLink.remote?.finish()
             finishAndClose()
             return
         }
@@ -1698,7 +1687,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
                             android.util.Log.w("XPlayer2", "Auto did not play (${error.errorCodeName}), going to a file")
                             autoFailed = true
                             switchQuality(fixed)
-                            RemoteControlActivity.currentInstance?.syncControls()
+                            PlayerLink.remote?.syncControls()
                             return
                         }
                         val cause = if (cut) PlaybackFailure.INCOMPLETE
@@ -1759,7 +1748,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
                         if (isPlaying) presentation?.settleOsd()
                         // Push the state to the phone remote immediately — it otherwise polls at
                         // 500 ms, which reads as lag on the play/pause icon after a remote tap.
-                        RemoteControlActivity.currentInstance?.onTransportChanged()
+                        PlayerLink.remote?.onTransportChanged()
                     }
                     override fun onVideoSizeChanged(videoSize: VideoSize) {
                         lastVideoWidth = videoSize.width
@@ -2085,7 +2074,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
         stopLazy3d()
         sourceGeneration++
         extractionJob?.cancel()
-        liveInstances.remove(this)
+        PlayerLink.playerGone(this)
         GlassesStage.unregister(this)
         PcLinkSession.unregister(pcLink)
         saveProgress()
@@ -2245,13 +2234,13 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
 
     /** Compact label for the icon-only remote row: always "+N", never "off" — the icon already
      *  says what the button is, this just needs to carry the current dB value. */
-    fun getVolumeBoostShortLabel(): String = "+${getVolumeBoostMb() / 100}"
+    override fun getVolumeBoostShortLabel(): String = "+${getVolumeBoostMb() / 100}"
 
-    fun volumeBoostLabels(): List<String> = VOLUME_BOOST_STEPS_MB.map { "+${it / 100}" }
+    override fun volumeBoostLabels(): List<String> = VOLUME_BOOST_STEPS_MB.map { "+${it / 100}" }
 
-    fun selectedVolumeBoost(): Int = VOLUME_BOOST_STEPS_MB.indexOf(getVolumeBoostMb())
+    override fun selectedVolumeBoost(): Int = VOLUME_BOOST_STEPS_MB.indexOf(getVolumeBoostMb())
 
-    fun selectVolumeBoost(index: Int) = setVolumeBoostMb(VOLUME_BOOST_STEPS_MB[index])
+    override fun selectVolumeBoost(index: Int) = setVolumeBoostMb(VOLUME_BOOST_STEPS_MB[index])
 
     /** Cycle volume boost 0 -> +6 -> +12 -> +18 -> +24 dB -> 0; returns the new label. */
     fun cycleVolumeBoost(): String {
@@ -2596,7 +2585,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
         applyRenderMode()
         releaseLoudnessEnhancer()
         rebindLoudnessEnhancer(exo.audioSessionId)
-        RemoteControlActivity.currentInstance?.syncControls()
+        PlayerLink.remote?.syncControls()
     }
 
     /** What is kept of the film with its history entry, apart from its place and its tracks. */
@@ -2812,7 +2801,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
                 // inference on a split picture nobody can view.
                 setLazy3dEnabled(false)
                 btnSbsRef?.let { applySbsButtonVisual(it) }
-                RemoteControlActivity.currentInstance?.syncControls()
+                PlayerLink.remote?.syncControls()
             } else if (lazy3dEnabled) {
                 reapplyLazy3dToActiveView()
             }
@@ -2987,7 +2976,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
     }
 
     /** Under what the film's picture is kept: the key of its history entry. Null for a cast. */
-    fun pictureKey(): String? = if (isPcLinkMode) null else (recentKeyUri ?: sourceUri)?.toString()
+    override fun pictureKey(): String? = if (isPcLinkMode) null else (recentKeyUri ?: sourceUri)?.toString()
 
     /**
      * The film's poster: named by its source, else a picture that lies beside it on a network drive,
@@ -3328,7 +3317,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
         // The phone-side remote sets its labels once on resume — if the mode was auto-derived
         // here afterwards (e.g. Full-SBS detected on the first frame), refresh it so its SBS
         // button doesn't keep showing "2D" while the picture is correctly SBS.
-        RemoteControlActivity.currentInstance?.syncControls()
+        PlayerLink.remote?.syncControls()
         applySbsShiftIfNeeded()
         applyVideoPipeline()
         updateStereoWatch()
@@ -3472,7 +3461,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
         glasses.setDisplayMode(mode) { ok ->
             if (isFinishing || isDestroyed || seq != switchSeq) return@setDisplayMode
             if (ok) {
-                RemoteControlActivity.currentInstance?.syncControls()
+                PlayerLink.remote?.syncControls()
                 uiHandler.postDelayed(modeCheck, MODE_CHECK_MS)
             } else {
                 modeRequestedAtMs = 0L
@@ -3512,7 +3501,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
             modesToTry = null
             modeToRestore = null
             modeRequestedAtMs = 0L
-            RemoteControlActivity.currentInstance?.syncControls()
+            PlayerLink.remote?.syncControls()
             matchGlassesToPicture() // another film may have been opened meanwhile
         } else switchGlasses(rest, wide)
     }
@@ -3557,7 +3546,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
     private var panelBrand: GlassesController.Brand? = null
 
     /** The remote's own copy of the mode picker on the main screen. */
-    internal fun showGlassesMenu(host: Activity) {
+    override fun showGlassesMenu(host: Activity) {
         val glasses = acquiredGlasses ?: return
         if (host.isFinishing || host.isDestroyed) return
         GlassesController.attachedSelfManagedLabel(this)?.let { label ->
@@ -3580,14 +3569,11 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
             .show()
     }
 
-    /** One mode of the glasses as a sheet lists it. */
-    internal class GlassesModeChoice(val label: String, val checked: Boolean, val pick: () -> Unit)
-
     /**
      * The modes to list in place, or null when [showGlassesMenu] has to take over: glasses that
      * switch themselves, a missing USB permission, or nothing to offer.
      */
-    internal fun glassesModeChoices(host: Activity): List<GlassesModeChoice>? {
+    override fun glassesModeChoices(host: Activity): List<GlassesModeChoice>? {
         val glasses = acquiredGlasses ?: return null
         if (GlassesController.attachedSelfManagedLabel(this) != null) return null
         val modes = glasses.offeredModes()
@@ -3612,7 +3598,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
     }
 
     /** The name of the mode the glasses are in, or null when the remote has nothing to offer. */
-    internal fun glassesModeLabel(): String? {
+    override fun glassesModeLabel(): String? {
         if (presentation == null) return null
         if (GlassesController.attachedSelfManagedLabel(this) == null && acquiredGlasses?.offeredModes().isNullOrEmpty()) return null
         val wide = activeDisplayIsUltrawide()
@@ -3689,7 +3675,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
             uiHandler.removeCallbacks(modeCheck)
             uiHandler.postDelayed(modeCheck, MODE_CHECK_BACK_MS)
         } else matchGlassesToPicture() // the film may have turned out to be 3D meanwhile
-        RemoteControlActivity.currentInstance?.syncControls()
+        PlayerLink.remote?.syncControls()
     }
 
     private fun forgetModeSwitch() {
@@ -3713,9 +3699,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
 
     /** The phone's remote for what is on the glasses now, when there is one. */
     private fun remoteInFront(): Activity? =
-        if (isPcLinkMode) PcLinkRemoteActivity.currentInstance else RemoteControlActivity.currentInstance
+        if (isPcLinkMode) PcLinkRemoteActivity.currentInstance else PlayerLink.remote?.screen
 
-    internal fun onRemoteResumed() {
+    override fun onRemoteResumed() {
         if (!explainWhenRemoteIsUp) return
         explainWhenRemoteIsUp = false
         if (presentation != null && !activeDisplayIsUltrawide()) explainGlassesNot3d()
@@ -3919,7 +3905,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
             .show()
     }
 
-    internal fun stereoChoiceLabels(host: Context): List<String> = StereoChoice.entries.map { choice ->
+    override fun stereoChoiceLabels(host: Context): List<String> = StereoChoice.entries.map { choice ->
         host.getString(
             when (choice) {
                 StereoChoice.Auto -> R.string.player_auto
@@ -3931,11 +3917,12 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
         )
     }
 
-    internal fun selectedStereoChoice(): Int =
+    override fun selectedStereoChoice(): Int =
         StereoChoice.entries.indexOf(StereoChoice.current(manualStereoMode, lazy3dEnabled))
 
-    /** An entry of [stereoChoiceLabels] was picked on [host]. */
-    internal fun chooseStereo(host: Activity, index: Int, generation: Long = sourceGeneration) {
+    override fun chooseStereo(host: Activity, index: Int) = chooseStereo(host, index, sourceGeneration)
+
+    private fun chooseStereo(host: Activity, index: Int, generation: Long) {
         if (isPcLinkMode || generation != sourceGeneration || isFinishing || isDestroyed) return
         val choice = StereoChoice.entries[index]
         if (choice.depth) {
@@ -4000,7 +3987,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
      * by [MainActivity] the moment its toolbar switch is flipped while this player is alive behind
      * it: a renderer flag, so the next frame is the other way round and nothing is re-prepared.
      */
-    fun applySwapEyesPreference() {
+    override fun applySwapEyesPreference() {
         swapEyes = StereoEyeSwap.isEnabled(this)
         val flag = rendererSwapFlag()
         for (v in listOfNotNull(glView, presentation?.renderView)) v.setSwapEyes(flag)
@@ -4110,22 +4097,22 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
     }
 
 
-    // ========== Public methods for RemoteControlActivity ==========
+    // ========== PlayerControls ==========
 
-    fun getCurrentTitle(): String = currentResolvedTitle ?: sourceUri?.lastPathSegment ?: ""
+    override fun getCurrentTitle(): String = currentResolvedTitle ?: sourceUri?.lastPathSegment ?: ""
 
-    fun getCurrentPosition(): Long = player?.currentPosition ?: 0L
+    override fun getCurrentPosition(): Long = player?.currentPosition ?: 0L
 
-    fun getDuration(): Long = player?.duration?.takeIf { it > 0 } ?: 0L
+    override fun getDuration(): Long = player?.duration?.takeIf { it > 0 } ?: 0L
 
     /** While the film is held for the glasses: whether it goes on when they are back. */
-    fun isPlaying(): Boolean = if (panelLostAtMs != 0L) pausedForPanel else player?.isPlaying ?: false
+    override fun isPlaying(): Boolean = if (panelLostAtMs != 0L) pausedForPanel else player?.isPlaying ?: false
 
-    fun togglePlayPause() {
+    override fun togglePlayPause() {
         // Held until the glasses are back: the press says what happens then.
         if (panelLostAtMs != 0L) {
             pausedForPanel = !pausedForPanel
-            RemoteControlActivity.currentInstance?.onTransportChanged()
+            PlayerLink.remote?.onTransportChanged()
             return
         }
         player?.let { exo ->
@@ -4144,13 +4131,13 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
         return exo.currentTimeline.getWindow(exo.currentMediaItemIndex, Timeline.Window()).isPlaceholder
     }
 
-    fun seekTo(positionMs: Long) {
+    override fun seekTo(positionMs: Long) {
         if (!canSeek()) return
         player?.seekTo(positionMs.coerceAtLeast(0))
         flashGlassesOsd()
     }
 
-    fun seekRelative(deltaMs: Long) {
+    override fun seekRelative(deltaMs: Long) {
         if (!canSeek()) return
         player?.let { exo ->
             // duration is C.TIME_UNSET (negative) for live streams and while buffering: no upper
@@ -4165,17 +4152,17 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
     /** Feedback on the goggles for remote actions: flash the transport OSD there for ~2 s.
      *  No-op when there's no external presentation (phone-only or glasses-as-primary/TV-box
      *  playback, where PlayerActivity's own overlay is the visible UI). */
-    fun flashGlassesOsd() {
+    override fun flashGlassesOsd() {
         presentation?.flashOsd()
     }
 
     fun isStereoSbsEnabled(): Boolean = getStereoSbs()
 
     /** True only in OU→SBS mode — the vertical Shift control is meaningful only there. */
-    fun isOuSbsMode(): Boolean = stereoMode == StereoMode.Ou
+    override fun isOuSbsMode(): Boolean = stereoMode == StereoMode.Ou
 
     /** Current stereo-mode label for the remote ("2D" / "2D→3D" / "OU→SBS" / "SBS"). */
-    fun getStereoModeLabel(): String = when {
+    override fun getStereoModeLabel(): String = when {
         // "2D→3D" (not the internal "Lazy 3D" codename) — this is what the mode button shows.
         lazy3dEnabled -> lazy3dBusyLabel() ?: "2D→3D"
         stereoMode == StereoMode.Ou -> "OU→SBS"
@@ -4190,9 +4177,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
         else -> null
     }
 
-    fun isShiftEnabled(): Boolean = sbsShiftEnabled
+    override fun isShiftEnabled(): Boolean = sbsShiftEnabled
 
-    fun toggleShift() {
+    override fun toggleShift() {
         sbsShiftEnabled = !sbsShiftEnabled
         btnShiftRef?.isChecked = sbsShiftEnabled
         applySbsShiftIfNeeded()
@@ -4202,15 +4189,15 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
     // --- Lazy 3D (depth-based 2D->3D synthesis) ---
 
     /** Whether the Lazy-3D toggle is currently on. */
-    fun isLazy3dEnabled(): Boolean = lazy3dEnabled
+    override fun isLazy3dEnabled(): Boolean = lazy3dEnabled
 
     /** Depth of the converted picture in percent of the default, remembered across films. */
-    fun lazy3dStrength(): Int = Lazy3dStrength.sane(
+    override fun lazy3dStrength(): Int = Lazy3dStrength.sane(
         getSharedPreferences(LAZY3D_PREFS, MODE_PRIVATE).getInt(LAZY3D_STRENGTH_KEY, Lazy3dStrength.MIN)
     )
 
     /** Remote-control entry point: one notch deeper ([steps] > 0) or flatter. */
-    fun stepLazy3dStrength(steps: Int) {
+    override fun stepLazy3dStrength(steps: Int) {
         val next = Lazy3dStrength.step(lazy3dStrength(), steps)
         getSharedPreferences(LAZY3D_PREFS, MODE_PRIVATE).edit().putInt(LAZY3D_STRENGTH_KEY, next).apply()
         lazy3dDivergence = LAZY3D_DIVERGENCE * lazy3dModelScale * next / 100f
@@ -4265,7 +4252,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
                 AppNotice.show(this, R.string.lazy3d_downloading, Toast.LENGTH_SHORT)
                 lazy3dDownloadPct = 0
                 btnSbsRef?.let { applySbsButtonVisual(it) }
-                RemoteControlActivity.currentInstance?.syncControls()
+                PlayerLink.remote?.syncControls()
                 // Store the job before launch: a concurrent prefetch may have just filled the cache.
                 session.download = lifecycleScope.launch(start = CoroutineStart.LAZY) {
                     var lastShown = -1
@@ -4279,7 +4266,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
                                         session.download == null) return@runOnUiThread
                                     lazy3dDownloadPct = pct
                                     btnSbsRef?.let { applySbsButtonVisual(it) }
-                                    RemoteControlActivity.currentInstance?.syncControls()
+                                    PlayerLink.remote?.syncControls()
                                 }
                             }
                         }
@@ -4297,7 +4284,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
                         stopLazy3d()
                         applyVideoPipeline()
                         btnSbsRef?.let { applySbsButtonVisual(it) }
-                        RemoteControlActivity.currentInstance?.syncControls()
+                        PlayerLink.remote?.syncControls()
                     }
                 }
                 session.download?.start()
@@ -4329,7 +4316,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
         depthStarting = true
         lazy3dDownloadPct = -1   // download done (if any) — now warming up
         btnSbsRef?.let { applySbsButtonVisual(it) }
-        RemoteControlActivity.currentInstance?.syncControls()
+        PlayerLink.remote?.syncControls()
         lifecycleScope.launch {
           if (!session.isCurrent(depthSession, sourceGeneration)) return@launch
           var startingWorker: DepthFrameWorker? = null
@@ -4367,7 +4354,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
                 stopLazy3d()
                 applyVideoPipeline()
                 btnSbsRef?.let { applySbsButtonVisual(it) }
-                RemoteControlActivity.currentInstance?.syncControls()
+                PlayerLink.remote?.syncControls()
                 AppNotice.show(this@PlayerActivity, R.string.lazy3d_unsupported, Toast.LENGTH_LONG)
                 return@launch
             }
@@ -4385,7 +4372,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
             startDepthTick(session, worker, estimator)
             // Warm-up complete. Show the active label.
             btnSbsRef?.let { applySbsButtonVisual(it) }
-            RemoteControlActivity.currentInstance?.syncControls()
+            PlayerLink.remote?.syncControls()
             android.util.Log.i("XPlayer2", "Lazy 3D: depth synthesis started on ${estimator.backend} (avg inference will appear in logs)")
             // No GPU/NNAPI here → depth runs on CPU; warn that it may be heavy on this device.
             if (estimator.backend?.startsWith("CPU") == true) {
@@ -4404,7 +4391,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
                 stopLazy3d()
                 applyVideoPipeline()
                 btnSbsRef?.let { applySbsButtonVisual(it) }
-                RemoteControlActivity.currentInstance?.syncControls()
+                PlayerLink.remote?.syncControls()
                 val msg = if (e is OutOfMemoryError) R.string.lazy3d_low_memory else R.string.lazy3d_failed
                 AppNotice.show(this@PlayerActivity, msg, Toast.LENGTH_LONG)
             }
@@ -4545,11 +4532,11 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
     /** Current resize-mode label for the RemoteControlActivity to display. */
     fun getResizeModeLabel(): String = resizeModeLabel(resizeMode)
 
-    fun getResizeMode(): Int = resizeMode
+    override fun getResizeMode(): Int = resizeMode
 
-    fun resizeModeLabels(): List<String> = List(RESIZE_MODES) { resizeModeLabel(it) }
+    override fun resizeModeLabels(): List<String> = List(RESIZE_MODES) { resizeModeLabel(it) }
 
-    fun setResizeMode(mode: Int) {
+    override fun setResizeMode(mode: Int) {
         resizeMode = mode.coerceIn(0, RESIZE_MODES - 1)
         applyResizeMode()
         saveProgress()
@@ -4569,7 +4556,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
      * Get list of audio tracks for remote control
      * Returns list of pairs: (label, index) where index -1 means "Auto"
      */
-    fun getAudioTracks(): List<Pair<String, Int>> {
+    override fun getAudioTracks(): List<Pair<String, Int>> {
         val result = mutableListOf<Pair<String, Int>>()
         result.add(getString(R.string.player_auto) to -1)
         
@@ -4585,7 +4572,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
     /**
      * Get currently selected audio track index (-1 for auto)
      */
-    fun getSelectedAudioTrackIndex(): Int {
+    override fun getSelectedAudioTrackIndex(): Int {
         val items = buildAudioMenuItems()
         items.forEachIndexed { index, item ->
             if (!item.isAuto && item.group != null && item.trackIndexInGroup != null) {
@@ -4602,7 +4589,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
     /**
      * Select audio track by index (-1 for auto)
      */
-    fun selectAudioTrack(index: Int) {
+    override fun selectAudioTrack(index: Int) {
         val items = buildAudioMenuItems()
         val item = if (index < 0) {
             items.firstOrNull { it.isAuto }
@@ -4616,7 +4603,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
      * Get list of subtitle (text) tracks for remote control.
      * Returns list of pairs: (label, index) where index -1 means "Off".
      */
-    fun getSubtitleTracks(): List<Pair<String, Int>> {
+    override fun getSubtitleTracks(): List<Pair<String, Int>> {
         val result = mutableListOf<Pair<String, Int>>()
         result.add(getString(R.string.subtitle_off) to -1)
 
@@ -4632,7 +4619,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
     /**
      * Get currently selected subtitle track index (-1 when subtitles are off/disabled).
      */
-    fun getSelectedSubtitleTrackIndex(): Int {
+    override fun getSelectedSubtitleTrackIndex(): Int {
         val isTextDisabled = trackSelector?.parameters?.getRendererDisabled(C.TRACK_TYPE_TEXT) == true ||
             (trackSelector?.parameters?.disabledTrackTypes?.contains(C.TRACK_TYPE_TEXT) == true)
         if (isTextDisabled) return -1
@@ -4652,7 +4639,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
     /**
      * Select subtitle track by index (-1 turns subtitles off).
      */
-    fun selectSubtitleTrack(index: Int) {
+    override fun selectSubtitleTrack(index: Int) {
         val items = buildTrackMenuItems(C.TRACK_TYPE_TEXT)
         val item = if (index < 0) {
             items.firstOrNull { it.isOff }
@@ -4665,19 +4652,19 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
     // --- Stream quality (remote control API) ---
 
     /** Quality names for the current source: "Auto" where there is one, then highest first. */
-    fun getQualityVariants(): List<String> = streamVariants.map { qualityName(it) }
+    override fun getQualityVariants(): List<String> = streamVariants.map { qualityName(it) }
 
     /** Index of the currently playing quality (0 = highest). */
-    fun getSelectedQualityIndex(): Int = selectedVariantIndex
+    override fun getSelectedQualityIndex(): Int = selectedVariantIndex
 
     /** Whether a quality picker should be offered (source exposes ≥2 qualities). */
-    fun hasMultipleQualities(): Boolean = streamVariants.size > 1
+    override fun hasMultipleQualities(): Boolean = streamVariants.size > 1
 
     /**
      * Remote-control entry point: switch to the quality at [index], preserving position and the
      * stereo/resize state. Routed to the same in-process player the goggles render from.
      */
-    fun selectQuality(index: Int) = switchQuality(index)
+    override fun selectQuality(index: Int) = switchQuality(index)
 
     /**
      * Ends the film for good. The task of a link holds nothing else, and does not stay behind among
@@ -4696,7 +4683,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
         pcLink.pictureSteps()?.let { pc -> (pc + listOfNotNull(view?.pictureSteps())).forEach { writer.println("${prefix}pc $it") } }
     }
 
-    fun finishAndClose() {
+    override fun isShownOutside(taskId: Int): Boolean = this.taskId != taskId &&
+        (holdsPanel || lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+
+    override fun finishAndClose() {
         // Now, not with onDestroy some time later: the sound went on over the next screen.
         if (!isPcLinkMode) stopLocalPlayback()
         dismissPresentation()
@@ -4704,12 +4694,12 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
     }
 
     /** Whether this player is running a PC Link session (for the phone remote's gesture routing). */
-    fun isPcLinkActive(): Boolean = isPcLinkMode
+    override fun isPcLinkActive(): Boolean = isPcLinkMode
 
     /** Opens the link again after the client gave up on it. */
-    internal fun reconnectPcLink() = pcLink.reconnect()
+    override fun reconnectPcLink() = pcLink.reconnect()
 
-    internal fun bouncePcLinkRepair(): Boolean = pcLink.bounceRepair()
+    override fun bouncePcLinkRepair(): Boolean = pcLink.bounceRepair()
 
     // Last IMU state we asked GlassesController for, so lifecycle churn doesn't spam USB
     // start/stop commands (setImuStreaming is idempotent but each start is blocking USB I/O).
@@ -4737,7 +4727,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
                 }
             }
         }
-        presentation?.renderView?.setSmoothFollow(headLockMode() == HEAD_LOCK_FOLLOW)
+        presentation?.renderView?.setSmoothFollow(headLockMode() == PlayerControls.HEAD_LOCK_FOLLOW)
         presentation?.renderView?.setScreenScale(headLockScale())
         presentation?.renderView?.setRollWithHead(isTiltLockEnabled())
         presentation?.renderView?.setCurved(isCurvedScreenEnabled())
@@ -4770,71 +4760,67 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant {
     // --- World-fixed screen (3-DoF) for films -----------------------------------------------------
 
     /**
-     * The user's wish, remembered across films: [HEAD_LOCK_OFF] (the screen rides with the head),
-     * [HEAD_LOCK_PINNED] (it stays where it was put) or [HEAD_LOCK_FOLLOW] (pinned, but it comes
-     * back in front once the head has turned well away). Off by default: head tracking starts
-     * only when the user turns it on from the remote.
+     * The user's wish, remembered across films: the screen rides with the head
+     * ([PlayerControls.HEAD_LOCK_OFF]), stays where it was put ([PlayerControls.HEAD_LOCK_PINNED]),
+     * or is pinned but comes back in front once the head has turned well away
+     * ([PlayerControls.HEAD_LOCK_FOLLOW]). Off by default: head tracking starts only when the user
+     * turns it on from the remote.
      */
-    fun headLockMode(): Int =
-        getSharedPreferences(HEAD_LOCK_PREFS, MODE_PRIVATE).getInt(HEAD_LOCK_MODE_KEY, HEAD_LOCK_OFF)
+    override fun headLockMode(): Int =
+        getSharedPreferences(HEAD_LOCK_PREFS, MODE_PRIVATE).getInt(HEAD_LOCK_MODE_KEY, PlayerControls.HEAD_LOCK_OFF)
 
-    fun isHeadLockEnabled(): Boolean = headLockMode() != HEAD_LOCK_OFF
+    override fun isHeadLockEnabled(): Boolean = headLockMode() != PlayerControls.HEAD_LOCK_OFF
 
     /** Whether the screen is pinned right now — the wish is on and the glasses are reporting. */
-    fun isHeadLockTracking(): Boolean = presentation?.renderView?.isHeadTracking() == true
+    override fun isHeadLockTracking(): Boolean = presentation?.renderView?.isHeadTracking() == true
 
-    /** Remote-control entry point: off → follow → pinned → off. Returns the new mode. */
-    fun cycleHeadLockMode(): Int {
+    /** Remote-control entry point: off → follow → pinned → off. */
+    override fun cycleHeadLockMode() {
         val next = when (headLockMode()) {
-            HEAD_LOCK_OFF -> HEAD_LOCK_FOLLOW
-            HEAD_LOCK_FOLLOW -> HEAD_LOCK_PINNED
-            else -> HEAD_LOCK_OFF
+            PlayerControls.HEAD_LOCK_OFF -> PlayerControls.HEAD_LOCK_FOLLOW
+            PlayerControls.HEAD_LOCK_FOLLOW -> PlayerControls.HEAD_LOCK_PINNED
+            else -> PlayerControls.HEAD_LOCK_OFF
         }
         getSharedPreferences(HEAD_LOCK_PREFS, MODE_PRIVATE).edit().putInt(HEAD_LOCK_MODE_KEY, next).apply()
         updatePcLinkImu()
         updateVideoOutput()
-        return next
     }
 
     /** Size of the pinned screen, remembered across films ([HeadLockMath.DEFAULT_SCREEN_SCALE]). */
-    fun headLockScale(): Float =
+    override fun headLockScale(): Float =
         getSharedPreferences(HEAD_LOCK_PREFS, MODE_PRIVATE)
             .getFloat(HEAD_LOCK_SCALE_KEY, HeadLockMath.DEFAULT_SCREEN_SCALE)
 
-    /** Remote-control entry point: one notch larger ([steps] > 0) or smaller. Returns the new size. */
-    fun stepHeadLockScale(steps: Int): Float {
+    /** Remote-control entry point: one notch larger ([steps] > 0) or smaller. */
+    override fun stepHeadLockScale(steps: Int) {
         val next = HeadLockMath.stepScreenScale(headLockScale(), steps)
         getSharedPreferences(HEAD_LOCK_PREFS, MODE_PRIVATE).edit().putFloat(HEAD_LOCK_SCALE_KEY, next).apply()
         presentation?.renderView?.setScreenScale(next)
         updateVideoOutput()
-        return next
     }
 
     /** Tilt lock: the pinned screen leans with the head instead of keeping the room's horizon. */
-    fun isTiltLockEnabled(): Boolean =
+    override fun isTiltLockEnabled(): Boolean =
         getSharedPreferences(HEAD_LOCK_PREFS, MODE_PRIVATE).getBoolean(HEAD_LOCK_TILT_KEY, false)
 
-    fun toggleTiltLock(): Boolean {
+    override fun toggleTiltLock() {
         val on = !isTiltLockEnabled()
         getSharedPreferences(HEAD_LOCK_PREFS, MODE_PRIVATE).edit().putBoolean(HEAD_LOCK_TILT_KEY, on).apply()
         presentation?.renderView?.setRollWithHead(on)
-        return on
     }
 
     /** Curved screen: the pinned screen is wrapped round the viewer instead of lying flat. The default. */
-    fun isCurvedScreenEnabled(): Boolean =
+    override fun isCurvedScreenEnabled(): Boolean =
         getSharedPreferences(HEAD_LOCK_PREFS, MODE_PRIVATE).getBoolean(HEAD_LOCK_CURVED_KEY, true)
 
-    fun toggleCurvedScreen(): Boolean {
+    override fun toggleCurvedScreen() {
         val on = !isCurvedScreenEnabled()
         getSharedPreferences(HEAD_LOCK_PREFS, MODE_PRIVATE).edit().putBoolean(HEAD_LOCK_CURVED_KEY, on).apply()
         presentation?.renderView?.setCurved(on)
-        return on
     }
 
     /** Put the pinned screen dead ahead of wherever the user is looking now (yaw drifts). */
-    fun recenterHeadLock() {
+    override fun recenterHeadLock() {
         presentation?.renderView?.recenter()
     }
-
 }
