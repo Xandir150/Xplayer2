@@ -21,6 +21,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
+import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
@@ -33,7 +34,9 @@ import com.teleteh.xplayer2.R
 /**
  * The floating pane of glass that holds the bottom navigation: blurred pages behind it on
  * Android 12 and later (an almost opaque fill before that), a thin border, and a lavender mark
- * under the chosen item that slides to the next one. It replaces the ripple of the items.
+ * under the chosen item that slides to the next one. It replaces the ripple of the items, and
+ * draws the ring around the one that has the focus of a keyboard or a remote: the ripple of the
+ * navigation view shows no focus on the chosen item.
  *
  * The items are those of the navigation view inside, found by their menu ids.
  */
@@ -57,6 +60,12 @@ class GlassBar @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     private val mark = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = ColorUtils.setAlphaComponent(accent, MARK_ALPHA)
     }
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = RING_DP * density
+        color = ContextCompat.getColor(context, R.color.focus_ring)
+    }
+    private val focusMoved = ViewTreeObserver.OnGlobalFocusChangeListener { _, _ -> invalidate() }
     private val touch = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
     private val glass = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Glass() else null
 
@@ -161,6 +170,21 @@ class GlassBar @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
         followed = null
     }
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        viewTreeObserver.addOnGlobalFocusChangeListener(focusMoved)
+    }
+
+    override fun onDetachedFromWindow() {
+        viewTreeObserver.removeOnGlobalFocusChangeListener(focusMoved)
+        super.onDetachedFromWindow()
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        invalidate()
+    }
+
     override fun onDraw(canvas: Canvas) {
         val blurred = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && glass != null &&
             glass.draw(canvas)
@@ -172,6 +196,15 @@ class GlassBar @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
         if (pressShown > 0f) {
             touch.alpha = (PRESS_ALPHA * pressShown).toInt()
             canvas.drawRoundRect(pressBox, MARK_CORNER_DP * density, MARK_CORNER_DP * density, touch)
+        }
+
+        // Not behind a sheet or a dialog: the item there keeps the focus, but not the keyboard.
+        val focused = findFocus()
+        if (focused != null && hasWindowFocus()) {
+            boundsOf(focused, box)
+            box.inset(ring.strokeWidth / 2, ring.strokeWidth / 2)
+            val radius = MARK_CORNER_DP * density - ring.strokeWidth / 2
+            canvas.drawRoundRect(box, radius, radius, ring)
         }
 
         canvas.drawRoundRect(shape, corner, corner, border)
@@ -298,6 +331,7 @@ class GlassBar @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     private companion object {
         const val CORNER_DP = 24f
         const val MARK_CORNER_DP = 20f
+        const val RING_DP = 3f
         const val MAX_WIDTH_DP = 510f
         const val ELEVATION_DP = 8f
         const val SHADOW_ALPHA = 0.6f

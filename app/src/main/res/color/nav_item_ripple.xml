@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- The bar answers touch itself. Only the focus of a keyboard is left to the items. -->
-<selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:color="#4DBB86FC" android:state_focused="true" />
-    <item android:color="@android:color/transparent" />
-</selector>

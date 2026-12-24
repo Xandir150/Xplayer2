@@ -2855,15 +2855,21 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
      * itself an upright pair would be two thin strips.
      */
     private fun showsOneEye(): Boolean =
-        if (presentation != null) !glasses.isWide() &&
-            (glasses.controller?.offeredModes()?.isNotEmpty() == true || GlassesController.attachedSelfManagedLabel(this) != null)
+        if (presentation != null) !glasses.isWide() && glassesShowOnePicture()
         else isInPictureInPictureMode || resources.configuration.let {
             SourceLayoutRule.tooNarrowForPair(it.screenWidthDp, it.screenHeightDp)
         }
 
+    /** The glasses are known to show the same to both eyes unless their screen is wide. */
+    private fun glassesShowOnePicture(): Boolean =
+        glasses.controller?.offeredModes()?.isNotEmpty() == true || GlassesController.attachedSelfManagedLabel(this) != null
+
     /** Where the film's picture goes now, for the choice of its size, see [RenditionRule]. */
     private fun videoOutput(): VideoOutput {
-        val display = presentation?.display ?: window?.decorView?.display
+        // The first load is before the glasses' window: with the phone's size it would be too large
+        // and be loaded again.
+        val panel = presentation?.display ?: if (isOnExternalDisplay()) null else glasses.panel()
+        val display = panel ?: window?.decorView?.display
         // The display's own mode: a television box may draw its menus at 1080p and the film at 4K.
         val size = if (display != null) Util.getCurrentDisplayModeSize(this, display)
         else Util.getCurrentDisplayModeSize(this)
@@ -2874,7 +2880,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         // not of the render flags: those follow a moment after the glasses change their mode. On
         // the phone itself the answer must not change with every turn or a small window.
         val split = width >= height * GlassesScreen.ULTRAWIDE_ASPECT ||
-            (getStereoSbs() || lazy3dEnabled) && !(presentation != null && showsOneEye())
+            (getStereoSbs() || lazy3dEnabled) && !(panel != null && glassesShowOnePicture())
         return VideoOutput(
             width = width,
             height = height,
@@ -2885,7 +2891,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
                 StereoMode.Sbs -> Packing.SBS
                 StereoMode.Ou -> Packing.OU
             },
-            zoom = if (presentation != null && isHeadLockEnabled()) headLockScale() else 1f,
+            zoom = if (panel != null && isHeadLockEnabled()) headLockScale() else 1f,
             namedFull = namedFullPair()
         )
     }
