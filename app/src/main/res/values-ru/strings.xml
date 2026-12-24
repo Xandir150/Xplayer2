@@ -336,6 +336,7 @@
     <string name="vk_club_error">Не удалось загрузить список. Проверьте подключение к интернету.</string>
     <string name="vk_club_boosty">Hughey на Boosty</string>
     <string name="vk_club_search_hint">Поиск по названию</string>
+    <string name="search_nothing_found">Ничего не найдено</string>
 
     <!-- Remote redesign section captions -->
     <string name="remote_section_display">Изображение</string>
@@ -347,13 +348,11 @@
     <string name="yadisk_title">Яндекс Диск</string>
     <string name="yadisk_empty">Здесь нет видео</string>
     <string name="yadisk_error">Не удалось открыть ссылку Яндекс Диска</string>
-    <string name="yadisk_folder">Папка</string>
 
     <!-- Mail.ru Cloud public-link browser -->
     <string name="mailru_title">Облако Mail.ru</string>
     <string name="mailru_empty">Здесь нет видео</string>
     <string name="mailru_error">Не удалось открыть ссылку Облака Mail.ru</string>
-    <string name="pclink_get_desktop_app">Нужна программа для компьютера? Скачайте на xplayer2.app/#pclink</string>
 
     <!-- XREAL One glasses control (Glasses tab) -->
     <string name="tab_glasses">Очки</string>

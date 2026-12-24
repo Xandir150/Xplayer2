@@ -104,12 +104,22 @@
     </style>
 
     <style name="Widget.XPlayer.PlayerAction" parent="Widget.MaterialComponents.Button.TextButton">
-        <item name="android:minHeight">48dp</item>
-        <item name="android:minWidth">48dp</item>
+        <item name="android:minHeight">52dp</item>
+        <item name="android:minWidth">200dp</item>
         <item name="android:gravity">start|center_vertical</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:paddingStart">14dp</item>
+        <item name="android:paddingEnd">18dp</item>
         <item name="android:textAllCaps">false</item>
-        <item name="android:textColor">@android:color/white</item>
-        <item name="iconTint">@android:color/white</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:letterSpacing">0</item>
+        <item name="android:textColor">@color/rc_on_surface</item>
+        <item name="backgroundTint">@color/player_action_fill</item>
+        <item name="rippleColor">@color/rc_row_pressed</item>
+        <item name="cornerRadius">14dp</item>
+        <item name="iconPadding">14dp</item>
+        <item name="iconTint">?attr/colorPrimary</item>
     </style>
 
     <!-- Left-aligned tonal "settings row" button for the remote (icon + label). -->

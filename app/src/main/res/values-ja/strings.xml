@@ -87,7 +87,6 @@
     <string name="glasses_fallback_name">グラス</string>
 
     <!-- PC Link -->
-    <string name="pclink_get_desktop_app">PC用アプリが必要ですか？ xplayer2.app/#pclink から入手できます</string>
     <!-- Lazy 3D -->
     <string name="depth_model_confirm_data">2D→3D変換モデル（約65 MB）をダウンロードしますか？通信料がかかる場合があります。</string>
     <string name="depth_model_download">ダウンロード</string>
@@ -309,6 +308,7 @@
     <string name="vk_club_error">一覧を読み込めませんでした。インターネット接続を確認してください。</string>
     <string name="vk_club_boosty">BoostyのHughey</string>
     <string name="vk_club_search_hint">タイトルで検索</string>
+    <string name="search_nothing_found">見つかりませんでした</string>
 
     <string name="remote_section_display">画面</string>
     <string name="remote_touchpad_hint">タップ — 再生 / 一時停止\nスワイプ ⇆ — ±10秒\nスワイプ ⇅ — 音量\n画面は自動で暗くなります（タッチで復帰）</string>
@@ -318,7 +318,6 @@
     <string name="yadisk_title">Yandex Disk</string>
     <string name="yadisk_empty">動画はありません</string>
     <string name="yadisk_error">このYandex Diskのリンクを開けませんでした</string>
-    <string name="yadisk_folder">フォルダ</string>
 
     <string name="mailru_title">Mail.ru Cloud</string>
     <string name="mailru_empty">動画はありません</string>

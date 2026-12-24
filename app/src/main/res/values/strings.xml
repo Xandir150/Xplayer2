@@ -93,9 +93,6 @@
     <!-- Fallback dialog title when the connected glasses report no brand/model name (MainActivity) -->
     <string name="glasses_fallback_name">Glasses</string>
 
-    <!-- PC Link: where the desktop half comes from. On the connect screen, because a phone with
-         nothing to find is a person who has not installed the server yet. -->
-    <string name="pclink_get_desktop_app">Need the desktop app? Get it at xplayer2.app/#pclink</string>
     <!-- Lazy 3D -->
     <string name="depth_model_confirm_data">Download the 2D→3D model (about 65 MB)? Data charges may apply.</string>
     <string name="depth_model_download">Download</string>
@@ -354,6 +351,7 @@
     <string name="vk_club_error">Couldn\'t load the list. Check the internet connection.</string>
     <string name="vk_club_boosty">Hughey on Boosty</string>
     <string name="vk_club_search_hint">Search by title</string>
+    <string name="search_nothing_found">Nothing found</string>
 
     <!-- Remote redesign section captions -->
     <string name="remote_section_display">Display</string>
@@ -366,7 +364,6 @@
     <string name="yadisk_title">Yandex Disk</string>
     <string name="yadisk_empty">No videos here</string>
     <string name="yadisk_error">Couldn\'t open this Yandex Disk link</string>
-    <string name="yadisk_folder">Folder</string>
 
     <!-- Mail.ru Cloud public-link browser -->
     <string name="mailru_title">Mail.ru Cloud</string>

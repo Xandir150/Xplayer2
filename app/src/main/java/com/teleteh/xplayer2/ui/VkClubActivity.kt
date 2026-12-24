@@ -85,7 +85,10 @@ class VkClubActivity : AppCompatActivity() {
         rv.adapter = adapter
 
         val search = findViewById<EditText>(R.id.etSearch)
-        search.doAfterTextChanged { adapter.filter(it?.toString().orEmpty()) }
+        search.doAfterTextChanged {
+            adapter.filter(it?.toString().orEmpty())
+            if (adapter.hasVideos) message.showSearch(adapter.itemCount == 0)
+        }
         SbsFieldEntry.attach(search)
 
         val ownerId = intent.getStringExtra(EXTRA_OWNER_ID)
@@ -119,7 +122,8 @@ class VkClubActivity : AppCompatActivity() {
 
     private fun showItems(items: List<VideoStreamExtractor.VkVideoItem>) {
         adapter.submit(items)
-        if (items.isEmpty()) message.show(R.string.vk_club_empty) else message.hide()
+        // The search may have been typed before the videos were there.
+        if (items.isEmpty()) message.show(R.string.vk_club_empty) else message.showSearch(adapter.itemCount == 0)
     }
 
     /**
@@ -196,6 +200,8 @@ class VkClubActivity : AppCompatActivity() {
             all.clear(); all.addAll(list); applyFilter()
         }
 
+        val hasVideos: Boolean get() = all.isNotEmpty()
+
         fun filter(q: String) { query = q.trim().lowercase(); applyFilter() }
 
         @SuppressLint("NotifyDataSetChanged")
@@ -206,7 +212,7 @@ class VkClubActivity : AppCompatActivity() {
         }
 
         class VH(v: View) : RecyclerView.ViewHolder(v) {
-            val thumb: ImageView = v.findViewById(R.id.ivThumb)
+            val thumb: ImageView = v.findViewById<ImageView>(R.id.ivThumb).apply { clipToOutline = true }
             val titleTv: TextView = v.findViewById(R.id.tvTitle)
             val duration: TextView = v.findViewById(R.id.tvDuration)
         }

@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Adding a computer: an address to type at the top, then the computers found on the network. -->
 <com.teleteh.xplayer2.ui.SbsMirrorLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/sbsRoot"
@@ -22,70 +23,84 @@
         <include layout="@layout/sbs_toggle" />
     </com.google.android.material.appbar.MaterialToolbar>
 
-    <!-- Manual IP entry: type a PC's LAN address directly when it doesn't show up below. -->
+    <!-- The address of a computer that does not show up below. One pill, as on the Network page;
+         it shows the focus of the field or of the button in it. -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
+        android:layout_marginStart="16dp"
+        android:layout_marginTop="12dp"
+        android:layout_marginEnd="16dp"
+        android:addStatesFromChildren="true"
+        android:background="@drawable/bg_pill_field"
         android:gravity="center_vertical"
-        android:paddingStart="12dp"
-        android:paddingEnd="12dp"
-        android:paddingTop="12dp">
+        android:minHeight="56dp"
+        android:orientation="horizontal"
+        android:paddingStart="20dp"
+        android:paddingEnd="6dp">
 
         <EditText
             android:id="@+id/etManualHost"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:hint="@string/pclink_manual_ip_hint"
-            android:inputType="textUri"
-            android:imeOptions="actionDone"
-            android:maxLines="1"
-            android:singleLine="true"
+            android:background="@null"
             android:focusable="true"
-            android:focusableInTouchMode="true" />
+            android:focusableInTouchMode="true"
+            android:hint="@string/pclink_manual_ip_hint"
+            android:imeOptions="actionDone"
+            android:importantForAutofill="no"
+            android:inputType="textUri"
+            android:minHeight="48dp"
+            android:singleLine="true"
+            android:textColor="@color/rc_on_surface"
+            android:textColorHint="@color/rc_secondary"
+            android:textSize="15sp" />
 
-        <!-- focusable for D-pad/glasses navigation, but NOT focusableInTouchMode: that made the
-             first tap merely take focus (View.onTouchEvent suppresses the click), so the button
-             needed two taps. Only the EditText above keeps it — a text field must take focus on
-             touch to receive input. -->
-        <Button
+        <!-- focusable for the D-pad and the glasses, but NOT focusableInTouchMode: there the first
+             tap would only take the focus, and the button would need two. -->
+        <ImageButton
             android:id="@+id/btnConnectManual"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
             android:layout_marginStart="8dp"
-            android:text="@string/pclink_connect"
-            android:focusable="true" />
+            android:background="@drawable/bg_round_accent"
+            android:contentDescription="@string/pclink_connect"
+            android:focusable="true"
+            android:src="@drawable/ic_arrow_forward_24"
+            android:tag="pill"
+            app:tint="@color/on_brand_accent" />
     </LinearLayout>
 
-    <!-- Discovered-on-LAN section header + refresh (re-triggers discovery; no swipe-refresh dep
-         in this project yet, so a plain button covers the "refresh" deliverable). -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
         android:gravity="center_vertical"
-        android:paddingStart="8dp"
-        android:paddingEnd="8dp"
-        android:paddingTop="4dp">
+        android:orientation="horizontal"
+        android:paddingStart="22dp"
+        android:paddingTop="12dp"
+        android:paddingEnd="8dp">
 
         <TextView
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:layout_marginStart="4dp"
+            android:accessibilityHeading="true"
             android:text="@string/pclink_discovered_label"
-            android:textColor="?android:attr/textColorSecondary"
-            android:textSize="13sp" />
+            android:textColor="@color/rc_secondary"
+            android:textSize="13sp"
+            android:textStyle="bold" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnRefresh"
             style="@style/Widget.MaterialComponents.Button.TextButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:focusable="true"
+            android:letterSpacing="0"
+            android:minHeight="48dp"
             android:text="@string/pclink_refresh"
             android:textAllCaps="false"
-            android:focusable="true"
             app:icon="@drawable/ic_refresh_24"
             app:iconGravity="textStart" />
     </LinearLayout>
@@ -101,9 +116,11 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:clipToPadding="false"
+            android:focusable="true"
+            android:paddingStart="16dp"
             android:paddingTop="4dp"
-            android:paddingBottom="8dp"
-            android:focusable="true" />
+            android:paddingEnd="16dp"
+            android:paddingBottom="8dp" />
 
         <TextView
             android:id="@+id/tvEmpty"
@@ -114,19 +131,18 @@
             android:layout_marginEnd="32dp"
             android:gravity="center"
             android:text="@string/pclink_empty"
-            android:textColor="?android:attr/textColorSecondary"
+            android:textColor="@color/rc_secondary"
             android:textSize="15sp"
             android:visibility="gone" />
 
-        <!-- Connecting overlay: shown briefly after picking a server, before the placeholder
-             hand-off to PlayerActivity (real handshake/progress lands with the wiring package). -->
+        <!-- Shown while a computer is asked, over the list. -->
         <LinearLayout
             android:id="@+id/connectingOverlay"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:orientation="vertical"
             android:gravity="center"
-            android:background="?attr/colorSurface"
+            android:background="@color/rc_bg"
             android:clickable="true"
             android:focusable="true"
             android:visibility="gone">
@@ -139,8 +155,11 @@
                 android:id="@+id/tvConnecting"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginStart="32dp"
                 android:layout_marginTop="12dp"
-                android:textColor="?android:attr/textColorPrimary"
+                android:layout_marginEnd="32dp"
+                android:gravity="center"
+                android:textColor="@color/rc_on_surface"
                 android:textSize="16sp"
                 android:text="@string/pclink_connecting" />
         </LinearLayout>
@@ -148,21 +167,17 @@
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/tvGetDesktopApp"
-        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+        style="@style/Widget.MaterialComponents.Button.TextButton"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="16dp"
-        android:layout_marginVertical="12dp"
-        android:minHeight="56dp"
-        android:padding="12dp"
-        android:gravity="center"
-        android:text="@string/pclink_get_desktop_app"
-        android:textAllCaps="false"
-        android:textSize="14sp"
+        android:layout_marginVertical="8dp"
         android:focusable="true"
+        android:letterSpacing="0"
+        android:minHeight="48dp"
+        android:text="@string/pclink_get_link"
+        android:textAllCaps="false"
         app:icon="@drawable/ic_open_in_new_24"
-        app:iconGravity="textStart"
-        app:cornerRadius="16dp"
-        app:strokeColor="?attr/colorPrimary" />
+        app:iconGravity="textEnd" />
 </com.teleteh.xplayer2.ui.fold.FoldBrowserLayout>
 </com.teleteh.xplayer2.ui.SbsMirrorLayout>

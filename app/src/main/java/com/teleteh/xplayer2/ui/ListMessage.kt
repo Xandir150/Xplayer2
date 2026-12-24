@@ -29,6 +29,9 @@ internal class ListMessage(activity: Activity, onRetry: () -> Unit) {
         list.visibility = View.VISIBLE
     }
 
+    /** A search among the loaded files has left none of them, or some again. */
+    fun showSearch(nothingLeft: Boolean) = if (nothingLeft) show(R.string.search_nothing_found) else hide()
+
     fun show(message: Int, canRetry: Boolean = false) {
         text.setText(message)
         retry.visibility = if (canRetry) View.VISIBLE else View.GONE

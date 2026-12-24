@@ -257,7 +257,7 @@ internal class NetworkAdapter(
 
                 is NetworkItem.SmbUp, is NetworkItem.DlnaUp -> {
                     row.title.text = if (item is NetworkItem.DlnaUp) {
-                        item.server.ifBlank { context.getString(R.string.dlna_device_fallback) }
+                        item.folder.ifBlank { context.getString(R.string.dlna_device_fallback) }
                     } else (item as NetworkItem.SmbUp).folder
                     row.subtitle.setText(R.string.dlna_up_subtitle)
                     quiet(R.drawable.ic_arrow_up_24)

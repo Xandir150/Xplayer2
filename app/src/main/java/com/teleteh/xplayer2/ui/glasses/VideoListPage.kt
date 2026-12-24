@@ -20,12 +20,12 @@ internal class VideoListPage(private val activity: AppCompatActivity) : HeadMenu
 
     override fun row(control: View): Row {
         fun text(id: Int) = control.findViewById<TextView>(id)?.text?.toString()
-        val title = text(R.id.tvTitle) ?: text(R.id.tvName) ?: return Row(HeadMenu.labelOf(control))
+        val title = text(R.id.tvTitle) ?: return Row(HeadMenu.labelOf(control))
         val frame = control.findViewById<ImageView>(R.id.ivThumb)
         val picture = (frame ?: control.findViewById(R.id.ivIcon))?.drawable
         return Row(
             title,
-            text(R.id.tvDuration) ?: text(R.id.tvSub),
+            text(R.id.tvDuration) ?: text(R.id.tvSubtitle),
             picture = if (picture is CrossfadeDrawable) picture.end else picture,
             wide = frame != null,
         )

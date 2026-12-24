@@ -313,6 +313,7 @@
     <string name="vk_club_error">No se pudo cargar la lista. Compruebe la conexión a internet.</string>
     <string name="vk_club_boosty">Hughey en Boosty</string>
     <string name="vk_club_search_hint">Buscar por título</string>
+    <string name="search_nothing_found">No se ha encontrado nada</string>
 
     <!-- Remote redesign section captions -->
     <string name="remote_section_display">Imagen</string>
@@ -321,7 +322,6 @@
     <string name="yadisk_title">Yandex Disk</string>
     <string name="yadisk_empty">No hay videos aquí</string>
     <string name="yadisk_error">No se pudo abrir este enlace de Yandex Disk</string>
-    <string name="yadisk_folder">Carpeta</string>
 
     <!-- Mail.ru Cloud public-link browser -->
     <string name="mailru_title">Mail.ru Cloud</string>
@@ -344,7 +344,6 @@
     <string name="pclink_media_volume_down">Bajar el volumen del PC</string>
     <string name="pclink_media_volume_up">Subir el volumen del PC</string>
     <string name="pclink_media_mute">Silenciar el PC</string>
-    <string name="pclink_get_desktop_app">¿Necesitas la aplicación de escritorio? Descárgala en xplayer2.app/#pclink</string>
 
     <!-- XREAL One glasses control (Glasses tab) -->
     <string name="tab_glasses">Gafas</string>

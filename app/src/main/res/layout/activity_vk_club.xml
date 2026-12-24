@@ -31,8 +31,9 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical|start"
-        android:paddingStart="16dp"
-        android:paddingEnd="16dp"
+        android:letterSpacing="0"
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp"
         android:text="@string/vk_club_boosty"
         android:textAllCaps="false"
         android:visibility="gone"
@@ -43,15 +44,24 @@
         android:id="@+id/etSearch"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginStart="12dp"
-        android:layout_marginEnd="12dp"
+        android:layout_marginStart="16dp"
+        android:layout_marginEnd="16dp"
         android:layout_marginTop="4dp"
-        android:layout_marginBottom="4dp"
+        android:layout_marginBottom="8dp"
+        android:background="@drawable/bg_pill_field"
+        android:drawableStart="@drawable/ic_search_24"
+        android:drawablePadding="12dp"
         android:hint="@string/vk_club_search_hint"
+        android:importantForAutofill="no"
         android:inputType="text"
         android:imeOptions="actionDone"
-        android:maxLines="1"
-        android:singleLine="true" />
+        android:minHeight="52dp"
+        android:paddingStart="18dp"
+        android:paddingEnd="20dp"
+        android:singleLine="true"
+        android:textColor="@color/rc_on_surface"
+        android:textColorHint="@color/rc_secondary"
+        android:textSize="15sp" />
 
     <FrameLayout
         android:layout_width="match_parent"
@@ -63,7 +73,9 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:clipToPadding="false"
+            android:paddingStart="16dp"
             android:paddingTop="4dp"
+            android:paddingEnd="16dp"
             android:paddingBottom="8dp" />
 
         <ProgressBar
@@ -88,7 +100,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:gravity="center"
-                android:textColor="?android:attr/textColorSecondary"
+                android:textColor="@color/rc_secondary"
                 android:textSize="15sp" />
 
             <com.google.android.material.button.MaterialButton

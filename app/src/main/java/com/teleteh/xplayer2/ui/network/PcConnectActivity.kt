@@ -2,6 +2,8 @@ package com.teleteh.xplayer2.ui.network
 
 import com.teleteh.xplayer2.ui.SbsFieldEntry
 import com.teleteh.xplayer2.ui.util.AppNotice
+import com.teleteh.xplayer2.ui.util.CardPosition
+import com.teleteh.xplayer2.ui.util.CardRow
 import android.app.Dialog
 import android.content.Intent
 import android.net.Uri
@@ -914,28 +916,29 @@ class PcConnectActivity : AppCompatActivity() {
         }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
-            VH(LayoutInflater.from(parent.context).inflate(R.layout.item_pc_server, parent, false).also(com.teleteh.xplayer2.ui.util.TvFocus::ringOnTv))
+            VH(LayoutInflater.from(parent.context).inflate(R.layout.item_card_row, parent, false))
 
         override fun getItemCount(): Int = items.size
 
         override fun onBindViewHolder(holder: VH, position: Int) {
             val item = items[position]
-            // A paired PC is named from the store, never from the discovery reply: the badge below
+            val row = holder.row
+            // A paired PC is named from the store, never from the discovery reply: the word below
             // asserts trust, and the advertised name is an unauthenticated string anyone on the LAN
             // can choose. Only an unpaired row shows what the network claimed about itself.
             val stored = pairedName(item)
-            holder.title.text = stored ?: item.name
-            val address = "${item.host}:${item.controlPort}"
-            // Badge in the subtitle rather than a new view: it keeps item_pc_server.xml as it is,
-            // and "paired" is exactly the sort of detail that belongs next to the address.
-            holder.subtitle.text = if (stored != null) "$address · $pairedLabel" else address
-            holder.itemView.setOnClickListener { onClick(item) }
-            holder.itemView.setOnLongClickListener { onLongClick(item) }
+            row.place(CardPosition.of(position, items.size))
+            row.icon(R.drawable.ic_computer_24, R.drawable.bg_tile_accent, R.color.brand_accent)
+            row.title.text = stored ?: item.name
+            // The port says something only where two servers share one address.
+            val place = if (items.count { it.host == item.host } > 1) "${item.host}:${item.controlPort}" else item.host
+            row.subtitle.text = if (stored != null) "$place · $pairedLabel" else place
+            row.view.setOnClickListener { onClick(item) }
+            row.view.setOnLongClickListener { onLongClick(item) }
         }
 
         class VH(view: View) : RecyclerView.ViewHolder(view) {
-            val title: TextView = view.findViewById(R.id.tvTitle)
-            val subtitle: TextView = view.findViewById(R.id.tvSubtitle)
+            val row = CardRow(view)
         }
     }
 
