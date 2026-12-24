@@ -19,7 +19,7 @@ import kotlin.concurrent.withLock
  * Usage from the GL/main thread:
  *   - call [submit] with each new decoded frame (downsampled to the model's input size
  *     by the worker itself; the caller hands over RGBA pixels and the source resolution)
- *   - call [pollLatestDepth] right before drawing to fetch the freshest depth map
+ *   - read [latest] right before drawing to fetch the freshest depth map
  *
  * Lifecycle:
  *   - [start] spawns the worker thread and initializes the estimator on that thread
@@ -30,6 +30,9 @@ class DepthFrameWorker internal constructor(
     private val infer: (IntArray, Int, Int) -> FloatArray?,
     private val release: () -> Unit,
     private val log: (String, Throwable?) -> Unit,
+    /** The maps before no longer lie over the next one: another part of the frame. */
+    private val restart: () -> Unit = {},
+    private val convergence: () -> Float = { 0.5f },
 ) {
     constructor(estimator: DepthEstimator, context: Context) : this(
         { estimator.init(context) },
@@ -38,7 +41,13 @@ class DepthFrameWorker internal constructor(
         { message, error ->
             if (error == null) Log.i(TAG, message) else Log.e(TAG, message, error)
         },
+        estimator::resetTemporal,
+        estimator::dynamicConvergence,
     )
+
+    /** A finished map: of which snapshot, of which part of its frame, and with which screen plane. */
+    class Result(val depth: FloatArray, val timestampNanos: Long, val rect: DepthRect, val convergence: Float)
+
     private val lock = ReentrantLock()
     private val condition = lock.newCondition()
     private val running = AtomicBoolean(false)
@@ -49,11 +58,10 @@ class DepthFrameWorker internal constructor(
     private var pendingWidth: Int = 0
     private var pendingHeight: Int = 0
     private var pendingTimestampNanos: Long = 0L
+    private var pendingRect = DepthRect.FULL
 
     // Latest result — read by the renderer when binding the depth texture.
-    @Volatile var latestDepth: FloatArray? = null
-        private set
-    @Volatile var latestDepthTimestampNanos: Long = 0L
+    @Volatile var latest: Result? = null
         private set
 
     /** Creates, runs and closes every delegate on this worker's thread. */
@@ -72,8 +80,7 @@ class DepthFrameWorker internal constructor(
                 running.set(false)
                 release()
                 lock.withLock { pendingPixels = null }
-                latestDepth = null
-                latestDepthTimestampNanos = 0L
+                latest = null
             }
         }, "DepthFrameWorker").also { it.start() }
     }
@@ -102,7 +109,7 @@ class DepthFrameWorker internal constructor(
      * that the buffer it passed last time may be read concurrently with the next
      * inference. To stay safe with ring buffers, use a fresh [IntArray] each call.
      */
-    fun submit(pixels: IntArray, width: Int, height: Int, timestampNanos: Long) {
+    fun submit(pixels: IntArray, width: Int, height: Int, timestampNanos: Long, rect: DepthRect = DepthRect.FULL) {
         if (!running.get()) return
         lock.withLock {
             if (!running.get()) return
@@ -110,20 +117,20 @@ class DepthFrameWorker internal constructor(
             pendingWidth = width
             pendingHeight = height
             pendingTimestampNanos = timestampNanos
+            pendingRect = rect
             condition.signalAll()
         }
     }
 
-    /** Returns the freshest depth map produced so far, or null if none yet. */
-    fun pollLatestDepth(): FloatArray? = latestDepth
-
     private fun loop() {
         log("DepthFrameWorker started", null)
+        var lastRect = DepthRect.FULL
         while (running.get()) {
             val pixels: IntArray
             val w: Int
             val h: Int
             val ts: Long
+            val rect: DepthRect
             lock.withLock {
                 while (running.get() && pendingPixels == null) {
                     try { condition.await() } catch (_: InterruptedException) { return }
@@ -133,7 +140,12 @@ class DepthFrameWorker internal constructor(
                 w = pendingWidth
                 h = pendingHeight
                 ts = pendingTimestampNanos
+                rect = pendingRect
                 pendingPixels = null
+            }
+            if (rect != lastRect) {
+                lastRect = rect
+                restart()
             }
             val depth = try {
                 infer(pixels, w, h)
@@ -141,10 +153,7 @@ class DepthFrameWorker internal constructor(
                 log("Inference threw", e)
                 null
             }
-            if (depth != null) {
-                latestDepth = depth
-                latestDepthTimestampNanos = ts
-            }
+            if (depth != null) latest = Result(depth, ts, rect, convergence())
         }
         log("DepthFrameWorker stopped", null)
     }

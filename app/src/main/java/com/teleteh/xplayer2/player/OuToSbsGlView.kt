@@ -21,6 +21,9 @@ import java.nio.IntBuffer
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import com.teleteh.xplayer2.data.depth.DepthRect
+import com.teleteh.xplayer2.data.depth.PictureBars
 import com.teleteh.xplayer2.data.glasses.isXrealBeam
 import com.teleteh.xplayer2.data.network.PcLinkPacking
 import javax.microedition.khronos.egl.EGL10
@@ -493,10 +496,10 @@ class OuToSbsGlView @JvmOverloads constructor(
     /**
      * Push a normalised depth map for the upcoming frames. [depthBytes] must be
      * width*height bytes, top row first, each in 0..255 (0 = farthest, 255 = nearest). Upload happens on
-     * the GL thread; safe to call from any thread.
+     * the GL thread; safe to call from any thread. [rect] is the part of the frame it belongs to.
      */
-    fun setDepthMap(depthBytes: ByteArray, width: Int, height: Int) {
-        renderer.queueDepthUpdate(depthBytes, width, height)
+    fun setDepthMap(depthBytes: ByteArray, width: Int, height: Int, rect: DepthRect) {
+        renderer.queueDepthUpdate(depthBytes, width, height, rect)
         requestRender()
     }
 
@@ -505,10 +508,18 @@ class OuToSbsGlView @JvmOverloads constructor(
      * and made a downsampled RGBA snapshot available for depth inference. Invocations are
      * paced internally (default ~30 Hz) to keep glReadPixels off the GL critical path.
      *
+     * For the depth conversion it is the picture inside the film's black bars, and the last
+     * argument says where in the frame that is. Otherwise it is the whole frame.
+     *
      * Callback fires on the GL thread.
      */
-    fun setOnFrameReadbackListener(listener: ((IntArray, Int, Int, Long) -> Unit)?) {
+    fun setOnFrameReadbackListener(listener: ((IntArray, Int, Int, Long, DepthRect) -> Unit)?) {
         renderer.frameReadbackListener = listener
+    }
+
+    /** What is known of the film's black bars, for the depth conversion. */
+    fun setPictureBars(bars: PictureBars) {
+        renderer.pictureBars = bars
     }
 
     /** The player is about to release a frame that belongs on the screen at [nanos]. One thread. */
@@ -527,6 +538,8 @@ class OuToSbsGlView @JvmOverloads constructor(
 
     /** The same for a PC's desktop, whose pictures name no moment. */
     fun pictureSteps(): String = renderer.shown.report()
+
+    private class PendingDepth(val bytes: ByteArray, val width: Int, val height: Int, val rect: DepthRect)
 
     private class FrameMoment(val nanos: Long, val step: Long)
     private val steps = FrameSteps()
@@ -566,7 +579,7 @@ class OuToSbsGlView @JvmOverloads constructor(
         val lazy3dStereoEnabled = AtomicBoolean(false)
         @Volatile var stereoDivergence: Float = 0.013f   // fallback; PlayerActivity sets LAZY3D_DIVERGENCE
         @Volatile var stereoConvergence: Float = 0.5f
-        @Volatile var frameReadbackListener: ((IntArray, Int, Int, Long) -> Unit)? = null
+        @Volatile var frameReadbackListener: ((IntArray, Int, Int, Long, DepthRect) -> Unit)? = null
         // Current depth-readback pacing; the thermal governor raises it (up to MAX_VALUE =
         // paused) to cool the device. Written from the main thread, read on the GL thread.
         @Volatile var readbackIntervalNanos: Long = READBACK_INTERVAL_NANOS
@@ -619,6 +632,8 @@ class OuToSbsGlView @JvmOverloads constructor(
         private var l3dConvergenceLoc = 0
         private var l3dEyeSignLoc = 0
         private var l3dDepthTexelLoc = 0
+        private var l3dDepthRectLoc = 0
+        private var l3dDepthFadeLoc = 0
 
         // Depth-refine pass: a joint-bilateral + asymmetric smooth of the raw depth, using the
         // low-res source snapshot (readbackTextureId) as an edge guide. Snaps fuzzy MiDaS depth edges
@@ -644,9 +659,9 @@ class OuToSbsGlView @JvmOverloads constructor(
         @Volatile var onDepthResumed: (() -> Unit)? = null
         private var depthTexWidth: Int = 0
         private var depthTexHeight: Int = 0
-        @Volatile private var pendingDepthBytes: ByteArray? = null
-        @Volatile private var pendingDepthWidth: Int = 0
-        @Volatile private var pendingDepthHeight: Int = 0
+        private val pendingDepth = AtomicReference<PendingDepth?>()
+        /** The part of the frame the map in [depthTextureId] belongs to. */
+        private var depthRect = DepthRect.FULL
 
         // Off-screen FBO used to snapshot the decoded source at low res (256x256) for the
         // depth model. Avoids reading back from the visible framebuffer (slow + wrong size).
@@ -660,6 +675,20 @@ class OuToSbsGlView @JvmOverloads constructor(
         private val readbackInts: IntBuffer = readbackBuffer.asIntBuffer()
         private val readbackPixels: IntArray = IntArray(READBACK_SIZE * READBACK_SIZE)
         private val depthReadbackGate = DepthReadbackGate()
+
+        // The depth model's picture: every pixel is the mean of the film's pixels it covers, and
+        // the black bars stay out. See [FRAG_DEPTH_INPUT].
+        /** 0 until it is first needed, [NO_PROGRAM] when this device does not take it. */
+        private var depthInputProgram = 0
+        private var diPosLoc = 0
+        private var diTexLoc = 0
+        private var diSourceLoc = 0
+        private var diTexMatrixLoc = 0
+        private var diRectLoc = 0
+        private var diTapsLoc = 0
+        @Volatile var pictureBars = PictureBars()
+        private val barsGate = DepthReadbackGate()
+        private var barsShown = DepthRect.FULL
         /** Decoded frames that wait in the texture's queue. Each update takes one of them. */
         val framesWaiting = AtomicInteger(0)
         /** When the player wants each of them on the screen, see [frameComesAt]. */
@@ -758,6 +787,8 @@ class OuToSbsGlView @JvmOverloads constructor(
             l3dDivergenceLoc = GLES20.glGetUniformLocation(lazy3dProgram, "uDivergence")
             l3dConvergenceLoc = GLES20.glGetUniformLocation(lazy3dProgram, "uConvergence")
             l3dEyeSignLoc = GLES20.glGetUniformLocation(lazy3dProgram, "uEyeSign")
+            l3dDepthRectLoc = GLES20.glGetUniformLocation(lazy3dProgram, "uDepthRect")
+            l3dDepthFadeLoc = GLES20.glGetUniformLocation(lazy3dProgram, "uDepthFade")
             l3dDepthTexelLoc = GLES20.glGetUniformLocation(lazy3dProgram, "uDepthTexel")
             l3dMvpLoc = GLES20.glGetUniformLocation(lazy3dProgram, "uMvp")
             l3dModelLoc = GLES20.glGetUniformLocation(lazy3dProgram, "uModel")
@@ -770,6 +801,8 @@ class OuToSbsGlView @JvmOverloads constructor(
             blDepthLoc = GLES20.glGetUniformLocation(bilateralProgram, "uDepth")
             blGuideLoc = GLES20.glGetUniformLocation(bilateralProgram, "uGuide")
             blTexelLoc = GLES20.glGetUniformLocation(bilateralProgram, "uTexel")
+
+            depthInputProgram = 0
 
             android.util.Log.i("OuToSbsGlView", "GL framebuffer = $fbBitsPerChannel-bit/channel")
 
@@ -850,6 +883,9 @@ class OuToSbsGlView @JvmOverloads constructor(
                     GLES20.glGetUniformLocation(p, "uHdr"), if (source == HdrToneMap.Source.SDR) 0f else 1f
                 )
             }
+            // Made anew with these colours.
+            if (depthInputProgram > 0) GLES20.glDeleteProgram(depthInputProgram)
+            depthInputProgram = 0
             GLES20.glUseProgram(0)
             android.util.Log.i("OuToSbsGlView", "Colours of the film: $source")
         }
@@ -905,26 +941,25 @@ class OuToSbsGlView @JvmOverloads constructor(
          * next [onDrawFrame] before the lazy3d draw call. We don't allocate / bind GL
          * objects here because there's no guarantee we're on the GL thread.
          */
-        fun queueDepthUpdate(bytes: ByteArray, w: Int, h: Int) {
-            pendingDepthBytes = bytes
-            pendingDepthWidth = w
-            pendingDepthHeight = h
+        fun queueDepthUpdate(bytes: ByteArray, w: Int, h: Int, rect: DepthRect) {
+            pendingDepth.set(PendingDepth(bytes, w, h, rect))
         }
 
         /** GL thread. Keep the texture allocation, but never draw the previous film's map. */
         fun resetDepthSession() {
-            pendingDepthBytes = null
+            pendingDepth.set(null)
             depthReady = false
             depthReadbackGate.reset()
         }
 
         /** Uploads any pending depth map to [depthTextureId]; returns true iff a new map was uploaded. */
         private fun consumePendingDepth(): Boolean {
-            val bytes = pendingDepthBytes ?: return false
-            val w = pendingDepthWidth
-            val h = pendingDepthHeight
-            pendingDepthBytes = null
+            val pending = pendingDepth.getAndSet(null) ?: return false
+            val bytes = pending.bytes
+            val w = pending.width
+            val h = pending.height
             if (w <= 0 || h <= 0 || bytes.size < w * h) return false
+            depthRect = pending.rect
             val pixels = ByteBuffer.wrap(ReadbackPixels.flipRows(bytes, w, h))
 
             if (depthTextureId == 0 || w != depthTexWidth || h != depthTexHeight) {
@@ -1052,9 +1087,102 @@ class OuToSbsGlView @JvmOverloads constructor(
             // squeezes the whole picture into a tiny square at the bottom-left.
             val savedViewport = IntArray(4)
             GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, savedViewport, 0)
-
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, readbackFbo)
             GLES20.glViewport(0, 0, READBACK_SIZE, READBACK_SIZE)
+            var rect = DepthRect.FULL
+            if (lazy3dStereoEnabled.get() && depthInputReady()) {
+                val bars = pictureBars
+                rect = bars.rect
+                val looked = barsGate.shouldCapture(true, now, PictureBars.INTERVAL_NANOS)
+                if (looked) {
+                    // The bars are looked for in the whole frame, also when they are cut already.
+                    drawDepthInput(DepthRect.FULL)
+                    readBack()
+                    rect = bars.add(readbackPixels, READBACK_SIZE)
+                    if (rect != barsShown) {
+                        barsShown = rect
+                        android.util.Log.i("OuToSbsGlView", "Depth from this part of the frame: $rect")
+                    }
+                }
+                // Read again also after a look: a paused film that is searched has this one frame only.
+                if (!looked || rect != DepthRect.FULL) {
+                    drawDepthInput(rect)
+                    readBack()
+                }
+            } else {
+                drawSnapshot()
+                readBack()
+            }
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+            // Restore the on-screen viewport clobbered by the FBO render above.
+            GLES20.glViewport(savedViewport[0], savedViewport[1], savedViewport[2], savedViewport[3])
+
+            // Defensive copy so the worker can hold this snapshot while the next readback
+            // overwrites our own internal `readbackPixels`.
+            listener.invoke(readbackPixels.copyOf(), READBACK_SIZE, READBACK_SIZE, now, rect)
+        }
+
+        private fun readBack() {
+            readbackBuffer.rewind()
+            GLES20.glReadPixels(
+                0, 0, READBACK_SIZE, READBACK_SIZE,
+                GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, readbackBuffer
+            )
+            ReadbackPixels.rgbaToArgb(readbackInts, readbackPixels, READBACK_SIZE)
+        }
+
+        /** Makes the program when it is first needed. A device that refuses it gets the plain snapshot. */
+        private fun depthInputReady(): Boolean {
+            if (depthInputProgram == 0) {
+                val p = try {
+                    buildProgram(VERT, FRAG_DEPTH_INPUT)
+                } catch (e: RuntimeException) {
+                    android.util.Log.w("OuToSbsGlView", "No averaged picture for the depth: ${e.message}")
+                    depthInputProgram = NO_PROGRAM
+                    return false
+                }
+                diPosLoc = GLES20.glGetAttribLocation(p, "aPosition")
+                diTexLoc = GLES20.glGetAttribLocation(p, "aTexCoord")
+                diSourceLoc = GLES20.glGetUniformLocation(p, "uSource")
+                diTexMatrixLoc = GLES20.glGetUniformLocation(p, "uTexMatrix")
+                diRectLoc = GLES20.glGetUniformLocation(p, "uRect")
+                diTapsLoc = GLES20.glGetUniformLocation(p, "uTaps")
+                GLES20.glUseProgram(p)
+                GLES20.glUniform1i(GLES20.glGetUniformLocation(p, "uToneMap"), TONE_MAP_UNIT)
+                GLES20.glUniform1f(
+                    GLES20.glGetUniformLocation(p, "uHdr"), if (appliedColorSource == HdrToneMap.Source.SDR) 0f else 1f
+                )
+                depthInputProgram = p
+            }
+            return depthInputProgram != NO_PROGRAM
+        }
+
+        /** [rect] of the frame, made small without leaving out pixels. */
+        private fun drawDepthInput(rect: DepthRect) {
+            GLES20.glUseProgram(depthInputProgram)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, textureId)
+            GLES20.glUniform1i(diSourceLoc, 0)
+            GLES20.glUniformMatrix4fv(diTexMatrixLoc, 1, false, texMatrix, 0)
+            GLES20.glUniform4f(diRectLoc, rect.left, rect.glBottom, rect.width, rect.height)
+            GLES20.glUniform2f(
+                diTapsLoc, depthInputTaps(videoWidth * rect.width, 8), depthInputTaps(videoHeight * rect.height, 5)
+            )
+            vertexData.position(0)
+            GLES20.glEnableVertexAttribArray(diPosLoc)
+            GLES20.glVertexAttribPointer(diPosLoc, 2, GLES20.GL_FLOAT, false, 16, vertexData)
+            vertexData.position(2)
+            GLES20.glEnableVertexAttribArray(diTexLoc)
+            GLES20.glVertexAttribPointer(diTexLoc, 2, GLES20.GL_FLOAT, false, 16, vertexData)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        }
+
+        /** One look at the film takes in two pixels each way. */
+        private fun depthInputTaps(pixels: Float, most: Int): Float =
+            kotlin.math.ceil(pixels / READBACK_SIZE / 2f).coerceIn(1f, most.toFloat())
+
+        /** The whole frame, one look for each pixel: for the search for a stereo pair. */
+        private fun drawSnapshot() {
             // Re-use the main passthrough shader (uniform uScale=1, uOffset=0)
             GLES20.glUseProgram(program)
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
@@ -1073,20 +1201,6 @@ class OuToSbsGlView @JvmOverloads constructor(
             GLES20.glEnableVertexAttribArray(aTexLoc)
             GLES20.glVertexAttribPointer(aTexLoc, 2, GLES20.GL_FLOAT, false, 16, vertexData)
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
-
-            readbackBuffer.rewind()
-            GLES20.glReadPixels(
-                0, 0, READBACK_SIZE, READBACK_SIZE,
-                GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, readbackBuffer
-            )
-            ReadbackPixels.rgbaToArgb(readbackInts, readbackPixels, READBACK_SIZE)
-            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
-            // Restore the on-screen viewport clobbered by the FBO render above.
-            GLES20.glViewport(savedViewport[0], savedViewport[1], savedViewport[2], savedViewport[3])
-
-            // Defensive copy so the worker can hold this snapshot while the next readback
-            // overwrites our own internal `readbackPixels`.
-            listener.invoke(readbackPixels.copyOf(), READBACK_SIZE, READBACK_SIZE, now)
         }
 
         /**
@@ -1198,6 +1312,13 @@ class OuToSbsGlView @JvmOverloads constructor(
             GLES20.glUniform1f(l3dDivergenceLoc, stereoDivergence)
             GLES20.glUniform1f(l3dConvergenceLoc, stereoConvergence)
             GLES20.glUniform2f(l3dDepthTexelLoc, 1f / maxOf(depthTexWidth, 1), 1f / maxOf(depthTexHeight, 1))
+            GLES20.glUniform4f(l3dDepthRectLoc, depthRect.left, depthRect.glBottom, depthRect.width, depthRect.height)
+            // No soft edge where the picture reaches the side of the frame.
+            GLES20.glUniform2f(
+                l3dDepthFadeLoc,
+                if (depthRect.width < 1f) maxOf(depthTexWidth, 1) / 3f else 1e6f,
+                if (depthRect.height < 1f) maxOf(depthTexHeight, 1) / 3f else 1e6f,
+            )
 
             meshData.position(0)
             GLES20.glEnableVertexAttribArray(l3dPosLoc)
@@ -1289,7 +1410,7 @@ class OuToSbsGlView @JvmOverloads constructor(
                 val pairAgain = pair && depthPaused
                 depthPaused = !pair
                 if (pairAgain) {
-                    pendingDepthBytes = null
+                    pendingDepth.set(null)
                     depthReady = false
                     depthReadbackGate.reset()
                     onDepthResumed?.invoke()
@@ -1714,6 +1835,11 @@ void main() {
 }
 """
 
+private const val NO_PROGRAM = -1
+
+/** The side of the depth model's picture. */
+private const val READBACK_SIZE = 256
+
 private const val TONE_MAP_GLSL = """// The film's colours for this screen, see HdrToneMap: squares of the table side by side, one for
 // each blue level. A colour is mixed from four points of its cell (tetrahedral interpolation), so
 // that a grey is mixed from greys only. A mix of all eight also takes in strongly coloured points
@@ -1801,6 +1927,8 @@ uniform float uDivergence;
 uniform float uConvergence;
 uniform float uEyeSign;     // -1 left, +1 right
 uniform vec2 uDepthTexel;   // 1/depthSize; step for the foreground-dilation taps
+uniform vec4 uDepthRect;    // the part of the frame the depth belongs to: left, bottom, width, height
+uniform vec2 uDepthFade;    // 1/width of the soft edge between that part and the black bars
 ${DITHER_GLSL}void main() {
   vec2 tcSrc = (uTexMatrix * vec4(vTexCoord, 0.0, 1.0)).xy;
   // Horizontal foreground dilation (max over neighbours): widens the nearer object's
@@ -1808,14 +1936,19 @@ ${DITHER_GLSL}void main() {
   // source of the "smear/halo at object borders". Span ±3 depth-texels ≈ the max disparity
   // at the current divergence, so the foreground edge wins instead of stretched background.
   // A stronger effect opens wider bands.
-  float dpx = uDepthTexel.x * max(1.0, uDivergence / 0.017);
-  float d = texture2D(uDepth, vTexCoord).r;
-  d = max(d, texture2D(uDepth, vTexCoord + vec2(dpx, 0.0)).r);
-  d = max(d, texture2D(uDepth, vTexCoord - vec2(dpx, 0.0)).r);
-  d = max(d, texture2D(uDepth, vTexCoord + vec2(2.0 * dpx, 0.0)).r);
-  d = max(d, texture2D(uDepth, vTexCoord - vec2(2.0 * dpx, 0.0)).r);
-  d = max(d, texture2D(uDepth, vTexCoord + vec2(3.0 * dpx, 0.0)).r);
-  d = max(d, texture2D(uDepth, vTexCoord - vec2(3.0 * dpx, 0.0)).r);
+  // The reach is a share of the frame, so in a narrower part it is more of the map.
+  float dpx = uDepthTexel.x * max(1.0, uDivergence / 0.017) / uDepthRect.z;
+  vec2 at = (vTexCoord - uDepthRect.xy) / uDepthRect.zw;
+  float d = texture2D(uDepth, at).r;
+  d = max(d, texture2D(uDepth, at + vec2(dpx, 0.0)).r);
+  d = max(d, texture2D(uDepth, at - vec2(dpx, 0.0)).r);
+  d = max(d, texture2D(uDepth, at + vec2(2.0 * dpx, 0.0)).r);
+  d = max(d, texture2D(uDepth, at - vec2(2.0 * dpx, 0.0)).r);
+  d = max(d, texture2D(uDepth, at + vec2(3.0 * dpx, 0.0)).r);
+  d = max(d, texture2D(uDepth, at - vec2(3.0 * dpx, 0.0)).r);
+  // The black bars, and a subtitle in them, stay on the screen plane.
+  vec2 inside = clamp((0.5 - abs(at - 0.5)) * uDepthFade, 0.0, 1.0);
+  d = mix(uConvergence, d, inside.x * inside.y);
   // Signed depth around the screen plane: + = nearer (pops out), - = farther (recedes).
   float dn = d - uConvergence;
   // Asymmetric comfort: recession (behind the screen) is the less comfortable direction on
@@ -1833,6 +1966,35 @@ ${DITHER_GLSL}void main() {
   float u = vTexCoord.x + disparity;
   col *= smoothstep(-0.001, 0.0, u) * (1.0 - smoothstep(1.0, 1.001, u));
   gl_FragColor = vec4(dithered(col), 1.0);
+}
+"""
+
+/**
+ * The picture for the depth model, which is far smaller than the film. With one look for each
+ * pixel most of the film's pixels were left out, and grain or a slow pan changed which ones: the
+ * model saw a flickering picture and gave a flickering depth. Here each pixel is a mean over its
+ * whole cell.
+ */
+private const val FRAG_DEPTH_INPUT = """
+#extension GL_OES_EGL_image_external : require
+precision highp float;
+varying vec2 vTexCoord;
+uniform mediump samplerExternalOES uSource;
+${TONE_MAP_GLSL}uniform mat4 uTexMatrix;
+uniform vec4 uRect;   // the part of the frame: left, bottom, width, height
+uniform vec2 uTaps;   // looks across and up in one cell, at most 8 x 5
+void main() {
+  vec3 sum = vec3(0.0);
+  for (int j = 0; j < 5; j++) {
+    if (float(j) >= uTaps.y) break;
+    for (int i = 0; i < 8; i++) {
+      if (float(i) >= uTaps.x) break;
+      vec2 off = ((vec2(float(i), float(j)) + 0.5) / uTaps - 0.5) / ${READBACK_SIZE}.0;
+      vec2 at = uRect.xy + (vTexCoord + off) * uRect.zw;
+      sum += texture2D(uSource, (uTexMatrix * vec4(at, 0.0, 1.0)).xy).rgb;
+    }
+  }
+  gl_FragColor = vec4(forScreen(sum / (uTaps.x * uTaps.y)), 1.0);
 }
 """
 
@@ -1882,8 +2044,6 @@ void main() {
 /** Vertical strips in the picture's mesh — enough that a curved screen's edge reads as a curve. */
 private const val MESH_COLS = 48
 private const val MESH_VERTS = (MESH_COLS + 1) * 2
-
-private const val READBACK_SIZE = 256
 // Default (and fastest) readback pacing, ~30 Hz. The runtime interval can only be lengthened
 // from here — see setDepthReadbackIntervalNanos (thermal throttling).
 private const val READBACK_INTERVAL_NANOS = 33_000_000L
