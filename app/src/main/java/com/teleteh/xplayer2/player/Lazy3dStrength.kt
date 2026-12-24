@@ -5,7 +5,7 @@ internal object Lazy3dStrength {
     /** The default is the end stop: "less" pressed a few times always leads back to it. */
     const val MIN = 100
     /** Already more than a film made in 3D, and torn edges begin to show. */
-    const val MAX = 225
+    const val MAX = 250
     private const val STEP = 25
 
     fun sane(value: Int): Int = value.coerceIn(MIN, MAX)
