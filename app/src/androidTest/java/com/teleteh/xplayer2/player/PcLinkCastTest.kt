@@ -89,6 +89,7 @@ class PcLinkCastTest {
     @Test fun aCastWithoutGlassesRestsInTheBackgroundAndKeepsItsMute() {
         panel(null)
         val launched = SystemClock.elapsedRealtime()
+        fun graceLeft() = launched + ExternalPanelPolicy.ENTRY_GRACE_MS - SystemClock.elapsedRealtime()
         launch(null)
         await("streaming") { stats()?.link == PcLinkSession.Link.STREAMING }
         val session = stats()!!.sessionId
@@ -96,10 +97,10 @@ class PcLinkCastTest {
         await("set_audio false") { pc.last("set_audio", 1)?.optBoolean("enabled", true) == false }
         shell("input keyevent KEYCODE_HOME")
         await("the link at rest") { pc.openControls == 0 }
-        context.getSystemService(ActivityManager::class.java).appTasks.first().moveToFront()
         // Without glasses the cast ends by itself soon: a slow machine has nothing left to look at.
-        val left = launched + ExternalPanelPolicy.ENTRY_GRACE_MS - SystemClock.elapsedRealtime()
-        assumeTrue("too slow for the grace of a cast", left > 2_500)
+        assumeTrue("too slow for the grace of a cast", graceLeft() > 0)
+        context.getSystemService(ActivityManager::class.java).appTasks.first().moveToFront()
+        assumeTrue("too slow for the grace of a cast", graceLeft() > 2_500)
         await("streaming again") { pc.sessions == 2 && stats()?.link == PcLinkSession.Link.STREAMING }
         assertEquals(session, stats()!!.sessionId)
         await("the mute told again") { pc.last("set_audio", 2)?.optBoolean("enabled", true) == false }

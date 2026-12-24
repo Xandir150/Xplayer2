@@ -17,6 +17,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -95,6 +96,28 @@ class FilmOnGlassesTest {
         assertFalse("the film must not go on", onMain { isSounding(player) })
         assertTrue(player.isFinishing)
         assertNull("no remote without its film", remote())
+    }
+
+    @Test fun aTelevisionDoesNotTakeTheFilmFromTheGlasses() = bench.withOtherScreen {
+        val player = start()
+        assertEquals("1920x1080", bench.filmOnPanel()?.second)
+        bench.panel(null)
+        await("silence") { onMain { !isSounding(player) } }
+        await("the end of the film") { player.isFinishing }
+        assertNull(bench.filmOnPanel())
+    }
+
+    @Test fun glassesThatAreBackBeforeTheirOldDisplayIsGoneKeepTheFilm() {
+        val player = start()
+        val added = SystemClock.elapsedRealtime()
+        bench.withOtherScreen {
+            // Past the wait for a burst of display events: the player has seen both screens.
+            SystemClock.sleep(ExternalPanelPolicy.RECONCILE_DEBOUNCE_MS + 300)
+            bench.panel(null)
+            assumeTrue("too slow for a change of mode", SystemClock.elapsedRealtime() - added < 2_800)
+            await("the film on the other screen") { bench.filmOnPanel()?.second == "1280x720" }
+            await("the film going on") { onMain { isSounding(player) } }
+        }
     }
 
     @Test fun aChangeTo3dAndBackKeepsTheFilmAndTheRemote() {
