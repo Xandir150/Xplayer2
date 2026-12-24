@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- The library's own value: the label of a tab that needs two lines. See values-notouch. -->
+    <dimen name="design_tab_text_size_2line" tools:override="true">12sp</dimen>
+</resources>

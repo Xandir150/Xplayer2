@@ -225,7 +225,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
             if (event.action == MotionEvent.ACTION_UP) {
                 v.requestFocus()
                 // Consuming the touch ourselves stops the IME auto-showing on some devices — pop it.
-                if (!com.teleteh.xplayer2.ui.Sbs3dDialog.isUltraWide(v.context)) {
+                if (!com.teleteh.xplayer2.ui.util.Typing.needsOwnKeyboard(v.context)) {
                     (v.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)
                         ?.showSoftInput(v, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
                 }

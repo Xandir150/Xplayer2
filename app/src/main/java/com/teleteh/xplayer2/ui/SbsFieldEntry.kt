@@ -5,20 +5,22 @@ import android.view.ViewTreeObserver
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.LinearLayout
+import com.teleteh.xplayer2.ui.util.Typing
 
 /**
- * Typing into a text field of a page while the screen is the 3D pair of the glasses. The system
- * keyboard is one window over both eyes, so there the field opens a question of its own, which is
- * shown to each eye and has [SbsKeyboard] in it. On any other screen the field works as usual.
+ * Typing into a text field of a page where the system keyboard will not do: while the screen is the
+ * 3D pair of the glasses, or where that keyboard ignores the keys (see [Typing]). There the field
+ * opens a question of its own, with [SbsKeyboard] in it, shown to each eye in 3D. Anywhere else the
+ * field works as usual.
  */
 object SbsFieldEntry {
 
-    /** OK or a tap on [field]: the question in 3D, the system keyboard otherwise. */
+    /** OK or a tap on [field]: the question with our keyboard, or the system keyboard. */
     fun attach(field: EditText) {
         followScreen(field)
         field.setOnClickListener {
             val context = field.context
-            if (!Sbs3dDialog.isUltraWide(context)) {
+            if (!Typing.needsOwnKeyboard(context)) {
                 // With a click listener on it, OK no longer brings the keyboard up by itself.
                 // Asked for by the person, as the field itself would: a box remote counts as a keyboard,
                 // and an implicit request is refused then.
@@ -46,16 +48,16 @@ object SbsFieldEntry {
     }
 
     /**
-     * In 3D a tap must be a click at once: a field that takes the focus by touch spends the first tap
-     * on that, and the focus alone would bring the system keyboard up. Looked at on each layout of the
-     * window, since the glasses change between 2D and 3D under a living screen and the field, drawn
-     * into one half of the pair, keeps its own bounds.
+     * With our keyboard a tap must be a click at once: a field that takes the focus by touch spends
+     * the first tap on that, and the focus alone would bring the system keyboard up. Looked at on each
+     * layout of the window, since the glasses change between 2D and 3D under a living screen and the
+     * field, drawn into one half of the pair, keeps its own bounds.
      */
     private fun followScreen(field: EditText) {
         val follow = ViewTreeObserver.OnGlobalLayoutListener {
-            val pair = Sbs3dDialog.isUltraWide(field.context)
-            if (field.isFocusableInTouchMode == pair) field.isFocusableInTouchMode = !pair
-            field.showSoftInputOnFocus = !pair
+            val own = Typing.needsOwnKeyboard(field.context)
+            if (field.isFocusableInTouchMode == own) field.isFocusableInTouchMode = !own
+            field.showSoftInputOnFocus = !own
         }
         field.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) = v.viewTreeObserver.addOnGlobalLayoutListener(follow)

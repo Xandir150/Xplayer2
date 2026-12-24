@@ -203,9 +203,7 @@ class GlassesController(private val appContext: Context) {
     // from the host and breaks the picture (mode conflict, one-eye, black). On such hosts the
     // controller stays passive and the app runs as a plain player; the host handles the glasses + 3D.
     // (A phone is never branded XREAL, so the normal phone + USB-glasses path is unaffected.)
-    private val hostDrivesGlasses: Boolean =
-        Build.MANUFACTURER.equals("XREAL", ignoreCase = true) ||
-            Build.BRAND.equals("XREAL", ignoreCase = true)
+    private val hostDrivesGlasses: Boolean = isXrealHost()
 
     @SuppressLint("UnspecifiedRegisterReceiverFlag")
     fun register() {

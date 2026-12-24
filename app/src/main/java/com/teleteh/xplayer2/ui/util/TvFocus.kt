@@ -2,6 +2,7 @@ package com.teleteh.xplayer2.ui.util
 
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -28,8 +29,22 @@ object TvFocus {
     fun isTelevision(context: android.content.Context): Boolean {
         val ui = context.getSystemService(android.content.Context.UI_MODE_SERVICE) as? android.app.UiModeManager
         return ui?.currentModeType == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION ||
-            !context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN)
+            !hasTouchscreen(context)
     }
+
+    /** A screen of the device's own to touch. */
+    fun hasTouchscreen(context: android.content.Context): Boolean = hasTouchscreen(
+        context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN),
+        InputDevice.getDeviceIds().map { InputDevice.getDevice(it)?.sources ?: 0 }
+    )
+
+    /**
+     * The XREAL Beam declares a touch screen and has none: no input device of it is one. The
+     * configuration is not asked, since for a window on a plugged-in monitor it can say "no touch"
+     * on any phone.
+     */
+    internal fun hasTouchscreen(declared: Boolean, sources: List<Int>): Boolean =
+        declared && sources.any { it and InputDevice.SOURCE_TOUCHSCREEN == InputDevice.SOURCE_TOUCHSCREEN }
 
     /** Return null for normal spatial navigation, including between rows of the same list. */
     internal fun upTarget(page: View, focused: View, activeTab: View): View? {

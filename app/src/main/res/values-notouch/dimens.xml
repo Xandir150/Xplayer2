@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- The library shrinks a tab's label to 12sp for good once a narrow measure pass wraps it,
+         so on the wide screen of the glasses NETWORK and PC-MIRROR were smaller than RECENT and
+         FILES. A screen without touch keeps one size; with touch the library's stays. -->
+    <dimen name="design_tab_text_size_2line" tools:override="true">14sp</dimen>
+</resources>

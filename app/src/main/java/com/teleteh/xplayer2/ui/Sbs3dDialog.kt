@@ -28,6 +28,7 @@ import com.teleteh.xplayer2.ui.sheet.ChoiceSheet
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.teleteh.xplayer2.ui.util.TvFocus
+import com.teleteh.xplayer2.ui.util.Typing
 import com.teleteh.xplayer2.ui.util.showKeepingBarsHidden
 import java.lang.ref.WeakReference
 
@@ -152,7 +153,8 @@ object Sbs3dDialog {
             // A sheet has no buttons: a swipe, Back and a tap outside are its "Cancel".
             items != null && view == null && message == null && positive == null &&
                 negative?.second == null -> showSheet()
-            mirrored -> {
+            // The drawn keyboard lives in this card, so a form that needs it comes here in 2D as well.
+            mirrored || (view?.let(::hasEditText) == true && Typing.systemKeyboardIgnoresKeys(context)) -> {
                 // Above the keyboard drawn into the card, a long form has to scroll.
                 if (formSheet) {
                     view = FormScrollView(context).apply { addView(view) }
@@ -333,8 +335,9 @@ object Sbs3dDialog {
             positive?.let { button(it, DialogInterface.BUTTON_POSITIVE) }
             if (!typing && buttons.childCount > 0) card.addView(buttons, LinearLayout.LayoutParams(-1, -2))
 
-            // One eye is half the screen: size the card against that, not the full width.
-            val eyeWidth = dm.widthPixels / 2
+            // In 3D one eye is half the screen: size the card against that. A form that is here for
+            // the drawn keyboard alone has the whole screen.
+            val eyeWidth = if (mirrored) dm.widthPixels / 2 else dm.widthPixels
             val frame = FrameLayout(context).apply {
                 setOnClickListener { dialog.cancel() }
                 isFocusable = false
@@ -348,7 +351,7 @@ object Sbs3dDialog {
                 )
             )
             val mirror = SbsMirrorLayout(context)
-            mirror.forceMirror = true
+            mirror.forceMirror = mirrored
             mirror.addView(frame)
             mirror.attachOverlay()
             dialog.setContentView(mirror, ViewGroup.LayoutParams(-1, -1))

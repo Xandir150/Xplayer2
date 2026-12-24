@@ -28,7 +28,7 @@ class SbsKeyboard(context: Context) : LinearLayout(context) {
     private enum class Page(val rows: List<String>) {
         EN(listOf("1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm")),
         RU(listOf("1234567890", "йцукенгшщзх", "фывапролджэ", "ячсмитьбю")),
-        SYM(listOf("1234567890", "@#$%&*-+=/", "()[]{}<>_\\", ".,:;!?'\"~"));
+        SYM(listOf("1234567890", "@#$%&*-+=/^", "()[]{}<>_\\|", ".,:;!?'\"~`"));
     }
 
     private var page = Page.EN

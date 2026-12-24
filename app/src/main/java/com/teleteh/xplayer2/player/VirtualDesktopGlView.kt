@@ -14,6 +14,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.nio.ShortBuffer
+import com.teleteh.xplayer2.data.glasses.isXrealBeam
 import javax.microedition.khronos.egl.EGL10
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.egl.EGLDisplay
@@ -60,7 +61,7 @@ class VirtualDesktopGlView @JvmOverloads constructor(
 
     private val renderer: DesktopRenderer
 
-    /** Bits per colour channel of the chosen framebuffer: 10 (RGBA1010102) where supported, else 8. */
+    /** Bits per colour channel of the chosen framebuffer: 10 (RGBA1010102) where it helps, else 8. */
     private var fbBitsPerChannel = 8
 
     /** `[yaw, pitch, roll]` degrees, or null when head tracking isn't available right now. */
@@ -104,7 +105,9 @@ class VirtualDesktopGlView @JvmOverloads constructor(
                     }
                     return cfgs[0]
                 }
-                choose(10, 10, 10, 2)?.let { fbBitsPerChannel = 10; return it }
+                // Not on the XREAL Beam: its display hardware cannot show a 10-bit surface itself,
+                // the GPU has to compose it, and film frames then stay a refresh too long.
+                if (!isXrealBeam(context)) choose(10, 10, 10, 2)?.let { fbBitsPerChannel = 10; return it }
                 fbBitsPerChannel = 8
                 return choose(8, 8, 8, 8)
                     ?: throw IllegalStateException("No suitable RGBA8888 EGL config")

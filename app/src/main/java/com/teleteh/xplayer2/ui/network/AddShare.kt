@@ -17,6 +17,7 @@ import com.teleteh.xplayer2.data.network.NetworkItem
 import com.teleteh.xplayer2.data.network.SmbCredentials
 import com.teleteh.xplayer2.data.network.SmbStorage
 import com.teleteh.xplayer2.ui.Sbs3dDialog
+import com.teleteh.xplayer2.ui.util.Typing
 
 /**
  * A typed address of a network folder as the app keeps it (`smb://server/share`), or null when it
@@ -106,7 +107,7 @@ internal fun showAddShare(context: Context, storage: SmbStorage, added: (address
     val domain = form.findViewById<EditText>(R.id.etShareDomain)
     val error = form.findViewById<TextView>(R.id.tvShareError)
 
-    if (Sbs3dDialog.isUltraWide(context)) layWide(form as LinearLayout)
+    if (Typing.needsOwnKeyboard(context)) layWide(form as LinearLayout)
 
     var signsIn = false
     fun choose(withLogin: Boolean) {

@@ -84,6 +84,7 @@ import android.util.TypedValue
 import com.google.android.material.button.MaterialButton
 import com.teleteh.xplayer2.MainActivity
 import com.teleteh.xplayer2.R
+import com.teleteh.xplayer2.data.glasses.isXrealHost
 import com.teleteh.xplayer2.data.FramePolicy
 import com.teleteh.xplayer2.data.OpenedFilm
 import com.teleteh.xplayer2.data.PlaybackProgress
@@ -2440,12 +2441,13 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PcLinkSession
     /** Kept so that it does not outlive the film it lists, or this activity. */
     /**
      * A list over the film. A box that feeds a side-by-side picture to an ordinary 16:9 screen needs
-     * it once per eye as well. A phone in the hand does not.
+     * it once per eye as well. A phone in the hand does not, and neither does an XREAL host: its
+     * glasses split the screen only when it is twice as wide, which the first test catches.
      */
     private fun playerSheet(title: String) = ChoiceSheet(
         this, title,
         mirrored = Sbs3dDialog.isUltraWide(this) ||
-            (getStereoSbs() && com.teleteh.xplayer2.ui.util.TvFocus.isTelevision(this)),
+            (getStereoSbs() && !isXrealHost() && com.teleteh.xplayer2.ui.util.TvFocus.isTelevision(this)),
     )
 
     private fun showMenuSheet(sheet: ChoiceSheet) {
