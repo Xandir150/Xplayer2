@@ -346,12 +346,11 @@
 
     <!-- Yandex Disk public-link browser -->
     <string name="yadisk_title">Яндекс Диск</string>
-    <string name="yadisk_empty">Здесь нет видео</string>
+    <string name="folder_empty">Здесь нет видео</string>
     <string name="yadisk_error">Не удалось открыть ссылку Яндекс Диска</string>
 
     <!-- Mail.ru Cloud public-link browser -->
     <string name="mailru_title">Облако Mail.ru</string>
-    <string name="mailru_empty">Здесь нет видео</string>
     <string name="mailru_error">Не удалось открыть ссылку Облака Mail.ru</string>
 
     <!-- XREAL One glasses control (Glasses tab) -->

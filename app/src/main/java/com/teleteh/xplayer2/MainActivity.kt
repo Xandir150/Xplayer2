@@ -180,8 +180,10 @@ class MainActivity : AppCompatActivity() {
                 // The mediator recreates the strip when the Glasses page appears or disappears.
                 setupTvTab(tab.view) { tab.select() }
             }.attach()
-            keepTvFocusOnPage(viewPager)
+            prepareTvPages()
         }
+        // Touch screen or not: a phone may have a keyboard or a remote as well.
+        keepFocusOnPage(viewPager)
 
         // The Glasses tab exists only while the glasses answer on their control channel.
         val xrealOne = XrealOneController.get(this)
@@ -314,7 +316,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     // --- Android TV / D-pad keyboard navigation ---
-    private fun keepTvFocusOnPage(pager: ViewPager2) {
+    private fun keepFocusOnPage(pager: ViewPager2) {
         pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) = TvFocus.keepOnPage(pager, position)
         })
@@ -324,6 +326,9 @@ class MainActivity : AppCompatActivity() {
                 override fun onChildViewDetachedFromWindow(view: View) = Unit
             },
         )
+    }
+
+    private fun prepareTvPages() {
         supportFragmentManager.registerFragmentLifecycleCallbacks(
             object : FragmentManager.FragmentLifecycleCallbacks() {
                 override fun onFragmentViewCreated(fm: FragmentManager, f: Fragment, v: View, state: Bundle?) {

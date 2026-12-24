@@ -76,6 +76,15 @@ class NetworkRowsTest {
     }
 
     @Test
+    fun `a folder with nothing but the way back says that it is empty`() {
+        val empty = NetworkRow.Note(R.string.folder_empty)
+        assertEquals(empty, folderRows(listOf(NetworkItem.SmbUp("Films"))).last())
+        assertEquals(empty, folderRows(listOf(NetworkItem.DlnaUp("Films"))).last())
+        val film = NetworkItem.SmbEntryItem("Film.mkv", "smb://nas/Films/Film.mkv", false, 1)
+        assertFalse(empty in folderRows(listOf(NetworkItem.SmbUp("Films"), film)))
+    }
+
+    @Test
     fun `silence is unreachable, an answer that refuses is not`() {
         assertTrue(isUnreachable(SocketTimeoutException()))
         assertTrue(isUnreachable(IOException("wrapped", ConnectException())))

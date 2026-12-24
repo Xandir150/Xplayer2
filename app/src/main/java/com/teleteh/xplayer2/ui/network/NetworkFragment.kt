@@ -18,6 +18,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.annotation.StringRes
 import androidx.core.net.toUri
 import androidx.core.view.updatePadding
 import androidx.fragment.app.Fragment
@@ -534,7 +535,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
         dlnaFolders.clear()
     }
 
-    /** A vertical form of labelled text fields; returns the container and the fields in order. */
+    /** A vertical form of text fields that look as on the sheet for a new folder; the fields in order. */
     private fun smbForm(vararg specs: Pair<Int, Int>): Pair<View, List<EditText>> {
         val ctx = requireContext()
         val pad = (16 * resources.displayMetrics.density).toInt()
@@ -543,23 +544,27 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
             setPadding(pad, pad / 2, pad, 0)
         }
         val fields = specs.map { (hint, type) ->
-            EditText(ctx).apply {
-                setHint(hint)
-                inputType = type
-                setSingleLine()
-                container.addView(this)
+            formField(ctx, hint, type).also {
+                val place = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+                place.topMargin = (10 * resources.displayMetrics.density).toInt()
+                container.addView(it, place)
             }
         }
+        // "Next" on the last field would lead back to the first.
+        fields.last().run { imeOptions = imeOptions and EditorInfo.IME_MASK_ACTION.inv() or EditorInfo.IME_ACTION_DONE }
         return android.widget.ScrollView(ctx).apply { addView(container) } to fields
     }
 
     /** Dismissal abandons the proposed destination. A new navigation also closes this prompt. */
     private suspend fun promptSmbLogin(host: String): Boolean = suspendCancellableCoroutine { reply ->
         val text = InputType.TYPE_CLASS_TEXT
+        val name = text or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         val (form, f) = smbForm(
-            R.string.network_smb_user to text,
+            R.string.network_smb_user to name,
             R.string.network_smb_password to (text or InputType.TYPE_TEXT_VARIATION_PASSWORD),
-            R.string.network_smb_domain to text,
+            R.string.network_smb_domain to name,
         )
         val saved = smbStorage.credentialsFor(host)
         f[0].setText(saved.user)
@@ -1070,3 +1075,13 @@ internal fun mergeServer(
     known[i] = merged
     return true
 }
+
+/** A one-line field with the look of the app's forms. */
+internal fun formField(context: Context, @StringRes hint: Int, type: Int): EditText =
+    EditText(context, null, 0, R.style.Widget_XPlayer_FormField).apply {
+        setHint(hint)
+        // The style makes it one line. setSingleLine() after the type would show a password as it is typed.
+        val font = typeface
+        inputType = type
+        typeface = font // a password brings a font of its own, for the hint too
+    }

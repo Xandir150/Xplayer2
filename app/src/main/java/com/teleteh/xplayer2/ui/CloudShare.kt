@@ -17,8 +17,8 @@ internal enum class CloudService(
     @StringRes val empty: Int,
     @StringRes val error: Int,
 ) {
-    YANDEX_DISK(WebSourceType.YADISK_FOLDER, R.string.yadisk_title, R.string.yadisk_empty, R.string.yadisk_error),
-    MAIL_RU(WebSourceType.MAILRU_FOLDER, R.string.mailru_title, R.string.mailru_empty, R.string.mailru_error),
+    YANDEX_DISK(WebSourceType.YADISK_FOLDER, R.string.yadisk_title, R.string.folder_empty, R.string.yadisk_error),
+    MAIL_RU(WebSourceType.MAILRU_FOLDER, R.string.mailru_title, R.string.folder_empty, R.string.mailru_error),
 }
 
 /**

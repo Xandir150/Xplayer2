@@ -316,11 +316,10 @@
     <string name="remote_button_page_hint">タップ — 再生 / 一時停止\nスワイプか2回タップ ⇆ — ±10秒</string>
 
     <string name="yadisk_title">Yandex Disk</string>
-    <string name="yadisk_empty">動画はありません</string>
+    <string name="folder_empty">動画はありません</string>
     <string name="yadisk_error">このYandex Diskのリンクを開けませんでした</string>
 
     <string name="mailru_title">Mail.ru Cloud</string>
-    <string name="mailru_empty">動画はありません</string>
     <string name="mailru_error">このMail.ru Cloudのリンクを開けませんでした</string>
 
     <!-- XREAL One glasses control -->
