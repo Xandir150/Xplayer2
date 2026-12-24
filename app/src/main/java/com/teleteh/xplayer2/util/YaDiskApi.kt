@@ -8,7 +8,6 @@ import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
-import java.net.URL
 import java.net.URLEncoder
 
 /**
@@ -77,7 +76,7 @@ object YaDiskApi {
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
     private fun httpGetJson(urlStr: String): JSONObject? = try {
-        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+        val conn = CloudHttp.open(urlStr).apply {
             requestMethod = "GET"
             connectTimeout = 15000
             readTimeout = 20000
@@ -237,7 +236,7 @@ object YaDiskApi {
     private data class PageResult(val body: String, val cookies: String)
 
     private fun httpGetText(urlStr: String): PageResult? = try {
-        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+        val conn = CloudHttp.open(urlStr).apply {
             requestMethod = "GET"
             connectTimeout = 15000; readTimeout = 20000
             instanceFollowRedirects = true
@@ -256,7 +255,7 @@ object YaDiskApi {
     }
 
     private fun httpPostJson(urlStr: String, body: String, referer: String, cookies: String): JSONObject? = try {
-        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+        val conn = CloudHttp.open(urlStr).apply {
             requestMethod = "POST"
             connectTimeout = 15000; readTimeout = 20000
             doOutput = true

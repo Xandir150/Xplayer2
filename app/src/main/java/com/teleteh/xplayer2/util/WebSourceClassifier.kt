@@ -6,9 +6,10 @@ import android.net.Uri
 import com.teleteh.xplayer2.data.network.WebSourceStore
 import com.teleteh.xplayer2.data.network.WebSourceType
 import com.teleteh.xplayer2.player.PlayerActivity
-import com.teleteh.xplayer2.ui.MailCloudActivity
+import com.teleteh.xplayer2.ui.CloudFolderActivity
+import com.teleteh.xplayer2.ui.CloudPlace
+import com.teleteh.xplayer2.ui.CloudService
 import com.teleteh.xplayer2.ui.VkClubActivity
-import com.teleteh.xplayer2.ui.YaDiskActivity
 
 /**
  * Single place that decides what a pasted/shared link is and where it should go — used by both the
@@ -18,7 +19,7 @@ import com.teleteh.xplayer2.ui.YaDiskActivity
  * Containers (a folder or a video list — never a single video) are REMEMBERED in [WebSourceStore]
  * so they reappear as a row in the Sources tab; single videos and direct files are not (Recent
  * already covers replaying those). YaDisk is special: a public link can be a folder OR a single
- * file, and only the folder should be remembered — so we hand every YaDisk link to [YaDiskActivity]
+ * file, and only the folder should be remembered — so we hand every YaDisk link to [CloudFolderActivity]
  * and let it persist the source itself once it has confirmed the link lists a folder.
  */
 object WebSourceClassifier {
@@ -33,10 +34,10 @@ object WebSourceClassifier {
         /** A single VK video `/video<owner>_<id>` — NOT remembered (plays in the player). */
         object VkVideo : Kind()
 
-        /** A Yandex Disk public link (folder OR file) — routed to [YaDiskActivity]. */
+        /** A Yandex Disk public link (folder OR file) — routed to [CloudFolderActivity]. */
         data class YaDisk(val publicKey: String) : Kind()
 
-        /** A Mail.ru Cloud public link (folder OR file) — routed to [MailCloudActivity]. */
+        /** A Mail.ru Cloud public link (folder OR file) — routed to [CloudFolderActivity]. */
         data class MailCloud(val weblink: String, val rawUrl: String) : Kind()
 
         /** Anything else (direct file/HLS, unknown host) — handled the old way by the caller. */
@@ -87,10 +88,18 @@ object WebSourceClassifier {
         s.isNotEmpty() && (s.toLongOrNull() != null)
 
     /**
+     * The screen of a saved cloud folder: it is already remembered, so nothing is saved again.
+     * Null for the other kinds of source.
+     */
+    fun savedFolderIntent(context: Context, type: WebSourceType, url: String): Intent? =
+        CloudService.entries.firstOrNull { it.source == type }
+            ?.let { CloudFolderActivity.intentFor(context, CloudPlace(it, url)) }
+
+    /**
      * Build the Intent that opens [kind], and (for the remembered container kinds) persist it to
      * [WebSourceStore] first so it shows up in the Sources tab next time. Returns null for
      * [Kind.Other] and [Kind.VkVideo] — the caller plays those as it does today. YaDisk is routed
-     * here but persisted later, by [YaDiskActivity], once it confirms the link is a folder.
+     * here but persisted later, by [CloudFolderActivity], once it confirms the link is a folder.
      */
     fun openIntent(context: Context, rawUrl: String, kind: Kind): Intent? {
         val url = rawUrl.trim()
@@ -111,16 +120,13 @@ object WebSourceClassifier {
                     putExtra(VkClubActivity.EXTRA_REMEMBER_URL, url)
                 }
             }
-            is Kind.YaDisk -> Intent(context, YaDiskActivity::class.java).apply {
-                putExtra(YaDiskActivity.EXTRA_PUBLIC_KEY, kind.publicKey)
-                // Tell the browser the original link so it can remember the folder once confirmed.
-                putExtra(YaDiskActivity.EXTRA_REMEMBER_URL, kind.publicKey)
-            }
-            is Kind.MailCloud -> Intent(context, MailCloudActivity::class.java).apply {
-                putExtra(MailCloudActivity.EXTRA_PUBLIC_KEY, kind.weblink)
-                // The original share URL is what we remember (once the listing confirms it's a folder).
-                putExtra(MailCloudActivity.EXTRA_REMEMBER_URL, kind.rawUrl)
-            }
+            // The original link is what is remembered, once the listing confirms it is a folder.
+            is Kind.YaDisk -> CloudFolderActivity.intentFor(
+                context, CloudPlace(CloudService.YANDEX_DISK, kind.publicKey), rememberUrl = kind.publicKey,
+            )
+            is Kind.MailCloud -> CloudFolderActivity.intentFor(
+                context, CloudPlace(CloudService.MAIL_RU, kind.weblink), rememberUrl = kind.rawUrl,
+            )
             Kind.VkVideo, Kind.Other -> null
         }
     }
