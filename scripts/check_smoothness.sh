@@ -23,6 +23,8 @@ pc_steps() {
 before=$(counts)
 [ -n "$before" ] || { echo "No player of $package is open."; exit 2; }
 pc_before=$(pc_steps)
+# The length of a refresh, in nanoseconds: the steps of a film are whole numbers of them.
+refresh=$(adb shell dumpsys SurfaceFlinger --latency | head -1 | tr -d '\r')
 adb shell "dumpsys SurfaceFlinger --timestats -disable -clear -enable" >/dev/null
 sleep "$seconds"
 stats=$(adb shell "dumpsys SurfaceFlinger --timestats -dump" | tr -d '\r')
@@ -31,7 +33,7 @@ after=$(counts)
 pc_after=$(pc_steps)
 [ -n "$after" ] || { echo "The player closed during the check."; exit 2; }
 
-STATS=$stats PC_BEFORE=$pc_before PC_AFTER=$pc_after python3 - "$mode" "$seconds" $before $after <<'P'
+REFRESH=$refresh STATS=$stats PC_BEFORE=$pc_before PC_AFTER=$pc_after python3 - "$mode" "$seconds" $before $after <<'P'
 import datetime, os, re, sys
 mode, seconds = sys.argv[1], float(sys.argv[2])
 b, a = [int(x) for x in sys.argv[3:7]], [int(x) for x in sys.argv[7:11]]
@@ -41,7 +43,8 @@ released, drawn, late, uneven = (y - x for x, y in zip(b, a))
 layers = {}
 for block in os.environ['STATS'].split('layerName = ')[1:]:
     name = block.split('\n', 1)[0]
-    if 'SurfaceView[' not in name: continue
+    # "SurfaceView[name]" from Android 12, "SurfaceView - name" before it.
+    if 'SurfaceView' not in name: continue
     layer = layers.setdefault(name, [0, 0, {}])
     layer[0] += int(re.search(r'totalFrames = (\d+)', block)[1])
     layer[1] += int(re.search(r'droppedFrames = (\d+)', block)[1])
@@ -86,10 +89,14 @@ if mode == 'film':
     elif total > released * 1.2:
         print('--   uneven steps: not known, 2D→3D redraws the picture between the film\'s frames')
     else:
-        # 30 fps at 60 Hz has one length of step, 24 fps the two around 42 ms: 33 and 50.
-        exact = {g for g in hist if abs(g - step) <= 2}
-        below, above = max((g for g in hist if g < step), default=0), min((g for g in hist if g > step), default=0)
-        even = exact or {g for g in hist if abs(g - below) <= 1 or abs(g - above) <= 1}
+        # A step is the whole number of refreshes below or above the film's own: 33 and 44 ms for
+        # 24 fps at 90 Hz, 33 and 50 at 60 Hz, 42 alone at 72 Hz. The display reports a length as
+        # the next of its own marks, two or four ms apart, hence the 2 ms either way.
+        refresh = int(os.environ.get('REFRESH') or 0) / 1e6
+        if not 4 <= refresh <= 42: sys.exit('The length of a refresh is not known.')
+        whole = step / refresh
+        lengths = {round(whole)} if abs(whole - round(whole)) < 0.05 else {int(whole), int(whole) + 1}
+        even = {g for g in hist if any(abs(g - n * refresh) <= 2 for n in lengths)}
         check('uneven steps', 1 - sum(hist[g] for g in even) / sum(hist.values()), 0.02)
 sys.exit(0 if ok else 1)
 P

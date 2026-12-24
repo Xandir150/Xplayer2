@@ -41,6 +41,8 @@
 - "Auto" picture format keeps the shape of the film; it no longer stretches it over the screen.
 - 3D with square or upright pictures is no longer shown twice too wide, and the "Shift" switch no
   longer squeezes over-under films.
+- On XREAL Beam the app is now driven by its buttons, with a clear frame around the choice, and 3D
+  films run more evenly.
 - After a list closes, the focus is back on the button that opened it. The "More" panel has a
   button for the 2D→3D depth.
 - Text in 3D forms can be typed with a remote: press OK on a field.
