@@ -2174,7 +2174,7 @@ class PcLinkClient(
         private const val VIDEO_READ_TIMEOUT_MS = 1000
         private const val WRITER_TICK_MS = 200L
 
-        private const val UDP_RECEIVE_BUFFER = 4 * 1024 * 1024
+        private const val UDP_RECEIVE_BUFFER = 1024 * 1024
         private const val UDP_LOOK_MS = 200L
         private const val UDP_RETRY_MS = 200L
 

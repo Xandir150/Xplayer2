@@ -203,6 +203,25 @@ class PcLinkUdpTest {
     }
 
     @Test
+    fun anIdrOfWhichSomethingCameIsWaitedForUntilThePcMaySendAnother() {
+        fun idr(frame: Long) = cut(PcLinkProtocol.FLAG_IDR, frame, frame, payload(frame, 2 * PcLinkUdp.PART_LEN))
+        media(0, idr(0)[0])
+        media(0, cut(0, 1, 1, payload(1, 10))[0])
+        assertNull(client.nextPicture(499_000))
+        assertFalse(reports(499_000).last().needsIdr)
+        media(499_000, idr(0)[1])
+        assertEquals(listOf(0L, 1L), generateSequence { client.nextPicture(499_000) }.map { it.ptsUs }.toList())
+        // And the same while one is needed.
+        media(500_000, cut(0, 3, 3, payload(3, 10))[0])
+        assertNull(client.nextPicture(650_000))
+        media(650_000, idr(4)[0])
+        media(650_000, cut(0, 5, 5, payload(5, 10))[0])
+        assertNull(client.nextPicture(1_149_000))
+        media(1_149_000, idr(4)[1])
+        assertEquals(4L, client.nextPicture(1_149_000)!!.ptsUs)
+    }
+
+    @Test
     fun aWholeIdrDoesNotWaitForWhatIsBeforeIt() {
         media(0, cut(PcLinkProtocol.FLAG_IDR, 3, 3, payload(3, 10))[0])
         assertEquals(3L, client.nextPicture(0)!!.ptsUs)

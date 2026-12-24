@@ -402,7 +402,7 @@ class PcLinkUdpClient(downKey: ByteArray, upKey: ByteArray, id: Long, private va
     fun nextPicture(nowUs: Long): PcVideoFrame? {
         if (!needsIdr) {
             if (pictures.first?.isWhole == true) return handOnPicture()
-            if (pictures.isLate(nowUs, PICTURE_WAIT_US)) {
+            if (isPictureLate(nowUs)) {
                 pictures.skipTo(pictures.next + 1)
                 needsIdr = true
             }
@@ -417,11 +417,14 @@ class PcLinkUdpClient(downKey: ByteArray, upKey: ByteArray, id: Long, private va
         while (needsIdr) {
             val first = pictures.first ?: break
             val useless = first.have != null && !first.isIdr
-            if (!useless && !pictures.isLate(nowUs, PICTURE_WAIT_US)) break
+            if (!useless && !isPictureLate(nowUs)) break
             pictures.skipTo(pictures.next + 1)
         }
         return null
     }
+
+    private fun isPictureLate(nowUs: Long) =
+        pictures.isLate(nowUs, if (pictures.first?.isIdr == true) IDR_WAIT_US else PICTURE_WAIT_US)
 
     private fun handOnPicture(): PcVideoFrame? {
         reportNow = true
@@ -480,6 +483,9 @@ class PcLinkUdpClient(downKey: ByteArray, upKey: ByteArray, id: Long, private va
 
         /** An incomplete picture is given up so long after later packets came. */
         const val PICTURE_WAIT_US = 150_000L
+
+        /** An IDR of which something came: the PC sends another one only after this long. */
+        const val IDR_WAIT_US = 500_000L
 
         /** The round trip to count with before the first answer, and the least to believe. */
         const val FIRST_RTT_US = 20_000L
