@@ -11,6 +11,9 @@ import android.view.Display
 import android.view.LayoutInflater
 import android.view.Surface
 import android.os.Build
+import android.view.InputEvent
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.TextView
@@ -283,6 +286,15 @@ class ExternalPlayerPresentation(
                 )
         }
     }
+
+    /** Takes a game controller's event, should this window ever have the keys instead of the phone's screens. */
+    var onGamePad: (InputEvent) -> Boolean = { false }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        onGamePad(event) || super.dispatchKeyEvent(event)
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
+        onGamePad(event) || super.dispatchGenericMotionEvent(event)
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)

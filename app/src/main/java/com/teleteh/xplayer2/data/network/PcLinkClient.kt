@@ -228,6 +228,9 @@ sealed class PcControlMessage {
     /** The PC's own figures for the stream (§2.21), about once a second while video flows. */
     data class Stats(val stats: PcStreamStats) : PcControlMessage()
 
+    /** The motors of game controller [i], 0..255 each. It holds until the next one, a second at most. */
+    data class PadRumble(val i: Int, val low: Int, val high: Int) : PcControlMessage()
+
     /** Whether the PC sends less than full quality because of the link. After each connect and on a change. */
     data class Link(val low: Boolean) : PcControlMessage()
 
@@ -473,6 +476,7 @@ object PcLinkProtocol {
                 ?: PcControlMessage.Unknown
             "stats" -> PcLinkDepthProtocol.parseStats(obj)?.let { PcControlMessage.Stats(it) }
                 ?: PcControlMessage.Unknown
+            "pad_rumble" -> parsePadRumble(obj) ?: PcControlMessage.Unknown
             // Its optional `reason` says why, which the sign in the glasses has no words for.
             "link" -> when (obj.opt("quality")) {
                 "low" -> PcControlMessage.Link(low = true)
@@ -481,6 +485,13 @@ object PcLinkProtocol {
             }
             else -> PcControlMessage.Unknown
         }
+    }
+
+    private fun parsePadRumble(obj: JSONObject): PcControlMessage.PadRumble? {
+        fun byte(name: String): Int? = (obj.opt(name) as? Int)?.takeIf { it in 0..255 }
+        return PcControlMessage.PadRumble(
+            byte("i") ?: return null, byte("lo") ?: return null, byte("hi") ?: return null
+        )
     }
 
     /**
@@ -1159,6 +1170,9 @@ class PcLinkClient(
      */
     val depth = PcLinkDepthSender(wake = { writerWake.trySend(Unit) })
 
+    /** The game controllers of this phone. Kept over a reconnect, as they are. */
+    val pads = PcLinkPads(wake = { writerWake.trySend(Unit) })
+
     /**
      * The last `depth` the server sent this session, or null before the first one — which is also
      * the answer against a server built before §2.20, and means "no sliders". Never assumed from
@@ -1462,6 +1476,7 @@ class PcLinkClient(
         inputLive = false
         inputSender?.discard()
         inputSender = null
+        pads.discard()
         inputAvailability = null
         // A new session says nothing about 3D until its own first `depth`, and the PC's numbers
         // for the old stream describe a stream that no longer exists.
@@ -1769,6 +1784,7 @@ class PcLinkClient(
                         depthState = msg.state
                         withContext(Dispatchers.Main) { listener.onDepth(msg.state) }
                     }
+                    is PcControlMessage.PadRumble -> pads.rumble(msg.i, msg.low, msg.high)
                     is PcControlMessage.Stats -> {
                         pcStats = msg.stats
                         withContext(Dispatchers.Main) { listener.onPcStats(msg.stats) }
@@ -1804,6 +1820,7 @@ class PcLinkClient(
         inputAvailability = PcInputAvailability.of(received, link.isEncrypted)
         // Never feed input to a plaintext session, whatever the config claimed.
         val offer = (inputAvailability as? PcInputAvailability.Live)?.offer
+        pads.onConfig(offer?.pads)
         if (offer == null) {
             if (inputLive) {
                 inputLive = false
@@ -1875,6 +1892,12 @@ class PcLinkClient(
                     inputActiveUntil = nowMs() + INPUT_ACTIVE_MS
                 }
             }
+            val padNews = pads.hasNews()
+            pads.drain(nowMs())?.let { batch ->
+                writeLine(output, PcLinkInputProtocol.inputLine(batch))
+                // A held button alone is repeated from the idle pace.
+                if (padNews) inputActiveUntil = nowMs() + INPUT_ACTIVE_MS
+            }
             // §2.20.3: the latest slider value, at most ten times a second. The coalescing and the
             // throttle both live in the sender; this only asks what is due now, and the sleep at
             // the bottom asks how long until the next one is.
@@ -1908,7 +1931,8 @@ class PcLinkClient(
                 // A slider value held back by its throttle is due before the idle tick would
                 // look again; sleep only until then, or the release value of a drag would land
                 // on the PC a fifth of a second after the finger left the glass.
-                val wait = depth.dueInMs(nowMs())?.coerceIn(1L, WRITER_TICK_MS) ?: WRITER_TICK_MS
+                val wait = listOfNotNull(depth.dueInMs(nowMs()), pads.dueInMs(nowMs())).minOrNull()
+                    ?.coerceIn(1L, WRITER_TICK_MS) ?: WRITER_TICK_MS
                 withTimeoutOrNull(wait) { writerWake.receive() }
             }
         }

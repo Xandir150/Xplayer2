@@ -69,6 +69,7 @@ import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
+import com.teleteh.xplayer2.ui.util.GamePad
 
 class MainActivity : AppCompatActivity() {
 
@@ -181,7 +182,10 @@ class MainActivity : AppCompatActivity() {
                 // The mediator recreates the strip when the Glasses page appears or disappears.
                 setupTvTab(tab.view) { tab.select() }
             }.attach()
-            prepareTvPages()
+        }
+        prepareForKeys()
+        if (useBottomNav) {
+            binding.root.viewTreeObserver.addOnTouchModeChangeListener { touch -> if (!touch) startOnPage() }
         }
         // Touch screen or not: a phone may have a keyboard or a remote as well.
         keepFocusOnPage(viewPager)
@@ -329,7 +333,8 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun prepareTvPages() {
+    /** For the remote of a TV, and on a phone for a keyboard or a game controller. */
+    private fun prepareForKeys() {
         supportFragmentManager.registerFragmentLifecycleCallbacks(
             object : FragmentManager.FragmentLifecycleCallbacks() {
                 override fun onFragmentViewCreated(fm: FragmentManager, f: Fragment, v: View, state: Bundle?) {
@@ -363,15 +368,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** On a TV the app opens on the last film, not on the first button of the toolbar. */
-    private var tvFocusPlaced = false
+    /** The app opens on the last film, not on the toolbar of a TV or on the bar of a phone. */
+    private var focusPlaced = false
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         // The room for the keyboard depends on whose keyboard it is.
         ViewCompat.requestApplyInsets(binding.foldBrowser)
-        if (!hasFocus || useBottomNav || tvFocusPlaced) return
-        tvFocusPlaced = true
+        if (!hasFocus || focusPlaced) return
+        focusPlaced = true
+        // On a phone [startOnPage] may take it back: a system question can cover the window at once.
+        if (useBottomNav) return startOnPage()
         // The system has given the focus to the toolbar by now. The page is laid out a frame later.
         binding.viewPager.post {
             val page = currentFragmentView()
@@ -379,7 +386,69 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** With keys or a controller on a phone: the first arrow would find the bar of an empty page. */
+    private fun startOnPage() {
+        binding.viewPager.post {
+            val page = currentFragmentView() ?: return@post
+            val placed = page.isInTouchMode || page.hasFocus() || currentFocus is android.widget.EditText
+            if (placed) return@post
+            if (hasWindowFocus()) markFirst(binding.viewPager.currentItem) else focusPlaced = false
+        }
+    }
+
+    /** L1 and R1 go from section to section, and B goes up, closes, but never leaves the app. */
+    private fun onGamePad(event: KeyEvent): Boolean {
+        if (!GamePad.sent(event)) return false
+        val first = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_BUTTON_L1 -> if (first) stepSection(-1)
+            KeyEvent.KEYCODE_BUTTON_R1 -> if (first) stepSection(1)
+            KeyEvent.KEYCODE_BUTTON_B -> {
+                // Unanswered, it becomes the Back that closes the keyboard.
+                val insets = ViewCompat.getRootWindowInsets(binding.root)
+                if (insets?.isVisible(WindowInsetsCompat.Type.ime()) == true) return false
+                if (first) {
+                    backStaysInApp = true
+                    onBackPressedDispatcher.onBackPressed()
+                    backStaysInApp = false
+                }
+            }
+            else -> return false
+        }
+        return true
+    }
+
+    private var backStaysInApp = false
+
+    private fun stepSection(way: Int) {
+        val pager = binding.viewPager
+        val page = pager.currentItem + way
+        if (page !in 0 until (pager.adapter?.itemCount ?: 0)) return
+        pager.setCurrentItem(page, false)
+        pager.post { markFirst(page) }
+    }
+
+    /** True while the marking goes to another section, and not because of a wish to type there. */
+    var isSteppingSection = false
+        private set
+
+    /** The page is laid out a frame later, and some lists fill themselves later still. */
+    private fun markFirst(page: Int, tries: Int = MARK_TRIES) {
+        val pager = binding.viewPager
+        if (isDestroyed || pager.currentItem != page) return
+        val view = currentFragmentView()
+        // Meanwhile a finger or a key has gone its own way.
+        if (tries < MARK_TRIES && view != null && (view.isInTouchMode || view.hasFocus())) return
+        isSteppingSection = true
+        // After a touch nothing would be marked.
+        if (view != null && view.isInTouchMode) view.requestFocusFromTouch()
+        val marked = view != null && focusFirstVisibleControl(view, typing = false)
+        isSteppingSection = false
+        if (!marked && tries > 0) pager.postDelayed({ markFirst(page, tries - 1) }, 50)
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (onGamePad(event)) return true
         if (!useBottomNav && event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_DPAD_UP) {
             val page = currentFragmentView()
             val focused = currentFocus
@@ -417,7 +486,8 @@ class MainActivity : AppCompatActivity() {
         return null
     }
 
-    private fun focusFirstVisibleControl(fragmentView: View): Boolean {
+    /** With [typing] a page that begins with a text field starts on it, else on what comes after. */
+    private fun focusFirstVisibleControl(fragmentView: View, typing: Boolean = true): Boolean {
         // Files starts on its first film; its button stands under the list.
         val films = fragmentView.findViewById<RecyclerView>(R.id.rvFiles)
         if (films != null && films.isShown) {
@@ -426,7 +496,8 @@ class MainActivity : AppCompatActivity() {
                 if (isActuallyFocusable(child) && child.requestFocus()) return true
             }
         }
-        listOf(R.id.etUrl, R.id.btnOpenUrl, R.id.btnOpenFile, R.id.btnHughey, R.id.btnOpenRemote).forEach { id ->
+        val fields = if (typing) listOf(R.id.etUrl, R.id.btnOpenUrl) else emptyList()
+        (fields + listOf(R.id.btnOpenFile, R.id.btnHughey, R.id.btnOpenRemote)).forEach { id ->
             val control = fragmentView.findViewById<View>(id)
             if (control != null && isActuallyFocusable(control) && control.requestFocus()) return true
         }
@@ -791,6 +862,7 @@ class MainActivity : AppCompatActivity() {
     private fun registerDoubleBackToExit() {
         onBackPressedDispatcher.addCallback(object : androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (backStaysInApp) return
                 val now = android.os.SystemClock.elapsedRealtime()
                 if (now - lastBackAt in 1..2000) {
                     finish()
@@ -972,6 +1044,9 @@ class MainActivity : AppCompatActivity() {
     companion object {
         /** Between the floating bar and the lower edge of the screen. */
         private const val BAR_GAP_DP = 12
+
+        /** How often to look for something to mark on a new page, 50 ms apart. */
+        private const val MARK_TRIES = 20
 
         /** Which page to land on — see [selectTabFromIntent]. */
         const val EXTRA_TAB = "com.teleteh.xplayer2.extra.TAB"

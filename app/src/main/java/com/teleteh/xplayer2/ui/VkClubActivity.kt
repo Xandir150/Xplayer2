@@ -218,7 +218,7 @@ class VkClubActivity : AppCompatActivity() {
         }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
-            VH(LayoutInflater.from(parent.context).inflate(R.layout.item_vk_video, parent, false).also(com.teleteh.xplayer2.ui.util.TvFocus::ringOnTv))
+            VH(LayoutInflater.from(parent.context).inflate(R.layout.item_vk_video, parent, false).also(com.teleteh.xplayer2.ui.util.TvFocus::ringForKeys))
 
         override fun getItemCount() = shown.size
 

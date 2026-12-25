@@ -239,7 +239,9 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
                 (v.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)
                     ?.hideSoftInputFromWindow(v.windowToken, 0)
             }
-            if (hasFocus && etUrl.text.isNullOrEmpty()) {
+            // Going through the sections with a controller is no wish to paste.
+            val passing = (activity as? com.teleteh.xplayer2.MainActivity)?.isSteppingSection == true
+            if (hasFocus && !passing && etUrl.text.isNullOrEmpty()) {
                 clipboardUrl()?.let { etUrl.setText(it); etUrl.setSelection(it.length) }
             }
         }

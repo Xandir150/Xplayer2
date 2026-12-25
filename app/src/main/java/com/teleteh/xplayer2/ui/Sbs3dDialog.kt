@@ -89,6 +89,7 @@ object Sbs3dDialog {
         private var checkedItem = -1
         private var positive: Pair<CharSequence, DialogInterface.OnClickListener?>? = null
         private var negative: Pair<CharSequence, DialogInterface.OnClickListener?>? = null
+        private var positiveFirst = false
         private var onCancel: DialogInterface.OnCancelListener? = null
         private var onDismiss: DialogInterface.OnDismissListener? = null
 
@@ -116,6 +117,8 @@ object Sbs3dDialog {
             apply { negative = text to l }
         fun setNegativeButton(resId: Int, l: DialogInterface.OnClickListener?) =
             setNegativeButton(context.getString(resId), l)
+        /** Keys and game controllers start on the positive button instead of the first one. */
+        fun startOnPositive() = apply { positiveFirst = true }
         fun setOnCancelListener(l: DialogInterface.OnCancelListener?) = apply { onCancel = l }
         fun setOnDismissListener(l: DialogInterface.OnDismissListener?) = apply { onDismiss = l }
 
@@ -185,7 +188,7 @@ object Sbs3dDialog {
             sheet.setOnCancelListener(onCancel)
             sheet.setOnDismissListener(onDismiss)
             TvFocus.prepareFields(form)
-            if (TvFocus.isTelevision(context)) TvFocus.applyToButtons(form)
+            TvFocus.applyToButtons(form)
             sheet.show()
             return sheet
         }
@@ -211,7 +214,7 @@ object Sbs3dDialog {
             buttons.forEach { (it as? MaterialButton)?.let(TvFocus::outline) }
             // The first arrow key after a touch finds its own way. A list has the focus by itself.
             if (items != null) return
-            val start = view?.let { firstEditText(it) } ?: buttons.firstOrNull() ?: return
+            val start = view?.let { firstEditText(it) } ?: (if (positiveFirst) buttons.lastOrNull() else buttons.firstOrNull()) ?: return
             // Posted: before the first layout a view has no size and refuses the focus.
             dialog.window?.decorView?.post { if (!start.isInTouchMode) start.requestFocus() }
         }
@@ -328,7 +331,8 @@ object Sbs3dDialog {
                     }
                 }
                 TvFocus.makeFocusableItem(btn)
-                if (firstFocus == null && keyboard == null) firstFocus = btn
+                val wanted = firstFocus == null || (positiveFirst && which == DialogInterface.BUTTON_POSITIVE)
+                if (wanted && keyboard == null) firstFocus = btn
                 buttons.addView(btn)
             }
             negative?.let { button(it, DialogInterface.BUTTON_NEGATIVE) }

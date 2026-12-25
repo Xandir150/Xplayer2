@@ -413,6 +413,7 @@ class PcLinkInputSenderTest {
         assertTrue(input.hasText)
         assertTrue("the media keys of 2.19.7 are offered too", input.hasMedia)
         assertTrue(input.wheel)
+        assertEquals(PcPadOffer(4, rumble = true), input.pads)
     }
 
     /**
@@ -461,13 +462,13 @@ class PcLinkInputSenderTest {
             )
         )
         assertEquals(
-            everything.copy(keys = listOf(PcLinkInputProtocol.KEYS_HID, PcLinkInputProtocol.KEYS_TEXT)),
+            everything.copy(keys = listOf(PcLinkInputProtocol.KEYS_HID, PcLinkInputProtocol.KEYS_TEXT), pads = null),
             parsed
         )
         assertFalse(parsed!!.hasMedia)
-        // One that lists the media keys is the whole of what this phone offers.
+        // One that lists the media keys, from before game controllers.
         assertEquals(
-            everything,
+            everything.copy(pads = null),
             PcInputOffer.parse(
                 org.json.JSONObject(
                     """{"pointer":["rel","abs"],"keys":["hid","text","media"],"wheel":true}"""

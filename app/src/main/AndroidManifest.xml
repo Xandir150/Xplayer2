@@ -94,8 +94,11 @@
                 android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
                 android:resource="@xml/usb_glasses_filter" />
         </activity>
+        <!-- Back has to reach the screens of a film and of PC Link as a key: some game controllers have
+             a button that sends it, and a film does not listen to those. On the PC it is a button of the game. -->
         <activity
             android:name=".player.PlayerActivity"
+            android:enableOnBackInvokedCallback="false"
             android:exported="true"
             android:grantUriPermissions="true"
             android:launchMode="singleTop"
@@ -300,6 +303,7 @@
         </activity>
         <activity
             android:name=".player.RemoteControlActivity"
+            android:enableOnBackInvokedCallback="false"
             android:exported="false"
             android:screenOrientation="portrait"
             android:launchMode="singleTop"
@@ -310,6 +314,7 @@
              not stack up behind the first. -->
         <activity
             android:name=".ui.pclink.PcLinkRemoteActivity"
+            android:enableOnBackInvokedCallback="false"
             android:exported="false"
             android:screenOrientation="portrait"
             android:launchMode="singleTop"

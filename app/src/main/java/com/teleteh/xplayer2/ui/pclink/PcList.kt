@@ -117,10 +117,8 @@ internal class PcListAdapter(
 
         init {
             val context = view.context
-            if (TvFocus.isTelevision(context)) {
-                connect.foreground = ContextCompat.getDrawable(context, R.drawable.pill_focus_ring)
-                TvFocus.ring(forget)
-            }
+            connect.foreground = ContextCompat.getDrawable(context, R.drawable.pill_focus_ring)
+            TvFocus.ring(forget)
             connect.setOnClickListener { pc?.let(onConnect) }
             // A finger may hit the card anywhere; the D-pad stops on the button.
             view.setOnClickListener { pc?.let(onConnect) }

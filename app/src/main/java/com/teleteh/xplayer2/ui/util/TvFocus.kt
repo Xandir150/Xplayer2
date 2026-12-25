@@ -6,6 +6,7 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
@@ -115,15 +116,52 @@ object TvFocus {
 
     /**
      * [ring] for a list row. A row takes the focus on a tap too, so on a phone the ring would stay
-     * on the last row tapped.
+     * on the last row tapped: there it is up only while keys or a game controller are used.
      */
-    fun ringOnTv(v: View) {
-        if (isTelevision(v.context)) ring(v)
+    fun ringForKeys(v: View) {
+        if (isTelevision(v.context)) return ring(v)
+        val own = v.foreground
+        fun show(touch: Boolean) {
+            if (touch) v.foreground = own else ring(v)
+        }
+        val mode = ViewTreeObserver.OnTouchModeChangeListener { show(it) }
+        v.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) {
+                show(view.isInTouchMode)
+                view.viewTreeObserver.addOnTouchModeChangeListener(mode)
+            }
+
+            override fun onViewDetachedFromWindow(view: View) {
+                view.viewTreeObserver.removeOnTouchModeChangeListener(mode)
+            }
+        })
+    }
+
+    /**
+     * Android does not look again at what a view shows when keys take over from a finger, or a
+     * finger from keys. For a view whose drawables ask whether there is one. Once is enough.
+     */
+    fun followTouchMode(v: View) {
+        if (v.getTag(R.id.tag_follows_touch) != null) return
+        v.setTag(R.id.tag_follows_touch, true)
+        val mode = ViewTreeObserver.OnTouchModeChangeListener {
+            // The state itself is the same as before, and a drawable does not look at the same one twice.
+            v.background?.state = intArrayOf()
+            v.foreground?.state = intArrayOf()
+            v.refreshDrawableState()
+        }
+        val attached = object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) = view.viewTreeObserver.addOnTouchModeChangeListener(mode)
+            override fun onViewDetachedFromWindow(view: View) =
+                view.viewTreeObserver.removeOnTouchModeChangeListener(mode)
+        }
+        v.addOnAttachStateChangeListener(attached)
+        if (v.isAttachedToWindow) attached.onViewAttachedToWindow(v)
     }
 
     /** Right leads from a row to its delete button, when it has one, and Left back to the row. */
     fun linkDeleteButton(row: View, button: View) {
-        ringOnTv(button)
+        ringForKeys(button)
         row.setOnKeyListener { _, keyCode, event ->
             event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_RIGHT &&
                 button.visibility == View.VISIBLE && button.requestFocus()
@@ -133,9 +171,9 @@ object TvFocus {
         }
     }
 
-    /** Rings on the buttons of a whole screen, on a TV only, and usable text fields everywhere. */
+    /** Rings on the buttons of a whole screen, for keys and game controllers, and usable text fields. */
     fun prepareScreen(root: View) {
-        if (isTelevision(root.context)) applyToButtons(root)
+        applyToButtons(root)
         prepareFields(root)
     }
 
@@ -185,7 +223,10 @@ object TvFocus {
     /** Recursively apply [ring] to every Button / ImageButton under [root]. */
     fun applyToButtons(root: View) {
         // A FloatingActionButton is an ImageButton; a tagged view may be neither.
-        if (root is Button || root is ImageButton || root.tag == TAG_PILL) ring(root)
+        if (root is Button || root is ImageButton || root.tag == TAG_PILL) {
+            // One that keeps the focus after a tap must not keep the ring.
+            if (root.isFocusableInTouchMode) ringForKeys(root) else ring(root)
+        }
         if (root is ViewGroup) {
             for (i in 0 until root.childCount) applyToButtons(root.getChildAt(i))
         }

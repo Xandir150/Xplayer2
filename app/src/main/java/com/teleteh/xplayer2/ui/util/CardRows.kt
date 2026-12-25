@@ -38,8 +38,8 @@ enum class CardPosition {
 private const val CARD_RADIUS_DP = 20f
 
 /**
- * Paints this view as its part of a card. On a TV the focus ring follows the same corners, so that
- * it does not cut across the rounded end of a card.
+ * Paints this view as its part of a card. The focus ring of keys and game controllers follows the
+ * same corners, so that it does not cut across the rounded end of a card.
  */
 fun View.setCardBackground(position: CardPosition) {
     val density = resources.displayMetrics.density
@@ -59,7 +59,8 @@ fun View.setCardBackground(position: CardPosition) {
             if (isInTouchMode) stateSet.filter { it != android.R.attr.state_focused }.toIntArray() else stateSet
         )
     }
-    foreground = if (TvFocus.isTelevision(context)) cardFocusRing(position) else null
+    foreground = cardFocusRing(position)
+    TvFocus.followTouchMode(this)
 }
 
 private fun View.cardFocusRing(position: CardPosition): Drawable {
@@ -72,7 +73,12 @@ private fun View.cardFocusRing(position: CardPosition): Drawable {
         val inner = position.radii(CARD_RADIUS_DP * density).map { maxOf(it, 8 * density) }
         cornerRadii = inner.toFloatArray()
     }
-    return StateListDrawable().apply {
+    return object : StateListDrawable() {
+        // Under a finger the focus means nothing, see the background.
+        override fun onStateChange(stateSet: IntArray): Boolean = super.onStateChange(
+            if (isInTouchMode) stateSet.filter { it != android.R.attr.state_focused }.toIntArray() else stateSet
+        )
+    }.apply {
         // Not behind a sheet or a dialog: the row there keeps the focus, but not the remote.
         addState(intArrayOf(android.R.attr.state_focused, android.R.attr.state_window_focused), LayerDrawable(arrayOf(ring)))
         addState(intArrayOf(), GradientDrawable().apply { setColor(Color.TRANSPARENT) })

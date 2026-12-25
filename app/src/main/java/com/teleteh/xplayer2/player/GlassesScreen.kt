@@ -285,6 +285,7 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
             }
         }
         presentation = pres
+        pres.onGamePad = { (activity as? PlayerActivity)?.onGamePad(it) == true }
         film.onPresentationChanged()
         shownOn = ext.displayId
         try {

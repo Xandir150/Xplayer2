@@ -36,7 +36,7 @@ internal class RecentFilesAdapter(
         val view = LayoutInflater.from(parent.context).inflate(R.layout.item_file_row, parent, false)
         val holder = VH(view)
         holder.picture.clipToOutline = true
-        TvFocus.ringOnTv(view)
+        TvFocus.ringForKeys(view)
         // With glasses on, the menu in them follows the row the finger is on (as on Recent).
         view.setOnTouchListener { v, event ->
             if (event.action == MotionEvent.ACTION_DOWN) {

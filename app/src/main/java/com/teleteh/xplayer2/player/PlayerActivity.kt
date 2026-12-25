@@ -79,6 +79,8 @@ import androidx.media3.ui.TrackSelectionDialogBuilder
 import androidx.media3.ui.DefaultTrackNameProvider
 import android.widget.ScrollView
 import android.util.TypedValue
+import android.view.InputEvent
+import android.view.MotionEvent
 import com.google.android.material.button.MaterialButton
 import com.teleteh.xplayer2.MainActivity
 import com.teleteh.xplayer2.R
@@ -110,6 +112,7 @@ import com.teleteh.xplayer2.ui.network.PcConnectActivity
 import com.teleteh.xplayer2.ui.pclink.PcLinkRemoteActivity
 import com.teleteh.xplayer2.ui.util.DisplayUtils
 import com.teleteh.xplayer2.BuildConfig
+import com.teleteh.xplayer2.ui.pclink.PcLinkGamepads
 import com.teleteh.xplayer2.util.VideoStreamExtractor
 import com.teleteh.xplayer2.util.redactUrl
 import com.teleteh.xplayer2.util.AutoQuality
@@ -117,6 +120,8 @@ import com.teleteh.xplayer2.util.SharedMediaUrl
 import com.teleteh.xplayer2.util.WebSourceClassifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import com.teleteh.xplayer2.ui.util.FilmPad
+import com.teleteh.xplayer2.ui.util.GamePad
 import java.nio.IntBuffer
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -775,8 +780,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
 
         // Handle system back via dispatcher to move app back to primary display
         onBackPressedDispatcher.addCallback(this) {
-            // Close the panel / controller first. With predictive back (the default for
-            // targetSdk 36) the BACK key never reaches onKeyDown, so this has to live here.
+            // Close the panel / controller first.
             val overlay = playerView.findViewById<android.widget.FrameLayout>(androidx.media3.ui.R.id.exo_overlay)
             when {
                 closePlayerActions() -> Unit
@@ -1299,7 +1303,12 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) hideSystemBars()
+        if (hasFocus) {
+            hideSystemBars()
+        } else {
+            filmPad.rest()
+            if (isPcLinkMode) gamepads.rest()
+        }
         // In split screen the focus goes to the other app while the film plays on: nothing covers it.
         foldPlayerLayout?.setCovered(!hasFocus && !isInMultiWindowMode)
     }
@@ -1313,7 +1322,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         return true
     }
 
-    /** Opened by touch, or its focused row has gone: the open menu has no focus, and an arrow means it. */
+    /** Opened by touch, or its focused row has gone: the open menu has no focus, and an arrow or OK means it. */
     private fun leadIntoOpenMenu(event: KeyEvent): Boolean {
         val menu = playerView.findViewById<View>(R.id.playerActions)
         if (!menu.isShown || menu.hasFocus()) return false
@@ -1328,9 +1337,33 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         return !isOverlayVisible && !isControllerVisible
     }
 
+    private val filmPad = FilmPad(object : FilmPad.Film {
+        override fun playOrPause() = togglePlayPause()
+        override fun wind(way: Int) = seekRelative(way * FilmPad.STEP_MS)
+        override fun leave() = navigateBackToPrimary()
+    })
+
+    /** For PC Link without the phone's remote in front, as on a TV box. */
+    private val gamepads by lazy { PcLinkGamepads(this) { PcLinkSession.pads() } }
+
+    /** A game controller plays on the PC, or it works the film. The film's open menu is a menu like any other. */
+    fun onGamePad(event: InputEvent): Boolean = when {
+        !GamePad.sent(event) -> false
+        isPcLinkMode -> if (event is KeyEvent) gamepads.onKey(event) else event is MotionEvent && gamepads.onMotion(event)
+        playerView.findViewById<View>(R.id.playerActions).isShown -> {
+            filmPad.rest()
+            !GamePad.worksInMenu(event) && !GamePad.isHome(event)
+        }
+        else -> filmPad.on(event)
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
+        onGamePad(event) || super.dispatchGenericMotionEvent(event)
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (onGamePad(event)) return true
         if (isPcLinkMode && event.action == KeyEvent.ACTION_DOWN && pcLink.wakeChips(event.keyCode)) return true
-        if (event.keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT && leadIntoOpenMenu(event)) return true
+        if (event.keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_CENTER && leadIntoOpenMenu(event)) return true
         // When the UI is hidden, swallow LEFT/RIGHT D-pad events at the dispatch stage
         // so PlayerView doesn't auto-show its controller before we get a chance to seek.
         if (!isPcLinkMode && isPlaybackUiHidden() &&
@@ -1942,6 +1975,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
     override fun onPause() {
         failureDialog.pause()
         super.onPause()
+        filmPad.rest()
+        if (isPcLinkMode) gamepads.rest()
         saveProgress()
         // A visible multi-window player and external playback can keep rendering while unfocused.
         // Phone-only playback is suspended in onStop, once its window is no longer visible.
@@ -2044,6 +2079,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
     override fun onResume() {
         super.onResume()
         failureDialog.resume(this)
+        if (isPcLinkMode) gamepads.start()
         hideSystemBars()
         // The swap-eyes switch is on the main screen and may have been flipped while this player
         // sat behind it; a renderer flag, so this costs one uniform on the next frame.
@@ -2070,6 +2106,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
 
     override fun onDestroy() {
         super.onDestroy()
+        gamepads.stop()
         menuSheet?.dismiss()
         stopStereoWatch()
         glasses.forgetModeSwitch()

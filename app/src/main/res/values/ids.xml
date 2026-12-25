@@ -3,4 +3,5 @@
     <item name="tag_bar_base" type="id" />
     <item name="tag_shown_dialog" type="id" />
     <item name="tag_undo_base" type="id" />
+    <item name="tag_follows_touch" type="id" />
 </resources>
