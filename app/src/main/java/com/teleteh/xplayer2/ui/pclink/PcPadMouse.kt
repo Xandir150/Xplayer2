@@ -29,8 +29,8 @@ internal class PcPadMouse(
     }
 
     private enum class Held(val bits: Int, val button: Int? = null, val key: Int = 0) {
-        LEFT(PcPadState.A or PcPadState.TOUCHPAD, button = PcLinkInputProtocol.BUTTON_LEFT),
-        RIGHT(PcPadState.B, button = PcLinkInputProtocol.BUTTON_RIGHT),
+        LEFT(PcPadState.A or PcPadState.TOUCHPAD or RIGHT_TRIGGER, button = PcLinkInputProtocol.BUTTON_LEFT),
+        RIGHT(PcPadState.B or LEFT_TRIGGER, button = PcLinkInputProtocol.BUTTON_RIGHT),
         ARROW_RIGHT(PcPadState.RIGHT, key = 0x4F),
         ARROW_LEFT(PcPadState.LEFT, key = 0x50),
         ARROW_DOWN(PcPadState.DOWN, key = 0x51),
@@ -40,6 +40,9 @@ internal class PcPadMouse(
     private class Pad {
         var state = PcPadState.REST
         var touch = PcPadTouch.NONE
+
+        /** The triggers that are pulled far enough for a click. */
+        var pulled = 0
 
         /** Down since before the last change, so of no meaning for what the controller is now. */
         var ignored = 0
@@ -51,8 +54,16 @@ internal class PcPadMouse(
         /** What this controller holds as a mouse. */
         val held = HashSet<Held>()
 
+        /** Its buttons and triggers now. */
+        val keys: Int get() = (state.buttons or pulled) and ignored.inv()
+
         /** What it says now. */
-        val seen: PcPadState get() = state.copy(buttons = state.buttons and ignored.inv())
+        val seen: PcPadState
+            get() = state.copy(
+                buttons = state.buttons and ignored.inv(),
+                leftTrigger = if (ignored and LEFT_TRIGGER != 0) 0 else state.leftTrigger,
+                rightTrigger = if (ignored and RIGHT_TRIGGER != 0) 0 else state.rightTrigger
+            )
 
         /** Of that, what the game hears. */
         val told: PcPadState
@@ -101,10 +112,11 @@ internal class PcPadMouse(
 
     fun update(device: Int, state: PcPadState) {
         val pad = pads.getOrPut(device, ::Pad)
-        val old = pad.seen.buttons
+        val old = pad.keys
         pad.state = state
-        pad.ignored = pad.ignored and state.buttons
-        val new = pad.seen.buttons
+        pad.pulled = pulled(RIGHT_TRIGGER, state.rightTrigger, pad) or pulled(LEFT_TRIGGER, state.leftTrigger, pad)
+        pad.ignored = pad.ignored and (state.buttons or pad.pulled)
+        val new = pad.keys
         // Only by itself: with another button it is something that a game asks for.
         if (new == PcPadState.START && old and PcPadState.START == 0 && pointer != null && !isOnly) {
             val press = Any()
@@ -128,6 +140,10 @@ internal class PcPadMouse(
         }
         game.state(device, pad.told)
     }
+
+    /** Let go only well below, or a finger that trembles would click again and again. */
+    private fun pulled(trigger: Int, value: Int, pad: Pad): Int =
+        if (value >= if (pad.pulled and trigger != 0) RELEASED else PULLED) trigger else 0
 
     fun touch(device: Int, touch: PcPadTouch) {
         val pad = pads.getOrPut(device, ::Pad)
@@ -180,7 +196,7 @@ internal class PcPadMouse(
     /** What is still held means nothing any more, on either side. */
     private fun turned(device: Int, pad: Pad) {
         pad.hold = null
-        pad.ignored = pad.state.buttons
+        pad.ignored = pad.state.buttons or pad.pulled
         pad.ignoresTouch = pad.touch != PcPadTouch.NONE
         // The game sees a controller at rest for as long as it is a mouse.
         game.state(device, if (isMouse(device)) PcPadState.REST else pad.told)
@@ -199,7 +215,7 @@ internal class PcPadMouse(
     private fun press(pad: Pad) {
         if (pointer == null) return
         for (held in Held.entries) {
-            val isDown = pad.seen.buttons and held.bits != 0
+            val isDown = pad.keys and held.bits != 0
             if (isDown == held in pad.held) continue
             if (isDown) pad.held += held else pad.held -= held
             tell(held, isDown)
@@ -263,6 +279,12 @@ internal class PcPadMouse(
     companion object {
         const val HOLD_MS = 1000L
         private const val TICK_MS = 8L
+
+        /** Beside the bits of the buttons. */
+        private const val LEFT_TRIGGER = 1 shl 20
+        private const val RIGHT_TRIGGER = 1 shl 21
+        private const val PULLED = 100
+        private const val RELEASED = 50
         private const val MOST_MS = 50L
 
         /** A resting stick is never quite at rest. */

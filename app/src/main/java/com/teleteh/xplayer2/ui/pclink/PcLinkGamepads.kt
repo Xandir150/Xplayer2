@@ -161,7 +161,10 @@ internal class PcLinkGamepads(
      * besides, which would no longer work this screen then.
      */
     fun wantsCapture(): Boolean = hears && (bound?.gives == true || bound != null && pointer() != null) &&
-        !hasMouse() && devices().any(::isTouchpad)
+        !hasMouse() && hasTouchpad()
+
+    /** Whether a controller here has one. */
+    fun hasTouchpad(): Boolean = devices().any(::isTouchpad)
 
     /** Whether a real mouse or trackpad is attached to this phone right now. */
     fun hasMouse(): Boolean = devices().any {

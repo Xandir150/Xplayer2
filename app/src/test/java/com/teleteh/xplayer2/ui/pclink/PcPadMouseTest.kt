@@ -109,6 +109,45 @@ class PcPadMouseTest {
     }
 
     @Test
+    fun `the triggers click, once for each pull`() {
+        hold()
+        for (pull in listOf(60, 99, 100, 50, 99, 200, 49, 99)) mouse.update(1, PcPadState(rightTrigger = pull))
+        assertEquals(listOf(PcInputEvent.Button(0, true), PcInputEvent.Button(0, false)), toPc())
+        mouse.update(1, PcPadState(leftTrigger = 255))
+        // Both ways to click at once are one press.
+        mouse.update(1, PcPadState(leftTrigger = 255, buttons = PcPadState.B))
+        mouse.update(1, PcPadState(buttons = PcPadState.B))
+        assertEquals(listOf(PcInputEvent.Button(1, true)), toPc())
+        mouse.rest(1)
+        assertEquals(listOf(PcInputEvent.Button(1, false)), toPc())
+        assertEquals(emptyList<Any>(), toGame().filter { it is PcPadState && it != PcPadState.REST })
+    }
+
+    @Test
+    fun `a trigger held while the PC gets its controller is not the game's`() {
+        mouse.setPointer(sender, 1920, 1080, isOnly = true)
+        mouse.update(1, PcPadState(rightTrigger = 255))
+        toGame()
+        mouse.setPointer(sender, 1920, 1080, isOnly = false)
+        mouse.update(1, PcPadState(rightTrigger = 200, leftX = 9))
+        assertEquals(listOf(PcPadState.REST, PcPadState(leftX = 9)), toGame().filterIsInstance<PcPadState>())
+        mouse.update(1, PcPadState.REST)
+        mouse.update(1, PcPadState(rightTrigger = 200))
+        assertEquals(PcPadState(rightTrigger = 200), toGame().last())
+    }
+
+    @Test
+    fun `with a pulled trigger Options is the game's`() {
+        mouse.update(1, PcPadState(rightTrigger = 255))
+        toGame()
+        val both = PcPadState(buttons = PcPadState.START, rightTrigger = 255)
+        mouse.update(1, both)
+        pass(1500)
+        assertEquals(listOf<Any>(both), toGame())
+        assertEquals(emptyList<Boolean>(), modes)
+    }
+
+    @Test
     fun `Options left over from a press of two buttons is no long press`() {
         hold()
         mouse.update(1, PcPadState(buttons = PcPadState.A or PcPadState.START))

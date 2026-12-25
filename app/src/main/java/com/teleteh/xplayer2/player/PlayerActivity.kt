@@ -113,6 +113,7 @@ import com.teleteh.xplayer2.ui.pclink.PcLinkRemoteActivity
 import com.teleteh.xplayer2.ui.util.DisplayUtils
 import com.teleteh.xplayer2.BuildConfig
 import com.teleteh.xplayer2.ui.pclink.PcLinkGamepads
+import com.teleteh.xplayer2.ui.pclink.PcPadHardware
 import com.teleteh.xplayer2.util.VideoStreamExtractor
 import com.teleteh.xplayer2.util.redactUrl
 import com.teleteh.xplayer2.util.AutoQuality
@@ -1353,7 +1354,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         val wanted = isPcLinkMode && gamepads.wantsCapture()
         // What no view takes of it comes to dispatchGenericMotionEvent, so none needs the focus.
         if (wanted == playerView.hasPointerCapture()) return
-        if (wanted) playerView.requestPointerCapture() else playerView.releasePointerCapture()
+        if (wanted) PcPadHardware.captureTouchpads(playerView) else playerView.releasePointerCapture()
     }
 
     override fun onPointerCaptureChanged(hasCapture: Boolean) {

@@ -17,14 +17,17 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.View
 import androidx.annotation.RequiresApi
 import com.teleteh.xplayer2.data.network.PcPadBattery
 import com.teleteh.xplayer2.data.network.PcPadKind
 import com.teleteh.xplayer2.data.network.PcPadMotion
 import com.teleteh.xplayer2.data.network.PcPadMotionMeter
+import com.teleteh.xplayer2.data.network.PcPadRest
 import com.teleteh.xplayer2.data.network.PcPadTouch
 import com.teleteh.xplayer2.data.network.PcPadWish
 import com.teleteh.xplayer2.ui.util.GamePad
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
 /**
@@ -111,9 +114,10 @@ internal class PcPadHardware(
     private class Sensors(
         private val manager: SensorManager,
         hz: Int,
+        rest: PcPadRest,
         private val report: (PcPadMotion) -> Unit
     ) : SensorEventListener {
-        private val meter = PcPadMotionMeter(hz)
+        private val meter = PcPadMotionMeter(hz, rest)
 
         override fun onSensorChanged(event: SensorEvent) {
             if (event.values.size < 3) return
@@ -135,6 +139,9 @@ internal class PcPadHardware(
             /** Android asks for a permission to go faster. */
             private const val SAMPLE_US = 5_000
 
+            /** What the sensors of each controller say at rest. By what stays the same when it connects again. */
+            private val rests = ConcurrentHashMap<String, PcPadRest>()
+
             /**
              * Only for the controllers whose axes are known: those of Sony have them as the PC wants
              * them, and Android hands them on as they are.
@@ -147,7 +154,7 @@ internal class PcPadHardware(
                     val manager = part.sensorManager
                     val gyroscope = manager.getDefaultSensor(Sensor.TYPE_GYROSCOPE) ?: continue
                     val accelerometer = manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: continue
-                    val sensors = Sensors(manager, hz) { report(device, it) }
+                    val sensors = Sensors(manager, hz, rests.getOrPut(part.descriptor, ::PcPadRest)) { report(device, it) }
                     val handler = Handler(Looper.myLooper() ?: return null)
                     manager.registerListener(sensors, accelerometer, SAMPLE_US, handler)
                     manager.registerListener(sensors, gyroscope, SAMPLE_US, handler)
@@ -182,6 +189,18 @@ internal class PcPadHardware(
                 .partition(::plays)
             val at = pads.indexOfFirst { it.id == pad }
             return listOf(own) + others.groupBy { it.name }.values.mapNotNull { it.getOrNull(at) }
+        }
+
+        /**
+         * The pointer captured so that a touchpad tells where the fingers are. From Android 17 on it
+         * would move a pointer otherwise, as a mouse does.
+         */
+        fun captureTouchpads(view: View) {
+            if (Build.VERSION.SDK_INT >= 37) {
+                view.requestPointerCapture(View.POINTER_CAPTURE_MODE_ABSOLUTE)
+            } else {
+                view.requestPointerCapture()
+            }
         }
 
         /** The controller that [device] is, or is a part of. */

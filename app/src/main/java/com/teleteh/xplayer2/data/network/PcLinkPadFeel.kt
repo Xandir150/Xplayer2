@@ -2,6 +2,7 @@ package com.teleteh.xplayer2.data.network
 
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /** What the PC wants of a controller until it says something else. */
 data class PcPadWish(
@@ -45,23 +46,91 @@ data class PcPadMotion(
 
 data class PcPadBattery(val percent: Int, val charging: Boolean)
 
-/** Makes the events that the PC asked for out of the many samples of a controller. One thread only. */
-class PcPadMotionMeter(hz: Int) {
+/**
+ * Finds out when a controller lies still, and what its sensors say then: a phone may hand them over
+ * without the calibration of the controller, and then one on a table seems to turn.
+ */
+class PcPadRest {
+    /** Null until the first rest. */
+    var turn: DoubleArray? = null
+        private set
+    var weight = 1000.0
+        private set
+    var isStill = false
+        private set
+
+    private var center = DoubleArray(6)
+    private var low = DoubleArray(6)
+    private var high = DoubleArray(6)
+    private var sum = DoubleArray(6)
+    private var count = 0
+    private var since = 0.0
+
+    /** Turn and force together. Two screens may hand a controller over with both still listening. */
+    @Synchronized
+    fun add(sample: DoubleArray, time: Double) {
+        if (count == 0 || time < since || time - since > 2 * WAIT_S) return restart(sample, time)
+        if (isStill) {
+            if (!sample.indices.all { abs(sample[it] - center[it]) <= spread(it) }) return restart(sample, time)
+        } else {
+            for (i in sample.indices) {
+                low[i] = minOf(low[i], sample[i])
+                high[i] = maxOf(high[i], sample[i])
+            }
+            if (!sample.indices.all { high[it] - low[it] <= spread(it) }) return restart(sample, time)
+        }
+        for (i in sample.indices) sum[i] += sample[i]
+        count++
+        if (time - since < if (isStill) 1.0 else WAIT_S) return
+        val mean = DoubleArray(6) { sum[it] / count }
+        center = if (isStill) near(center, mean) else mean
+        val length = sqrt(mean[3] * mean[3] + mean[4] * mean[4] + mean[5] * mean[5])
+        val old = turn
+        turn = mean.copyOf(3).let { if (old == null) it else near(old, it) }
+        // Nothing that is held or lies somewhere weighs less or more.
+        weight = (if (old == null) length else weight + (length - weight) / 10).coerceIn(500.0, 2000.0)
+        isStill = true
+        begin(sample, time)
+    }
+
+    /** Slowly, or a long and even turn would be taken for the rest. */
+    private fun near(old: DoubleArray, new: DoubleArray) = DoubleArray(old.size) { old[it] + (new[it] - old[it]) / 10 }
+
+    private fun restart(sample: DoubleArray, time: Double) {
+        isStill = false
+        low = sample.copyOf()
+        high = sample.copyOf()
+        begin(sample, time)
+    }
+
+    private fun begin(sample: DoubleArray, time: Double) {
+        sum = sample.copyOf()
+        count = 1
+        since = time
+    }
+
+    private companion object {
+        const val WAIT_S = 2.0
+
+        /** So close together are the samples of one that lies still. In a hand they are not. */
+        fun spread(i: Int): Double = if (i < 3) 100.0 else 40.0
+    }
+}
+
+/**
+ * Makes the events that the PC asked for out of the many samples of a controller. One thread only.
+ * [rest] outlives a pause.
+ */
+class PcPadMotionMeter(hz: Int, private val rest: PcPadRest = PcPadRest()) {
     private val interval = 1.0 / hz.coerceAtLeast(1)
     private val sum = DoubleArray(3)
     private var count = 0
     private var force: DoubleArray? = null
-    private var isSteady = true
-    private var stillSince: Double? = null
-    private var isStill = false
     private var due = Double.NEGATIVE_INFINITY
 
     /** The newest acceleration, in the units and axes of [PcPadMotion]. */
     fun force(x: Double, y: Double, z: Double) {
-        val now = doubleArrayOf(x, y, z)
-        if (!now.all(Double::isFinite)) return
-        force?.let { last -> if (now.indices.any { abs(now[it] - last[it]) >= STEADY_FORCE }) isSteady = false }
-        force = now
+        doubleArrayOf(x, y, z).let { if (it.all(Double::isFinite)) force = it }
     }
 
     /** A sample of the rotation at [time] seconds. An event if one is due. */
@@ -69,31 +138,33 @@ class PcPadMotionMeter(hz: Int) {
         val now = doubleArrayOf(x, y, z)
         val force = force ?: return null
         if (!now.all(Double::isFinite)) return null
-        val isQuiet = isSteady && now.all { abs(it) < STEADY_TURN }
-        isSteady = true
+        val wasStill = rest.isStill
+        rest.add(now + force, time)
+        val isStill = rest.isStill
+        // The stillness before it would make the start of a turn small.
+        if (wasStill && !isStill) clear()
         for (i in 0..2) sum[i] += now[i]
         count++
-        stillSince = if (isQuiet) stillSince ?: time else null
-        val wasStill = isStill
-        isStill = stillSince?.let { time - it >= STILLNESS_S } == true
         // At once when it comes to rest, and when it moves again.
         val changed = isStill != wasStill
         if (!changed && time < due) return null
         val step = if (isStill) STILL_INTERVAL_S else interval
         due = if (changed || time - due > step) time + step else due + step
-        val mean = if (isStill) listOf(0, 0, 0) else sum.map { whole(it / count) }
+        val zero = rest.turn
+        val mean = List(3) { if (isStill || zero == null) 0 else whole(sum[it] / count - zero[it]) }
+        clear()
+        return PcPadMotion(mean, force.map { whole(it * 1000 / rest.weight) })
+    }
+
+    private fun clear() {
         sum.fill(0.0)
         count = 0
-        return PcPadMotion(mean, force.map(::whole))
     }
 
     private fun whole(value: Double): Int = value.coerceIn(-1_000_000.0, 1_000_000.0).roundToInt()
 
     private companion object {
-        /** So long without a movement is still, and then one event in a second is enough. */
-        const val STILLNESS_S = 2.0
+        /** While it lies still one event in a second is enough. */
         const val STILL_INTERVAL_S = 1.0
-        const val STEADY_TURN = 100
-        const val STEADY_FORCE = 20
     }
 }
