@@ -21,6 +21,8 @@ import org.junit.Before
 import org.junit.Test
 import java.io.BufferedWriter
 import java.io.DataInputStream
+import java.net.DatagramPacket
+import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -87,6 +89,24 @@ class PcLinkClientAuthTest {
         pc?.shutdown()
         scope.cancel()
         Dispatchers.resetMain()
+    }
+
+    @Test
+    fun `takes a picture over UDP and asks for the part that was lost`() {
+        val pc = start(ScriptedPc(AuthReply.PROVE_UDP))
+        val listener = RecordingListener()
+        val client = client(pc, listener, auth = PcLinkAuth(clientIdentity, listOf(storedPairing)))
+        client.connect(scope)
+        val until = System.nanoTime() + 15_000_000_000L
+        fun waitFor(frames: Int) { while (listener.frames.size < frames && System.nanoTime() < until) Thread.sleep(10) }
+        waitFor(1)
+        assertEquals(listOf(PcVideoFrame(3, 77, pc.udpPicture)), listener.frames.toList())
+        assertTrue(client.overUdp)
+        pc.udpDone.countDown()
+        waitFor(2)
+        assertEquals("the older one over TCP is left out", listOf(77L, 80L), listener.frames.map { it.ptsUs })
+        client.close()
+        assertEquals(1, pc.controlConnections.get())
     }
 
     // ---- the authenticated path ------------------------------------------------------------------
@@ -556,6 +576,9 @@ class PcLinkClientAuthTest {
         /** Version 3: as above, and the video connection carries [ScriptedPc.sealedFrames]. */
         PROVE_V3,
 
+        /** Version 3 with an offer of UDP, where the [ScriptedPc.udpPicture] comes before those over TCP. */
+        PROVE_UDP,
+
         /**
          * Selects 2, engages — and then splices one **plaintext** `config` into the stream, which is
          * what an on-path attacker's injection looks like once the envelope is up (§2.18.6).
@@ -609,9 +632,52 @@ class PcLinkClientAuthTest {
         /** What each connection offered. */
         val offers: MutableList<Int> = Collections.synchronizedList(ArrayList())
 
+        private val seals get() = reply == AuthReply.PROVE_V3 || reply == AuthReply.PROVE_UDP
+
+        private val udp = if (reply == AuthReply.PROVE_UDP) DatagramSocket(0, InetAddress.getLoopbackAddress()) else null
+        val udpPicture = ByteArray(3000) { (it * 7).toByte() }
+
+        /** The picture came over UDP: the frames that were still in the TCP connection follow. */
+        val udpDone = CountDownLatch(1)
+
+        /** Answers the probes, and sends a picture without its middle part until it is asked for. */
+        private fun serveUdp(socket: DatagramSocket) {
+            val packet = DatagramPacket(ByteArray(1500), 1500)
+            var keys: Pair<ByteArray, ByteArray>? = null
+            lateinit var sealer: PcUdpSealer
+            lateinit var opener: PcUdpOpener
+            var sent = false
+            while (true) {
+                try { socket.receive(packet) } catch (_: Exception) { return }
+                if (keys == null) {
+                    keys = PcLinkSessionKeys.derive(ltk, Hex.decode(challengeNonce!!)!!, serverNonce).udpKeys(Hex.decode(authToken)!!)
+                    sealer = PcUdpSealer(keys.first, UDP_ID)
+                    opener = PcUdpOpener(keys.second, UDP_ID)
+                }
+                val got = opener.open(packet.data, packet.length) ?: continue
+                fun send(kind: Int, text: ByteArray) = sealer.seal(kind, text)!!.let {
+                    socket.send(DatagramPacket(it, it.size, packet.socketAddress))
+                }
+                // Anyone can send something there, with the right number of the session too.
+                for (junk in listOf(ByteArray(40) { 9 }, java.nio.ByteBuffer.allocate(40).put(1).putInt(UDP_ID.toInt()).array())) {
+                    socket.send(DatagramPacket(junk, junk.size, packet.socketAddress))
+                }
+                fun part(n: Int) = udpPicture.copyOfRange(n * PcLinkUdp.PART_LEN, minOf(udpPicture.size, (n + 1) * PcLinkUdp.PART_LEN)).let {
+                    send(PcLinkUdp.MEDIA, java.nio.ByteBuffer.allocate(PcLinkUdp.MEDIA_HEADER_LEN + it.size)
+                        .put(3).putInt(0).putShort(n.toShort()).putShort(3).putLong(77).put(it).array())
+                }
+                when {
+                    got.kind == PcLinkUdp.PROBE -> send(PcLinkUdp.PROBE_ANSWER, got.text)
+                    !sent -> { sent = true; part(0); part(2) }
+                    // The last byte before the list of missing parts says how many there are.
+                    got.text[29].toInt() > 0 -> part(1)
+                }
+            }
+        }
+
         /** What this PC selects: [PcLinkEnvelope.AEAD] on the v2 replies, 1 (i.e. absent) otherwise. */
         private val selects: Int
-            get() = if (reply == AuthReply.PROVE_V3) PcLinkEnvelope.MEDIA else if (reply == AuthReply.PROVE_V2 || reply == AuthReply.SPLICE_PLAINTEXT) {
+            get() = if (seals) PcLinkEnvelope.MEDIA else if (reply == AuthReply.PROVE_V2 || reply == AuthReply.SPLICE_PLAINTEXT) {
                 PcLinkEnvelope.AEAD
             } else {
                 PcLinkEnvelope.PLAINTEXT
@@ -624,16 +690,18 @@ class PcLinkClientAuthTest {
         /** The token `auth_ok` issues, and the one `config` repeats unless [configToken] says otherwise. */
         private val issuedToken get() = if (reply == AuthReply.NONE) M1_TOKEN else authToken
         private val serverNonce = PcLinkVersionMarker.mark(
-            ByteArray(16) { (0x30 + it).toByte() }, if (reply == AuthReply.PROVE_V3) PcLinkEnvelope.MEDIA else 0
+            ByteArray(16) { (0x30 + it).toByte() }, if (seals) PcLinkEnvelope.MEDIA else 0
         )
 
         /** Two good frames and one with a flipped bit, under the key of the token in [preamble]. */
         private fun sealedFrames(preamble: ByteArray): ByteArray {
             val key = PcLinkSessionKeys.derive(ltk, Hex.decode(challengeNonce!!)!!, serverNonce)
                 .mediaKey(preamble.copyOfRange(4, preamble.size))
-            return (0 until 3).map { n ->
+            // Around the picture over UDP: one that is older than it, and one that is newer.
+            val times = if (reply == AuthReply.PROVE_UDP) listOf(70L, 80L) else listOf(1000L, 1001L, 1002L)
+            return times.mapIndexed { n, ptsUs ->
                 val payload = ByteArray(100) { (n + it).toByte() }
-                val header = PcLinkProtocol.encodeFrame(1, 1000L + n, ByteArray(payload.size + 16)).copyOf(17)
+                val header = PcLinkProtocol.encodeFrame(1, ptsUs, ByteArray(payload.size + 16)).copyOf(17)
                 PcLinkProtocol.SEALED_MAGIC.copyInto(header)
                 val cipher = javax.crypto.Cipher.getInstance("ChaCha20-Poly1305")
                 cipher.init(
@@ -650,11 +718,13 @@ class PcLinkClientAuthTest {
         fun start() {
             threads += thread(name = "scripted-pc-control") { acceptControl() }
             threads += thread(name = "scripted-pc-video") { acceptVideo() }
+            udp?.let { threads += thread(name = "scripted-pc-udp") { serveUdp(it) } }
         }
 
         fun shutdown() {
             try { controlServer.close() } catch (_: Exception) { }
             try { videoServer.close() } catch (_: Exception) { }
+            udp?.close()
             synchronized(sockets) { sockets.forEach { runCatching { it.close() } } }
             // Closing a socket doesn't wake the video thread's hold; interrupting it does.
             threads.forEach { it.interrupt() }
@@ -702,6 +772,9 @@ class PcLinkClientAuthTest {
                     socket.getOutputStream().write(sealedFrames(buf))
                     socket.getInputStream().read() // until the client has had enough
                     return
+                }
+                if (reply == AuthReply.PROVE_UDP && udpDone.await(15, TimeUnit.SECONDS)) {
+                    socket.getOutputStream().write(sealedFrames(buf))
                 }
                 // Hold the connection open: an EOF here would restart the whole session.
                 Thread.sleep(15_000)
@@ -819,6 +892,7 @@ class PcLinkClientAuthTest {
             .put("canvasAngularWidthDeg", 45.0)
             .put("canvasDistanceM", 3.0)
             .put("videoToken", configToken ?: issuedToken)
+            .apply { udp?.let { put("udp", JSONObject().put("v", 1).put("port", it.localPort).put("id", UDP_ID)) } }
             .toString()
 
         private fun BufferedWriter.send(line: String) {
@@ -830,6 +904,7 @@ class PcLinkClientAuthTest {
 
     private companion object {
         /** What an M1 interim server (no pairing extension) puts in its `config`. */
+        const val UDP_ID = 4_000_000_000L
         val M1_TOKEN = Hex.encode(ByteArray(32) { (0x70 + it).toByte() })
     }
 }

@@ -121,6 +121,16 @@ class PcLinkSessionKeys private constructor(
         )
     }
 
+    /**
+     * The two keys of the media over UDP (§3.6), from the token that the main video connection of this
+     * session presented: PC to phone, and phone to PC.
+     */
+    fun udpKeys(token: ByteArray): Pair<ByteArray, ByteArray> {
+        require(token.size == PcLinkProtocol.TOKEN_LEN) { "a video token is 32 bytes" }
+        fun key(info: String) = Hkdf.expand(prk, info.toByteArray(Charsets.US_ASCII) + token, PcLinkEnvelope.KEY_LEN)
+        return key(PcLinkUdp.S2C_INFO) to key(PcLinkUdp.C2S_INFO)
+    }
+
     /** The phone's half: seals with `k_c2s`, opens with `k_s2c`. */
     fun clientLink(): PcLinkEnvelopeLink =
         PcLinkEnvelopeLink(PcLinkSealer(c2s), PcLinkOpener(s2c))

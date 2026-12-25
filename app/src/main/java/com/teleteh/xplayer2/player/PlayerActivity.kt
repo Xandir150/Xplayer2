@@ -1719,7 +1719,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
                             sourceOpened = true
                             if (firstTime) {
                                 lookForPoster()
-                                glasses.matchToPicture()
+                                glasses.onFilmOpened()
                             }
                             variantPlayed = true
                             if (playbackFailure != null) setPlaybackFailure(null)

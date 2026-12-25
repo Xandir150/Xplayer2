@@ -60,6 +60,8 @@ internal class PcLinkOverlay private constructor(
         visibility = View.GONE
     }
 
+    private val lowSignal = LowSignalView(activity)
+
     private val view: View
 
     init {
@@ -67,6 +69,13 @@ internal class PcLinkOverlay private constructor(
         chips.addView(status, at(Gravity.TOP or Gravity.START))
         chips.addView(audio, at(Gravity.TOP or Gravity.END))
         chips.addView(debug, at(Gravity.BOTTOM or Gravity.START))
+        val density = activity.resources.displayMetrics.density
+        chips.addView(lowSignal, at(Gravity.BOTTOM or Gravity.END).apply {
+            width = (40 * density).toInt()
+            height = width
+            // Above where the PC's taskbar usually is, with its clock.
+            bottomMargin = (44 * density).toInt()
+        })
         // Out of reach of the focus until a remote asks: the first view able to take it would get it at
         // once and stand bright, ringed, over the desktop for the whole session.
         listOf(status, audio).forEach { chip ->
@@ -102,6 +111,8 @@ internal class PcLinkOverlay private constructor(
         // the picture. Anything else stays fully legible.
         dim(status, dim)
     }
+
+    fun showLowSignal(low: Boolean) = lowSignal.show(low)
 
     /**
      * Shows the speaker button only while there is audio to mute — a PC that sends none (an older

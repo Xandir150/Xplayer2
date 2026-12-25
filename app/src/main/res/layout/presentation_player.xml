@@ -55,6 +55,15 @@
                 android:textSize="24sp"
                 android:visibility="gone" />
 
+            <!-- Above where the PC's taskbar usually is, with its clock. -->
+            <com.teleteh.xplayer2.player.LowSignalView
+                android:id="@+id/presentationLowSignal"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_gravity="bottom|end"
+                android:layout_marginEnd="24dp"
+                android:layout_marginBottom="44dp" />
+
         </FrameLayout>
     </com.teleteh.xplayer2.ui.SbsMirrorLayout>
 

@@ -52,8 +52,11 @@ object ChaCha20Poly1305 {
      * on the data, which is why the envelope's sealing path has no failure mode of its own beyond
      * the counter bound.
      */
-    fun seal(key: ByteArray, nonce: ByteArray, plaintext: ByteArray): ByteArray =
-        cipher(Cipher.ENCRYPT_MODE, key, nonce).doFinal(plaintext)
+    fun seal(key: ByteArray, nonce: ByteArray, plaintext: ByteArray, aad: ByteArray? = null): ByteArray =
+        cipher(Cipher.ENCRYPT_MODE, key, nonce).run {
+            aad?.let(::updateAAD)
+            doFinal(plaintext)
+        }
 
     /**
      * The plaintext of `ciphertext || tag`, or **null** when the tag does not verify — tampered
@@ -88,6 +91,25 @@ object ChaCha20Poly1305 {
                 updateAAD(data, aadOffset, aadLength)
                 doFinal(data, offset, length)
             }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Opens many short messages under one [key], thousands a second. Android searches all providers
+     * again at every `init`, unless the cipher was asked for from one of them. One thread at a time.
+     */
+    class Opener(key: ByteArray) {
+        private val key = SecretKeySpec(key, KEY_ALGORITHM)
+        private val cipher = checkNotNull(transformation) { "no ChaCha20-Poly1305 provider" }
+            .let { Cipher.getInstance(it, Cipher.getInstance(it).provider) }
+
+        /** As the [open] for a frame in a larger buffer. */
+        fun open(nonce: ByteArray, data: ByteArray, offset: Int, length: Int, aadOffset: Int, aadLength: Int): ByteArray? = try {
+            cipher.init(Cipher.DECRYPT_MODE, key, IvParameterSpec(nonce))
+            cipher.updateAAD(data, aadOffset, aadLength)
+            cipher.doFinal(data, offset, length)
         } catch (_: Exception) {
             null
         }

@@ -14,6 +14,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.isActive
@@ -25,7 +28,11 @@ import org.json.JSONObject
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.PortUnreachableException
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.util.concurrent.atomic.AtomicLong
@@ -167,7 +174,9 @@ data class PcLinkStreamConfig(
      * the field) or says something this app does not know. Null keeps the guess from the frame's
      * shape. Only ever set with `"sbs"`.
      */
-    val packing: PcLinkPacking? = null
+    val packing: PcLinkPacking? = null,
+    /** Where the PC sends the media over UDP from, or null for "over TCP" (§3.6). */
+    val udp: PcUdpOffer? = null
 ) {
     val isSbs: Boolean get() = stereo == PcLinkProtocol.STEREO_SBS
 }
@@ -218,6 +227,9 @@ sealed class PcControlMessage {
 
     /** The PC's own figures for the stream (§2.21), about once a second while video flows. */
     data class Stats(val stats: PcStreamStats) : PcControlMessage()
+
+    /** Whether the PC sends less than full quality because of the link. After each connect and on a change. */
+    data class Link(val low: Boolean) : PcControlMessage()
 
     /** A known-syntax line whose `type` we don't implement (or a known type with bad fields). */
     object Unknown : PcControlMessage()
@@ -350,6 +362,10 @@ object PcLinkProtocol {
         depth: Boolean = true,
         /** Same shape for `stats` (§2.21): asked for, or never sent. */
         stats: Boolean = true,
+        /** And for `link`: whether this client shows that the PC had to lower the quality. */
+        link: Boolean = true,
+        /** And for the media over UDP (§3.6), which the PC grants or not. */
+        udp: Boolean = true,
         /** Width and height of what the glasses show to one eye (§2.1); null when not known. */
         eye: Pair<Int, Int>? = null
     ): String {
@@ -383,6 +399,8 @@ object PcLinkProtocol {
         // nothing a `false` could say that leaving the field out does not.
         if (depth) obj.put("depth", true)
         if (stats) obj.put("stats", true)
+        if (link) obj.put("link", true)
+        if (udp) obj.put("udp", JSONObject().put("v", PcLinkUdp.VERSION))
         // Last, where the servers' own vectors have it.
         if (eye != null) obj.put("eye", JSONArray().put(eye.first).put(eye.second))
         return obj.toString() + "\n"
@@ -455,6 +473,12 @@ object PcLinkProtocol {
                 ?: PcControlMessage.Unknown
             "stats" -> PcLinkDepthProtocol.parseStats(obj)?.let { PcControlMessage.Stats(it) }
                 ?: PcControlMessage.Unknown
+            // Its optional `reason` says why, which the sign in the glasses has no words for.
+            "link" -> when (obj.opt("quality")) {
+                "low" -> PcControlMessage.Link(low = true)
+                "full" -> PcControlMessage.Link(low = false)
+                else -> PcControlMessage.Unknown
+            }
             else -> PcControlMessage.Unknown
         }
     }
@@ -494,7 +518,8 @@ object PcLinkProtocol {
             // refuse the `config` that carries the picture (§2.19.1, and the same reasoning as
             // `audio`: a capability that fails to negotiate must not take the desktop down).
             input = PcInputOffer.parse(obj.optJSONObject("input")),
-            packing = if (stereo == STEREO_SBS) PcLinkPacking.of(obj.optString("packing")) else null
+            packing = if (stereo == STEREO_SBS) PcLinkPacking.of(obj.optString("packing")) else null,
+            udp = PcUdpOffer.parse(obj.optJSONObject("udp"))
         )
     }
 
@@ -963,6 +988,9 @@ class PcLinkClient(
 
         /** The PC's own stream figures (§2.21), at the message rate. Main thread. Default no-op. */
         fun onPcStats(stats: PcStreamStats) {}
+
+        /** The PC lowered the quality for a weak link, or it is full again. Main thread. Default no-op. */
+        fun onLinkQuality(low: Boolean) {}
     }
 
     @Volatile private var listener: Listener = listener
@@ -1006,6 +1034,20 @@ class PcLinkClient(
     // instead of waiting out its timeout.
     @Volatile private var controlSocket: Socket? = null
     @Volatile private var videoSocket: Socket? = null
+    @Volatile private var udpSocket: DatagramSocket? = null
+
+    /** `config.udp` as it stands. */
+    private val udpOffer = MutableStateFlow<PcUdpOffer?>(null)
+
+    /** Both connections hand on their frames under this, one after the other. */
+    private val handOnLock = Any()
+
+    /** Null while there is only TCP, which keeps the order by itself. */
+    private var newest: PcNewestFrames? = null
+
+    /** Whether the last picture came over UDP. */
+    @Volatile var overUdp = false
+        private set
 
     /**
      * The control channel's §2.18 dress code for the session in flight. Replaced — never reused —
@@ -1263,8 +1305,10 @@ class PcLinkClient(
     private fun closeSockets() {
         try { controlSocket?.close() } catch (_: Throwable) { }
         try { videoSocket?.close() } catch (_: Throwable) { }
+        try { udpSocket?.close() } catch (_: Throwable) { }
         controlSocket = null
         videoSocket = null
+        udpSocket = null
     }
 
     /**
@@ -1480,9 +1524,8 @@ class PcLinkClient(
                 ?: throw IOException("server sent an invalid videoToken")
             // Which framing it is follows from the session alone and is settled before the first byte
             // (§3.5). The key is made from the very token bytes this connection's preamble carries.
-            val parser = admission?.mediaKeys?.let { keys ->
-                PcSealedFrameParser(keys.mediaKey(preamble.copyOfRange(PcLinkProtocol.PREAMBLE_MAGIC.size, preamble.size)))
-            } ?: PcVideoFrameParser()
+            val token = preamble.copyOfRange(PcLinkProtocol.PREAMBLE_MAGIC.size, preamble.size)
+            val parser = admission?.mediaKeys?.let { PcSealedFrameParser(it.mediaKey(token)) } ?: PcVideoFrameParser()
             mediaEncrypted = parser is PcSealedFrameParser
             mediaDowngraded = admission?.downgraded == true
             val video = openSocket(videoPort, VIDEO_READ_TIMEOUT_MS)
@@ -1494,12 +1537,16 @@ class PcLinkClient(
             // arrives before it, so this is the first moment a gesture would actually land.
             applyInputOffer(config.input)
             emitState(PcLinkState.Streaming(config))
+            newest = null
+            overUdp = false
+            udpOffer.value = config.udp
 
             // Any child ending (EOF throws) cancels the siblings and unwinds the session.
             coroutineScope {
                 launch { readControl(input, splitter) }
                 launch { writeControl(output) }
                 launch { readVideo(video.getInputStream(), parser) }
+                admission?.mediaKeys?.let { keys -> launch { readUdp(control.inetAddress, keys.udpKeys(token)) } }
             }
         } finally {
             closeSockets()
@@ -1712,6 +1759,7 @@ class PcLinkClient(
                         // not disturb video at all — the decoder no-ops an unchanged format, and
                         // the reader's gate flips here, before the listener sees anything.
                         audioFormat = msg.config.audio
+                        udpOffer.value = msg.config.udp
                         withContext(Dispatchers.Main) { listener.onConfig(msg.config) }
                         emitState(PcLinkState.Streaming(msg.config))
                     }
@@ -1725,6 +1773,7 @@ class PcLinkClient(
                         pcStats = msg.stats
                         withContext(Dispatchers.Main) { listener.onPcStats(msg.stats) }
                     }
+                    is PcControlMessage.Link -> withContext(Dispatchers.Main) { listener.onLinkQuality(msg.low) }
                     // `windows` (per-window depth) is M2 — ignored for now, like any unknown type.
                     // When M2 starts rendering these: `title` is peer-supplied, but it arrives only
                     // after `auth_ok`, so it comes from the PC the user approved against a 6-digit
@@ -1882,18 +1931,7 @@ class PcLinkClient(
             while (true) {
                 // Throws on a sealed connection that was tampered with, which ends the session.
                 val frame = parser.nextFrame() ?: break
-                // Route on the AUDIO bit BEFORE anything else touches the frame: an audio chunk
-                // that reached the video decoder would be fed to MediaCodec as an access unit,
-                // and 50 chunks/s would also overflow PcAuDropPolicy — the exact failure mode
-                // audio-design §4 gates the whole feature on avoiding.
-                if (frame.isAudio) {
-                    sessionStreamed = true
-                    deliverAudio(frame)
-                    continue
-                }
-                videoFrames.incrementAndGet()
-                sessionStreamed = true
-                listener.onVideoFrame(frame)
+                handOn(frame, udp = false)
             }
             if (parser.skippedBytes != lastSkipped) {
                 // Resynced past corruption: whatever follows is likely a broken GOP, so ask for a
@@ -1902,6 +1940,82 @@ class PcLinkClient(
                 lastSkipped = parser.skippedBytes
                 requestIdr()
             }
+        }
+    }
+
+    /**
+     * Takes picture and sound over UDP while the PC offers it (§3.6). The PC alone decides which way
+     * they take, and nothing that happens here ends the session: without UDP they come over TCP.
+     */
+    private suspend fun readUdp(address: InetAddress, keys: Pair<ByteArray, ByteArray>) {
+        val offer = udpOffer.filterNotNull().first()
+        // From here on the frames of two connections have to be put in order.
+        synchronized(handOnLock) { newest = PcNewestFrames() }
+        val startNs = System.nanoTime()
+        fun nowUs() = (System.nanoTime() - startNs) / 1_000L
+        val client = PcLinkUdpClient(keys.first, keys.second, offer.id, UDP_SOUND_WAIT_US)
+        val buf = ByteArray(PcLinkUdp.MAX_PACKET_LEN + 1)
+        val packet = DatagramPacket(buf, buf.size)
+        var offered = true
+        while (currentCoroutineContext().isActive) {
+            try {
+                openUdpSocket(address, offer.port).use { socket ->
+                    udpSocket = socket
+                    while (currentCoroutineContext().isActive) {
+                        val now = nowUs()
+                        if ((udpOffer.value != null) != offered) {
+                            offered = !offered
+                            if (offered) client.startAgain(now) else client.stop()
+                        }
+                        while (true) handOn(client.nextPicture(now) ?: break, udp = true)
+                        while (true) handOn(client.nextSound(now) ?: break, udp = true)
+                        while (true) {
+                            val out = client.nextPacket(now) ?: break
+                            // One that does not get out is a lost one. The socket stays: its buffer
+                            // holds a picture, and the PC sends to its port.
+                            try { socket.send(DatagramPacket(out, out.size)) } catch (_: IOException) { }
+                        }
+                        // Not for ever: the offer may change meanwhile.
+                        val waitMs = (client.idleUs(now) / 1_000L).coerceIn(1L, UDP_LOOK_MS).toInt()
+                        if (socket.soTimeout != waitMs) socket.soTimeout = waitMs
+                        packet.length = buf.size
+                        try {
+                            socket.receive(packet)
+                        } catch (_: SocketTimeoutException) {
+                            continue
+                        } catch (_: PortUnreachableException) {
+                            continue
+                        }
+                        if (client.take(nowUs(), buf, packet.length)) {
+                            lastRxMs = nowMs()
+                            videoBytes.addAndGet(packet.length.toLong())
+                        }
+                    }
+                }
+            } catch (_: IOException) {
+                // The network is gone for a moment. The session closes this socket too, and then this
+                // coroutine is cancelled.
+            }
+            delay(UDP_RETRY_MS)
+        }
+    }
+
+    /** Gives a frame to its player, unless it came too late behind those of the other connection. */
+    private fun handOn(frame: PcVideoFrame, udp: Boolean) {
+        synchronized(handOnLock) {
+            if (newest?.takes(frame) == false) return
+            sessionStreamed = true
+            // Route on the AUDIO bit BEFORE anything else touches the frame: an audio chunk
+            // that reached the video decoder would be fed to MediaCodec as an access unit,
+            // and 50 chunks/s would also overflow PcAuDropPolicy — the exact failure mode
+            // audio-design §4 gates the whole feature on avoiding.
+            if (frame.isAudio) {
+                deliverAudio(frame)
+                return
+            }
+            overUdp = udp
+            videoFrames.incrementAndGet()
+            listener.onVideoFrame(frame)
         }
     }
 
@@ -1980,11 +2094,27 @@ class PcLinkClient(
         }
     }
 
+    /** Connected, so that only datagrams from the PC come in. */
+    private fun openUdpSocket(address: InetAddress, port: Int): DatagramSocket {
+        val socket = DatagramSocket()
+        try {
+            lanNetwork()?.let { runCatching { it.bindSocket(socket) } }
+            // A picture comes in a burst, and what does not fit is lost. The system gives what it can.
+            socket.receiveBufferSize = UDP_RECEIVE_BUFFER
+            socket.connect(address, port)
+            return socket
+        } catch (t: Throwable) {
+            socket.close()
+            throw t
+        }
+    }
+
+    private fun lanNetwork(): Network? =
+        (appContext?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager)?.let(::pickLanNetwork)
+
     /** Best-effort; see PcLinkDiscovery.bindToLocalNetwork for the full why. */
     private fun bindToLocalNetwork(socket: Socket) {
-        val cm = appContext?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-            ?: return
-        val network = pickLanNetwork(cm) ?: return
+        val network = lanNetwork() ?: return
         try {
             network.bindSocket(socket)
         } catch (_: Exception) {
@@ -2043,6 +2173,13 @@ class PcLinkClient(
         private const val CONTROL_READ_TIMEOUT_MS = 1000
         private const val VIDEO_READ_TIMEOUT_MS = 1000
         private const val WRITER_TICK_MS = 200L
+
+        private const val UDP_RECEIVE_BUFFER = 1024 * 1024
+        private const val UDP_LOOK_MS = 200L
+        private const val UDP_RETRY_MS = 200L
+
+        /** The sound waits for a lost chunk no longer than its player has something to play. */
+        private const val UDP_SOUND_WAIT_US = 40_000L
 
         /**
          * The writer's tick while pointer motion is in flight — one rendered frame, which is
