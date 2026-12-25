@@ -393,8 +393,8 @@ class PcTextInputView(context: Context) : View(context) {
     var onKey: (KeyEvent) -> Boolean = { false }
 
     /**
-     * Back closed the soft keyboard. Seen before the IME handles it on API 29 to 35; with predictive
-     * back (API 36, targetSdk 36) it is not called, and the IME insets tell the remote instead.
+     * Back closed the soft keyboard. Seen before the IME handles it, as the remote takes Back as a
+     * key. Where it is not called, the IME insets tell the remote instead.
      */
     var onImeBack: () -> Unit = {}
 

@@ -26,10 +26,8 @@ internal class CardRow(val view: View) {
     private var position: CardPosition? = null
 
     init {
-        if (TvFocus.isTelevision(view.context)) {
-            retry.foreground = ContextCompat.getDrawable(view.context, R.drawable.pill_focus_ring)
-            TvFocus.ring(remove)
-        }
+        retry.foreground = ContextCompat.getDrawable(view.context, R.drawable.pill_focus_ring)
+        TvFocus.ring(remove)
         // Right leads from the row to its buttons, Left back again.
         view.setOnKeyListener(steps(left = null, right = { listOf(retry, remove) }))
         retry.setOnKeyListener(steps(left = { listOf(view) }, right = { listOf(remove) }))

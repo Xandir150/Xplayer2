@@ -34,6 +34,7 @@ import com.teleteh.xplayer2.R
 import com.teleteh.xplayer2.data.PosterStore
 import com.teleteh.xplayer2.ui.sheet.ChoiceSheet
 import com.teleteh.xplayer2.ui.util.DisplayUtils
+import com.teleteh.xplayer2.ui.util.FilmPad
 import com.teleteh.xplayer2.ui.util.SceneryDrawable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -738,7 +739,30 @@ class RemoteControlActivity : AppCompatActivity(), PlayerRemote {
         else -> false
     }
 
+    /** A game controller works the film as it does on the phone's own screen, and leaves a dark phone dark. */
+    private val filmPad = FilmPad(object : FilmPad.Film {
+        override fun playOrPause() {
+            PlayerLink.player?.togglePlayPause()
+            updatePlayPauseButton()
+        }
+
+        override fun wind(way: Int) {
+            PlayerLink.player?.seekRelative(way * FilmPad.STEP_MS)
+        }
+
+        override fun leave() = onBackPressedDispatcher.onBackPressed()
+    })
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) filmPad.rest()
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
+        filmPad.on(event) || super.dispatchGenericMotionEvent(event)
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (filmPad.on(event)) return true
         // D-pad / remote-key equivalent of the touch handler above: keep the dim timer from
         // firing while the user is navigating, and wake on the first key when already dimmed.
         // Without this, on a TV/box (no touchscreen) the screen dims after 5 s and navigation
@@ -783,6 +807,7 @@ class RemoteControlActivity : AppCompatActivity(), PlayerRemote {
     override fun onPause() {
         failureDialog.pause()
         super.onPause()
+        filmPad.rest()
         isResumedNow = false
         updatePocketLock()
         handler.removeCallbacks(updateRunnable)
