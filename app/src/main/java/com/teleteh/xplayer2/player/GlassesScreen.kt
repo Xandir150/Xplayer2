@@ -660,11 +660,14 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
      * A desktop starts at [PC_RATE] Hz, or at the rate last picked during one. On a phone that shows
      * its glasses in the rhythm of its own screen, a higher rate makes 60 pictures a second uneven.
      * Seen to once: what is switched later, with the glasses' own button too, is the user's.
+     * Without a desktop, the film gets back what the last one changed.
      */
     private fun setPcRate() {
         uiHandler.removeCallbacks(pcRateRetry)
         if (!isPcLink) {
             pcRateTries = PC_RATE_TRIES
+            // A film from the network at home opens sooner than the system lets anyone draw there.
+            giveRateBack()
             return
         }
         val glasses = controller ?: return
@@ -695,8 +698,12 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
         switchGlasses(listOf(to), GlassesProtocol.is3DMode(to))
     }
 
+    /** Which film has opened, by its [Film.generation]. */
+    private var openedFilm: Long? = null
+
     /** The film has opened, and its shape is known. */
     fun onFilmOpened() {
+        openedFilm = film.generation
         matchToPicture()
         giveRateBack()
     }
@@ -704,13 +711,14 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
     /** The first film after a desktop gets the rate from before it, if the glasses are still as they were left. */
     private fun giveRateBack() {
         val switched = rateSetForPc ?: return
+        if (isPcLink || openedFilm != film.generation) return
         // A film on its way to 3D gets the best rate there is anyway.
-        if (isPcLink || presentation == null || modesToTry != null || lostAtMs != 0L) return
+        if (presentation == null || modesToTry != null || lostAtMs != 0L) return
         val glasses = controller ?: return
         val generation = film.generation
         // Asked, not remembered: they have a button of their own.
         glasses.readDisplayMode { mode ->
-            // No answer, or no moment for it: the next film tries again.
+            // No answer, or no moment for it: asked again with the next picture on the glasses.
             if (mode == null || rateSetForPc !== switched || generation != film.generation ||
                 isPcLink || presentation == null || modesToTry != null || lostAtMs != 0L
             ) return@readDisplayMode
@@ -783,6 +791,7 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
             modeRequestedAtMs = 0L
             PlayerLink.remote?.syncControls()
             matchToPicture() // another film may have been opened meanwhile
+            giveRateBack()
         } else switchGlasses(rest, wide)
     }
 
