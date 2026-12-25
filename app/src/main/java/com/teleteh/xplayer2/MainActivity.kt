@@ -884,6 +884,7 @@ class MainActivity : AppCompatActivity() {
         updateSwapEyesMenu(shown = swapEyesMenuItem?.isVisible == true)
     }
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun showGlassesModePicker() {
         when (glasses.currentState()) {
             GlassesController.ConnectionState.NeedsPermission -> {
