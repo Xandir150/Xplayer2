@@ -121,6 +121,34 @@ class CloudScreensTest {
         )
     }
 
+    /** Then the history has the file's address in the folder, not the one that expires. */
+    @Test fun yandexVideoWithoutItsOwnLinkIsKeptByItsPlaceInTheFolder() {
+        val service = yandex()
+        answer = { service(it)?.replace(Regex(",\\s*\"public_url\":\"[^\"]*\""), "") }
+        openLink(YA_LINK)
+        assertRows("Season", "clip.mp4")
+        tapRow(1)
+        assertEquals("$YA_LINK/clip.mp4", playedIntent().getStringExtra(PlayerActivity.EXTRA_RECENT_URI))
+    }
+
+    /** What the history opens, and what the browser shows for a file in a shared folder. */
+    @Test fun yandexAddressOfAFileInAFolderPlaysIt() {
+        val link = "$YA_LINK/Season/one.mp4"
+        answer = { url ->
+            when {
+                "path=/Season/one.mp4" !in url || "public_key=$YA_LINK&" !in url -> null
+                "/download?" in url -> """{"href":"https://host.invalid/signed.mp4"}"""
+                else -> """{"type":"file","name":"one.mp4","path":"/Season/one.mp4"}"""
+            }
+        }
+        openLink("$link?uid=1")
+        val intent = playedIntent()
+        assertEquals("https://host.invalid/signed.mp4", intent.dataString)
+        assertEquals("one.mp4", intent.getStringExtra(PlayerActivity.EXTRA_TITLE))
+        assertEquals(link, intent.getStringExtra(PlayerActivity.EXTRA_RECENT_URI))
+        assertTrue(saved().isEmpty())
+    }
+
     @Test fun yandexVideoWithoutQualitiesPlaysTheOriginal() {
         answer = yandex(qualities = false)
         openLink(YA_LINK)
