@@ -135,7 +135,7 @@ class FilesFragment : Fragment(R.layout.fragment_files) {
 
 /** The history's films that are files of this device, newest first as the history has them. */
 internal fun localFilms(history: List<RecentEntry>): List<RecentEntry> =
-    history.filter { (it.sourceType ?: RecentEntry.detectSourceType(it.uriObj())) == SourceType.LOCAL }
+    history.filter { it.source == SourceType.LOCAL }
 
 /** Register before the fragment is started. Keep the button ID, never a previous view hierarchy. */
 internal fun Fragment.registerVideoPicker(): (View) -> Unit {

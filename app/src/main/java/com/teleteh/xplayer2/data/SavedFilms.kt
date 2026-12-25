@@ -31,7 +31,7 @@ internal object SavedFilms {
     /** The same film can differ by this much between two versions of the app. */
     private const val SAME_LENGTH_MS = 2_000L
     private val FILM_FILE = Regex("\\.(mkv|mp4|m4v|mov|avi|webm|ts|m2ts|mts|mpg|mpeg|wmv|flv|3gp|ogv|vob)$", RegexOption.IGNORE_CASE)
-    /** A service like the others, but the history has no type for it. */
+    /** A service like the others, but earlier versions kept it as a network film. */
     private val YOUTUBE = Regex("^https?://([^/]+\\.)?(youtube\\.com|youtu\\.be)/", RegexOption.IGNORE_CASE)
 
     fun isMoved(entry: RecentEntry) = entry.uri.startsWith(MOVED)

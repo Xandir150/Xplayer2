@@ -34,6 +34,7 @@ import com.google.android.material.imageview.ShapeableImageView
 import com.google.android.material.shape.CornerFamily
 import com.teleteh.xplayer2.R
 import com.teleteh.xplayer2.ui.SbsMirrorLayout
+import com.teleteh.xplayer2.ui.recent.SourceIcon
 
 /**
  * The menu in the glasses, controlled with the head, shown while the user is in the main section.
@@ -425,13 +426,8 @@ class MenuMirrorPresentation(
 
         row.iconRes?.let { res ->
             val s = u(78)
-            // VK / OK / Yandex Disk are square app-store icons — round their corners so they read as
-            // proper app icons. The other source glyphs (local/network/unknown) stay square.
-            val isAppIcon = res == R.drawable.ic_source_vk ||
-                res == R.drawable.ic_source_ok ||
-                res == R.drawable.ic_source_yadisk ||
-                res == R.drawable.ic_source_mailru
-            val iconView = if (isAppIcon) {
+            // The logos are square app icons: round corners make them read as such.
+            val iconView = if (SourceIcon.isLogo(res)) {
                 ShapeableImageView(ctx).apply {
                     shapeAppearanceModel = shapeAppearanceModel.toBuilder()
                         .setAllCorners(CornerFamily.ROUNDED, s * 0.22f)

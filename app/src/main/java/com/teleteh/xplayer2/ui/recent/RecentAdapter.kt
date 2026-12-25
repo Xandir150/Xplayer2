@@ -1,7 +1,6 @@
 package com.teleteh.xplayer2.ui.recent
 
 import android.hardware.display.DisplayManager
-import android.net.Uri
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
@@ -14,7 +13,6 @@ import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.teleteh.xplayer2.R
 import com.teleteh.xplayer2.data.RecentEntry
-import com.teleteh.xplayer2.data.SourceType
 
 class RecentAdapter(
     private val onClick: (RecentEntry) -> Unit,
@@ -88,18 +86,9 @@ class RecentAdapter(
         val context = holder.itemView.context
         holder.title.text = item.title
 
-        // Source icon based on type
-        val sourceType = item.sourceType ?: RecentEntry.detectSourceType(Uri.parse(item.uri))
-        val iconRes = when (sourceType) {
-            SourceType.VK -> R.drawable.ic_source_vk
-            SourceType.OK -> R.drawable.ic_source_ok
-            SourceType.LOCAL -> R.drawable.ic_source_local
-            SourceType.NETWORK -> R.drawable.ic_source_network
-            SourceType.YANDEX -> R.drawable.ic_source_yadisk
-            SourceType.MAILRU -> R.drawable.ic_source_mailru
-            SourceType.UNKNOWN -> R.drawable.ic_source_unknown
-        }
-        holder.sourceIcon.setImageResource(iconRes)
+        val source = SourceIcon.of(item.source)
+        holder.sourceIcon.setImageResource(source.picture)
+        holder.sourceIcon.contentDescription = context.getString(source.label)
         holder.picture.showFilmPicture(item)
 
         val watched = RecentCards.watched(item.lastPositionMs, item.durationMs, item.completed)
