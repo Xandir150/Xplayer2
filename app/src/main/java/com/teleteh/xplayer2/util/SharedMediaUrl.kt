@@ -8,8 +8,22 @@ internal object SharedMediaUrl {
     fun fromText(text: String?): String? {
         if (text.isNullOrBlank()) return null
         return Regex("https?://[^\\s<>\"']+", RegexOption.IGNORE_CASE).findAll(text)
-            .map { it.value.trimEnd('.', ',', ')', ']', '}') }
+            .map { withoutProse(it.value) }
             .firstOrNull { runCatching { URI(it).host != null }.getOrDefault(false) }
+    }
+
+    /** Without what the sentence ends with. A bracket that opens in the link belongs to it: "Film_(2020)". */
+    private fun withoutProse(link: String): String {
+        val brackets = mapOf(')' to '(', ']' to '[', '}' to '{')
+        // How many more of each kind are closed than opened: only those are the sentence's.
+        val extra = brackets.mapValuesTo(HashMap()) { (closing, opening) ->
+            link.count { it == closing } - link.count { it == opening }
+        }
+        return link.dropLastWhile { last ->
+            val more = extra[last] ?: return@dropLastWhile last == '.' || last == ','
+            extra[last] = more - 1
+            more > 0
+        }
     }
 }
 

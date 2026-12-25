@@ -14,6 +14,15 @@ class SharedMediaUrlTest {
         assertNull(SharedMediaUrl.fromText("A title with no URL"))
     }
 
+    @Test fun aBracketThatOpensInTheLinkBelongsToIt() {
+        val film = "https://disk.yandex.ru/d/K/Film%20(2020)"
+        assertEquals(film, SharedMediaUrl.fromText(film))
+        assertEquals(film, SharedMediaUrl.fromText("Смотри ($film)."))
+        assertEquals("$film.mkv", SharedMediaUrl.fromText("$film.mkv, вот"))
+        assertEquals("https://a.test/x", SharedMediaUrl.fromText("[https://a.test/x])}.,"))
+        assertEquals("https://a.test/(x)", SharedMediaUrl.fromText("https://a.test/(x)" + ")".repeat(200_000)))
+    }
+
     @Test fun allSingleVideoFormsResolveToTheSameId() {
         for (url in listOf("https://youtu.be/$id?si=a", "https://www.youtube.com/watch?v=$id&list=123",
             "https://m.youtube.com/shorts/$id", "https://youtube.com/live/$id",

@@ -5,6 +5,7 @@ import com.teleteh.xplayer2.R
 import com.teleteh.xplayer2.data.network.WebSourceType
 import com.teleteh.xplayer2.util.MailCloudApi
 import com.teleteh.xplayer2.util.YaDiskApi
+import com.teleteh.xplayer2.util.YaDiskLink
 
 /**
  * The shared folders of the cloud services: what [CloudFolderActivity] shows and plays. Everything
@@ -70,10 +71,10 @@ internal class CloudAddress(val url: String, val streams: List<YaDiskApi.VideoQu
 private suspend fun readYandexDisk(publicKey: String, path: String?): CloudContent? {
     val listing = YaDiskApi.browse(publicKey, path) ?: return null
     if (listing.isFile) {
-        // The opened link (yadi.sk/i/… or disk.yandex.ru/i/…) is itself the durable history key.
+        // The opened link is itself the durable history key.
         return CloudContent.SharedVideo(
             yandexVideo(
-                publicKey, listing.fileName, recentUri = publicKey, downloadPath = null,
+                publicKey, listing.fileName, recentUri = YaDiskLink.lasting(publicKey), downloadPath = null,
                 direct = listing.fileDirectUrl, streamKey = listing.filePublicKey,
                 streamPath = listing.filePath, preview = listing.filePreview,
             )
@@ -84,8 +85,9 @@ private suspend fun readYandexDisk(publicKey: String, path: String?): CloudConte
             CloudItem.Folder(e.name, CloudPlace(CloudService.YANDEX_DISK, publicKey, e.path))
         } else {
             // The history has the file's own public link (yadi.sk/i/…), not the address that expires.
+            // Not every file has one: then its address in the folder.
             val video = yandexVideo(
-                publicKey, e.name, recentUri = e.publicUrl, downloadPath = e.path,
+                publicKey, e.name, recentUri = e.publicUrl ?: YaDiskLink.toFile(publicKey, e.path), downloadPath = e.path,
                 direct = e.directUrl, streamKey = e.itemPublicKey, streamPath = e.path, preview = e.preview,
             )
             CloudItem.Video(e.name, e.sizeBytes, e.preview, video)

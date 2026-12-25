@@ -42,7 +42,7 @@ object YaDiskApi {
         val directUrl: String?,    // `file` field when present (lets us skip the /download call)
         val sizeBytes: Long,
         val preview: String?,
-        val publicUrl: String?,    // durable per-file public link (yadi.sk/i/…) — the recents key
+        val publicUrl: String?,    // the file's own public link (yadi.sk/i/…), which not every file in a folder has
         val itemPublicKey: String?, // the item's signed public_key — used for the quality-streams hash
     )
 
@@ -106,13 +106,16 @@ object YaDiskApi {
     }
 
     /**
-     * Browse a public link. [publicKey] is the full share URL; [path] is the relative folder path
-     * inside it (null/"/" = root). Folders paginate over every page. Returns null on network error;
-     * if only a later page fails, what was read comes back as [Listing.truncated].
+     * Browse a public link. [publicKey] is the full share URL, or one that leads into the share
+     * ([YaDiskLink]); [path] is the folder's path in the share (null/"/" = where the link leads).
+     * Folders paginate over every page. Returns null on network error; if only a later page fails,
+     * what was read comes back as [Listing.truncated].
      */
     suspend fun browse(publicKey: String, path: String?): Listing? = withContext(Dispatchers.IO) {
-        val base = "$API?public_key=${enc(publicKey)}&limit=$PAGE&sort=name" +
-                (if (!path.isNullOrEmpty() && path != "/") "&path=${enc(path)}" else "")
+        val link = YaDiskLink.parse(publicKey)
+        val at = path?.takeIf { it.isNotEmpty() && it != "/" } ?: link.path
+        val base = "$API?public_key=${enc(link.share)}&limit=$PAGE&sort=name" +
+                (if (at != null) "&path=${enc(at)}" else "")
         val root = httpGetJson(base) ?: return@withContext null
         if (root.optString("type") == "file") {
             return@withContext Listing(
@@ -186,11 +189,13 @@ object YaDiskApi {
 
     /**
      * Resolve a short-lived, directly streamable href for a file (supports Range/seek). [path] is
-     * the file's path inside a folder; pass null for a single-file (`/i/`) public link.
+     * the file's path inside a folder; pass null for a [publicKey] that is the link to the file.
      */
     suspend fun resolveHref(publicKey: String, path: String?): String? = withContext(Dispatchers.IO) {
-        val url = "$API/download?public_key=${enc(publicKey)}" +
-                (if (!path.isNullOrEmpty()) "&path=${enc(path)}" else "")
+        val link = YaDiskLink.parse(publicKey)
+        val at = path?.takeIf { it.isNotEmpty() } ?: link.path
+        val url = "$API/download?public_key=${enc(link.share)}" +
+                (if (at != null) "&path=${enc(at)}" else "")
         httpGetJson(url)?.optString("href")?.takeIf { it.isNotBlank() }
     }
 
@@ -205,9 +210,10 @@ object YaDiskApi {
      * qualities HIGHEST-FIRST (see [YaDiskStreams]), or empty on ANY failure so the caller falls back
      * to the original-file href. Internal/undocumented endpoint → wrapped defensively.
      */
-    suspend fun getVideoStreams(shareUrl: String, itemPublicKey: String, path: String): List<VideoQuality> =
+    suspend fun getVideoStreams(link: String, itemPublicKey: String, path: String): List<VideoQuality> =
         withContext(Dispatchers.IO) {
             try {
+                val shareUrl = YaDiskLink.parse(link).share
                 val page = httpGetText(shareUrl) ?: return@withContext emptyList()
                 // environment.sk in the <script id="store-prefetch"> JSON. Scope to "environment" so we
                 // don't grab some other "sk". The token is bound to the page's cookies (sent below).
