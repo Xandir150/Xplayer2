@@ -11,6 +11,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageButton
 import androidx.core.content.ContextCompat
+import androidx.core.view.doOnNextLayout
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -196,6 +197,11 @@ object TvFocus {
      */
     fun keepOnPage(pager: ViewPager2, current: Int = pager.currentItem) {
         val pages = pager.getChildAt(0) as? RecyclerView ?: return
+        if (pages.hasPendingAdapterUpdates()) {
+            // A page has come or gone: until the layout no page knows its number.
+            pages.doOnNextLayout { keepOnPage(pager) }
+            return
+        }
         for (i in 0 until pages.childCount) {
             val page = pages.getChildAt(i) as? ViewGroup ?: continue
             page.descendantFocusability = if (pages.getChildAdapterPosition(page) == current) {

@@ -1,8 +1,11 @@
 package com.teleteh.xplayer2.player
 
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
+import android.media.ImageReader
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
@@ -24,10 +27,11 @@ import org.junit.rules.ExternalResource
 
 /**
  * A simulated second screen in place of the glasses, and what the tests on it have in common. The
- * screen is there before each test and as it was before after it.
+ * screen is there before each test and as it was before after it. With null for [first] there is
+ * none: a run that was stopped may have left one, and a film would go to it.
  */
 @UnstableApi
-class GlassesBench : ExternalResource() {
+class GlassesBench(private val first: String? = FLAT) : ExternalResource() {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     val context: Context = ApplicationProvider.getApplicationContext()
     private var panelBefore: String? = null
@@ -39,7 +43,7 @@ class GlassesBench : ExternalResource() {
         shell("wm dismiss-keyguard")
         // [after] is not called for a setup that fails, and the screen must not stay on the device.
         try {
-            panel(FLAT)
+            panel(first)
         } catch (e: Throwable) {
             runCatching { panel(panelBefore) }
             throw e
@@ -62,9 +66,23 @@ class GlassesBench : ExternalResource() {
         val size = spec?.substringBefore('/')
         val displays = context.getSystemService(DisplayManager::class.java)
         await("the simulated screen $spec") {
-            val sizes = displays.displays.filter { it.displayId != Display.DEFAULT_DISPLAY }
+            val sizes = displays.displays.filter { it.displayId != Display.DEFAULT_DISPLAY && it.name != OTHER }
                 .map { "${it.mode.physicalWidth}x${it.mode.physicalHeight}" }
             if (size == null) sizes.isEmpty() else sizes == listOf(size)
+        }
+    }
+
+    /** One more screen, as a television beside the glasses, during [block]. */
+    fun withOtherScreen(block: () -> Unit) {
+        val picture = ImageReader.newInstance(1280, 720, PixelFormat.RGBA_8888, 2)
+        val screen = context.getSystemService(DisplayManager::class.java).createVirtualDisplay(
+            OTHER, 1280, 720, 240, picture.surface, DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION
+        )
+        try {
+            block()
+        } finally {
+            screen.release()
+            picture.close()
         }
     }
 
@@ -122,6 +140,9 @@ class GlassesBench : ExternalResource() {
         }
     }
 
+    fun locked(): Boolean = ApplicationProvider.getApplicationContext<Context>()
+        .getSystemService(KeyguardManager::class.java).isKeyguardLocked
+
     fun shell(command: String): String =
         ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command))
             .use { it.readBytes().decodeToString() }
@@ -129,5 +150,6 @@ class GlassesBench : ExternalResource() {
     companion object {
         const val FLAT = "1920x1080/240"
         const val STEREO = "3840x1080/240"
+        private const val OTHER = "Other screen"
     }
 }

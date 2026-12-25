@@ -4,6 +4,11 @@ import android.app.ActivityManager
 import android.app.Instrumentation
 import android.content.Intent
 import android.os.SystemClock
+import android.view.Display
+import android.view.View
+import android.view.ViewGroup
+import android.view.inspector.WindowInspector
+import androidx.core.view.children
 import androidx.media3.common.util.UnstableApi
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -89,20 +94,24 @@ class PcLinkCastTest {
     @Test fun aCastWithoutGlassesRestsInTheBackgroundAndKeepsItsMute() {
         panel(null)
         val launched = SystemClock.elapsedRealtime()
+        fun graceLeft() = launched + ExternalPanelPolicy.ENTRY_GRACE_MS - SystemClock.elapsedRealtime()
         launch(null)
         await("streaming") { stats()?.link == PcLinkSession.Link.STREAMING }
         val session = stats()!!.sessionId
         onMain { PcLinkSession.setAudioToGlasses(false) }
         await("set_audio false") { pc.last("set_audio", 1)?.optBoolean("enabled", true) == false }
+        pc.quality("low")
+        await("the sign over the desktop") { onMain { ownCorner()?.isShown == true } }
         shell("input keyevent KEYCODE_HOME")
         await("the link at rest") { pc.openControls == 0 }
-        context.getSystemService(ActivityManager::class.java).appTasks.first().moveToFront()
         // Without glasses the cast ends by itself soon: a slow machine has nothing left to look at.
-        val left = launched + ExternalPanelPolicy.ENTRY_GRACE_MS - SystemClock.elapsedRealtime()
-        assumeTrue("too slow for the grace of a cast", left > 2_500)
+        assumeTrue("too slow for the grace of a cast", graceLeft() > 0)
+        context.getSystemService(ActivityManager::class.java).appTasks.first().moveToFront()
+        assumeTrue("too slow for the grace of a cast", graceLeft() > 2_500)
         await("streaming again") { pc.sessions == 2 && stats()?.link == PcLinkSession.Link.STREAMING }
         assertEquals(session, stats()!!.sessionId)
         await("the mute told again") { pc.last("set_audio", 2)?.optBoolean("enabled", true) == false }
+        assertFalse("the PC has not said it again", onMain { ownCorner()!!.isShown })
     }
 
     @Test fun aFilmOpenedDuringACastTakesItsPlace() {
@@ -159,6 +168,38 @@ class PcLinkCastTest {
         assertTrue("the remote must go with its session", remote.isFinishing)
         SystemClock.sleep(1_500)
         assertEquals("nothing may connect again", 1, pc.sessions)
+    }
+
+    @Test fun aWeakLinkShowsInTheCornerWhileThePictureRuns() {
+        start()
+        assertTrue("asked for", pc.last("hello")!!.optBoolean("link"))
+        assertFalse(lowSignal())
+        pc.quality("low")
+        await("the sign") { lowSignal() }
+        val before = onMain { corner().alpha }
+        await("the blinking") { onMain { corner().alpha } != before }
+
+        panel("3840x1080/240")
+        awaitPicture()
+        await("the sign on the new screen") { onMain { corner().run { isShown && rootView.width == 3840 } } }
+        val place = onMain { IntArray(2).also(corner()::getLocationInWindow)[0] + corner().width }
+        assertTrue("drawn for one eye, the mirror adds the other: $place", place in 1700..1920)
+
+        pc.quality("full")
+        await("no sign") { !lowSignal() }
+    }
+
+    @Test fun aLinkThatBreaksTakesTheWeakSignAway() {
+        start()
+        pc.quality("low")
+        await("the sign") { lowSignal() }
+        val before = pc.sessions
+        pc.drop()
+        await("the break") { !lowSignal() }
+        await("a new connection") { pc.sessions > before }
+        await("streaming") { stats()?.link == PcLinkSession.Link.STREAMING }
+        awaitPicture()
+        assertFalse("the PC has not said it again", lowSignal())
     }
 
     @Test fun glassesTakenOffEndTheCast() {
@@ -219,6 +260,20 @@ class PcLinkCastTest {
     }
 
     // --- harness ---------------------------------------------------------------------------------
+
+    /** The sign in the glasses' own window. */
+    private fun corner(): LowSignalView = WindowInspector.getGlobalWindowViews()
+        .filter { it.display?.displayId != Display.DEFAULT_DISPLAY }
+        .firstNotNullOf { it.findViewById(R.id.presentationLowSignal) }
+
+    /** The one in the player's own window, for a device whose only screen is the glasses. */
+    private fun ownCorner(): LowSignalView? {
+        fun find(view: View): LowSignalView? = view as? LowSignalView
+            ?: (view as? ViewGroup)?.children?.firstNotNullOfOrNull(::find)
+        return player()?.window?.decorView?.let(::find)
+    }
+
+    private fun lowSignal(): Boolean = onMain { corner().isShown }
 
     /** Waits for the screen that offers to pair again, and closes it whatever the test then finds. */
     private fun awaitPairingScreen(monitor: Instrumentation.ActivityMonitor): Intent {
@@ -322,6 +377,10 @@ class PcLinkCastTest {
                 .map { it.second }
 
         fun last(type: String, session: Int? = null): JSONObject? = all(type, session).lastOrNull()
+
+        fun quality(word: String) = controls.last().say(
+            JSONObject().put("type", "link").put("quality", word).put("reason", "pauses")
+        )
 
         /** Both connections at once, as when the network goes. */
         fun drop() = (controls + videos).forEach { runCatching { it.close() } }

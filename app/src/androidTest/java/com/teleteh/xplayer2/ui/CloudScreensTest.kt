@@ -221,7 +221,7 @@ class CloudScreensTest {
     @Test fun yandexEmptyFolderSaysSo() {
         answer = { """{"type":"dir","name":"Films","_embedded":{"total":0,"items":[]}}""" }
         openLink(YA_LINK)
-        await("the note") { message() == context.getString(R.string.yadisk_empty) && !retryShown() }
+        await("the note") { message() == context.getString(R.string.folder_empty) && !retryShown() }
     }
 
     // ----- Mail.ru Cloud -----
@@ -359,7 +359,7 @@ class CloudScreensTest {
     @Test fun mailEmptyFolderSaysSo() {
         answer = { """{"type":"folder","name":"Kino","list":[]}""" }
         openLink(MAIL_LINK)
-        await("the note") { message() == context.getString(R.string.mailru_empty) && !retryShown() }
+        await("the note") { message() == context.getString(R.string.folder_empty) && !retryShown() }
     }
 
     // ----- the services -----

@@ -319,12 +319,11 @@
 
     <!-- Yandex Disk public-link browser -->
     <string name="yadisk_title">Yandex Disk</string>
-    <string name="yadisk_empty">这里没有视频</string>
+    <string name="folder_empty">这里没有视频</string>
     <string name="yadisk_error">无法打开这个 Yandex Disk 链接</string>
 
     <!-- Mail.ru Cloud public-link browser -->
     <string name="mailru_title">Mail.ru Cloud</string>
-    <string name="mailru_empty">这里没有视频</string>
     <string name="mailru_error">无法打开这个 Mail.ru Cloud 链接</string>
 
     <!-- PC Link：遥控器上的 3D（protocol.md 2.20）和 PC 自己的数据（2.21）。 -->

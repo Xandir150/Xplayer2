@@ -98,4 +98,30 @@ class DepthFrameWorkerTest {
         }
         assertEquals(listOf(1, 3), frames.toList())
     }
+
+    @Test fun anotherPartOfTheFrameStartsTheDepthAnewBeforeItsFirstMap() = runBlocking {
+        val calls = CopyOnWriteArrayList<String>()
+        val done = java.util.concurrent.Semaphore(0)
+        val worker = DepthFrameWorker(
+            initialize = { true },
+            infer = { pixels, _, _ -> calls.add("map ${pixels[0]}"); done.release(); floatArrayOf(1f) },
+            release = {},
+            log = { _, _ -> },
+            restart = { calls.add("restart") },
+        )
+        val cut = DepthRect(0f, 0.125f, 1f, 0.75f)
+        try {
+            assertTrue(worker.start())
+            listOf(DepthRect.FULL, cut, cut).forEachIndexed { i, rect ->
+                worker.submit(intArrayOf(i), 1, 1, i + 1L, rect)
+                assertTrue(done.tryAcquire(5, TimeUnit.SECONDS))
+            }
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (worker.latest?.timestampNanos != 3L && System.nanoTime() < deadline) Thread.sleep(5)
+            assertEquals(cut, worker.latest?.rect)
+        } finally {
+            assertTrue(worker.stop())
+        }
+        assertEquals(listOf("map 0", "restart", "map 1", "map 2"), calls)
+    }
 }

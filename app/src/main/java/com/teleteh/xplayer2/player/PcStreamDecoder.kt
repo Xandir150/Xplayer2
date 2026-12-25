@@ -10,6 +10,7 @@ import android.os.HandlerThread
 import android.view.Surface
 import com.teleteh.xplayer2.data.network.PcVideoFrame
 import java.util.ArrayDeque
+import java.util.concurrent.locks.LockSupport
 
 /**
  * Annex-B helpers for the PC Link stream. Pure (no Android types) so the NAL walking is unit-
@@ -222,9 +223,9 @@ class PcAuDropPolicy(private val maxPending: Int = DEFAULT_MAX_PENDING) {
  * renders them straight to a [Surface] (the one owned by whichever [OuToSbsGlView] is currently
  * live — the phone's or the glasses Presentation's).
  *
- * Deliberately not a player: there is no clock, no pacing and no output buffering. The server
- * paces the stream, so every decoded frame is released with `render = true` the instant it comes
- * out. Latency control happens on the input side instead — see [PcAuDropPolicy].
+ * Deliberately not a player: there is no clock and no output buffering. The server paces the stream,
+ * so every decoded frame is released with `render = true` as it comes out, at most a few milliseconds
+ * later to keep the steps even ([PcFramePacer]). Latency control happens on the input side instead — see [PcAuDropPolicy].
  *
  * Thread-safety: [submit] is called from the network reader, the rest from the main thread, and
  * MediaCodec's own callbacks arrive on a private [HandlerThread]. All shared state is guarded by
@@ -283,6 +284,9 @@ class PcStreamDecoder(private val listener: Listener) {
         private set
 
     val droppedFrames: Long get() = synchronized(lock) { queue.droppedFrames }
+
+    /** Used on the codec callback thread only. */
+    private val pacer = PcFramePacer()
 
     private val arrived = PictureSteps("arrived")
     private val decoded = PictureSteps("decoded")
@@ -622,7 +626,10 @@ class PcStreamDecoder(private val listener: Listener) {
                 }
             }
             try {
-                // Render NOW: the server does the pacing, so anything we hold back is pure latency.
+                // The server does the pacing, so anything held back is latency: only the few
+                // milliseconds that keep an even movement even.
+                val hold = pacer.hold(info.presentationTimeUs, System.nanoTime())
+                if (hold > 0L) LockSupport.parkNanos(hold)
                 c.releaseOutputBuffer(index, true)
                 decoded.mark()
                 framesRendered++

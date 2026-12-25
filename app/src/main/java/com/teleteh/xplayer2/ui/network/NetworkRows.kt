@@ -62,12 +62,13 @@ internal fun sourceSections(
     return NetworkSections(mine, others)
 }
 
-/** A folder of a share or of a media server: one card. */
+/** A folder of a share or of a media server: one card, and a word if there is only the way back in it. */
 internal fun folderRows(
     items: List<NetworkItem>,
     state: (NetworkItem) -> RowState = { RowState.IDLE },
-): List<NetworkRow> = items.mapIndexed { i, item ->
-    NetworkRow.Source(item, CardPosition.of(i, items.size), state(item))
+): List<NetworkRow> = buildList {
+    items.mapIndexedTo(this) { i, item -> NetworkRow.Source(item, CardPosition.of(i, items.size), state(item)) }
+    if (items.all { it is NetworkItem.SmbUp || it is NetworkItem.DlnaUp }) add(NetworkRow.Note(R.string.folder_empty))
 }
 
 /** The name of the folder at [address], as the "up" row of a network drive shows it. */

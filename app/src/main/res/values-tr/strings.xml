@@ -316,12 +316,11 @@
 
     <!-- Yandex Disk public-link browser -->
     <string name="yadisk_title">Yandex Disk</string>
-    <string name="yadisk_empty">Burada video yok</string>
+    <string name="folder_empty">Burada video yok</string>
     <string name="yadisk_error">Bu Yandex Disk bağlantısı açılamadı</string>
 
     <!-- Mail.ru Cloud public-link browser -->
     <string name="mailru_title">Mail.ru Cloud</string>
-    <string name="mailru_empty">Burada video yok</string>
     <string name="mailru_error">Bu Mail.ru Cloud bağlantısı açılamadı</string>
 
     <!-- XREAL One glasses control (Glasses tab) -->

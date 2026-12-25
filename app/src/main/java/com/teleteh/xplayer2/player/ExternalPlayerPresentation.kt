@@ -210,6 +210,10 @@ class ExternalPlayerPresentation(
         view.visibility = visibility
     }
 
+    fun showLowSignal(low: Boolean) {
+        findViewById<LowSignalView>(R.id.presentationLowSignal)?.show(low)
+    }
+
     fun showPlaybackError(message: CharSequence?) {
         playerView?.setCustomErrorMessage(message)
     }

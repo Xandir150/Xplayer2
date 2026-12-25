@@ -33,6 +33,7 @@ import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.tabs.TabLayoutMediator
 import com.teleteh.xplayer2.data.network.LocalNetworkAccess
+import com.teleteh.xplayer2.player.GlassesScreen
 import com.teleteh.xplayer2.player.GlassesStage
 import com.teleteh.xplayer2.data.depth.DepthModelManager
 import com.teleteh.xplayer2.data.glasses.GlassesController
@@ -180,8 +181,10 @@ class MainActivity : AppCompatActivity() {
                 // The mediator recreates the strip when the Glasses page appears or disappears.
                 setupTvTab(tab.view) { tab.select() }
             }.attach()
-            keepTvFocusOnPage(viewPager)
+            prepareTvPages()
         }
+        // Touch screen or not: a phone may have a keyboard or a remote as well.
+        keepFocusOnPage(viewPager)
 
         // The Glasses tab exists only while the glasses answer on their control channel.
         val xrealOne = XrealOneController.get(this)
@@ -314,7 +317,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     // --- Android TV / D-pad keyboard navigation ---
-    private fun keepTvFocusOnPage(pager: ViewPager2) {
+    private fun keepFocusOnPage(pager: ViewPager2) {
         pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) = TvFocus.keepOnPage(pager, position)
         })
@@ -324,6 +327,9 @@ class MainActivity : AppCompatActivity() {
                 override fun onChildViewDetachedFromWindow(view: View) = Unit
             },
         )
+    }
+
+    private fun prepareTvPages() {
         supportFragmentManager.registerFragmentLifecycleCallbacks(
             object : FragmentManager.FragmentLifecycleCallbacks() {
                 override fun onFragmentViewCreated(fm: FragmentManager, f: Fragment, v: View, state: Bundle?) {
@@ -878,6 +884,7 @@ class MainActivity : AppCompatActivity() {
         updateSwapEyesMenu(shown = swapEyesMenuItem?.isVisible == true)
     }
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun showGlassesModePicker() {
         when (glasses.currentState()) {
             GlassesController.ConnectionState.NeedsPermission -> {
@@ -937,6 +944,7 @@ class MainActivity : AppCompatActivity() {
                 ?: getString(R.string.glasses_mode_title))
             .setItems(labels) { dialog, which ->
                 val (mode, label) = items[which]
+                GlassesScreen.keepRate()
                 // setDisplayMode is async (does blocking USB I/O off the main thread — see its
                 // doc) — dismiss the picker right away and let the Toast land whenever the result
                 // callback fires, instead of blocking this click handler on the USB round-trip.

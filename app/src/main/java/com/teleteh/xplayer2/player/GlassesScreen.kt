@@ -1,9 +1,12 @@
 package com.teleteh.xplayer2.player
 
 import android.app.Activity
+import android.app.KeyguardManager
+import android.content.Context
 import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.util.Log
@@ -73,6 +76,8 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
 
         fun updateVideoOutput()
         fun updateOrientation()
+        /** [isTurningTo3d] may have changed. */
+        fun updateEyes()
         fun updateImu()
         fun updateService()
         fun saveProgress()
@@ -105,6 +110,9 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
     /** The display is away for a moment, as it is while the glasses change their mode. */
     val isAway: Boolean get() = lostAtMs != 0L
 
+    /** The film waits for its screen: play now means play when that is back. */
+    val isHolding: Boolean get() = isAway || sleep.isHolding
+
     private var noisyPauseAtMs = 0L
 
     /** The player has stopped or started; [noisy] when it stopped because its sound output went. */
@@ -134,6 +142,7 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
         GlassesStage.onPanelReleased?.invoke()
         stopWatchingDisplays()
         uiHandler.removeCallbacks(presentationRetry)
+        uiHandler.removeCallbacks(pcRateRetry)
     }
 
     /** Lets go of the USB link: after [close], and after the head tracking has been stopped. */
@@ -144,8 +153,8 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
 
     /** The display [presentation] is on, -1 for none: "our panel went away" from any other display event. */
     private var shownOn = -1
-    /** The external screens that were on beside the one the film was put on. */
-    private var otherPanels: Set<Int> = emptySet()
+    /** The external screens beside the one the film is on. */
+    private val otherPanels = OtherPanels()
 
     /**
      * Where the picture goes. A film held because its panel went away waits for that panel: a
@@ -155,7 +164,12 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
         // Some glasses only go dark when they are taken off, and keep their display.
         val dark = presentation?.display?.let { !it.isValid || it.state == Display.STATE_OFF } == true
         return DisplayUtils.findUltraWideExternalDisplay(
-            activity, except = if (dark || lostAtMs != 0L) otherPanels else emptySet()
+            activity,
+            except = when {
+                lostAtMs != 0L -> otherPanels.longBefore(lostAtMs)
+                dark -> otherPanels.longBefore(SystemClock.uptimeMillis())
+                else -> emptySet()
+            }
         )
     }
 
@@ -237,7 +251,8 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
             presentation?.isWorldFixedDesktop == wantWorldFixed
         ) {
             // One may have been plugged in since.
-            otherPanels = DisplayUtils.othersBeside(activity, ext)
+            otherPanels.beside = DisplayUtils.othersBeside(activity, ext)
+            setPcRate()
             return
         }
 
@@ -274,7 +289,7 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
         shownOn = ext.displayId
         try {
             pres.show()
-            otherPanels = DisplayUtils.othersBeside(activity, ext)
+            otherPanels.beside = DisplayUtils.othersBeside(activity, ext)
             presentationRetries = 0
             isRefused = false
             uiHandler.removeCallbacks(presentationRetry)
@@ -298,6 +313,7 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
             // the mode for this display so resize, OU/SBS and parallax all take effect.
             film.applyRenderMode()
             onPanelBack()
+            setPcRate()
             // Same for PC Link: the decoder must follow the render target that just changed, and
             // the PC is told about the panel, which nobody could while it was away.
             if (isPcLink) {
@@ -373,9 +389,16 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
         if (displayListener != null) return
         val dm = activity.getSystemService(DisplayManager::class.java) ?: return
         val l = object : DisplayManager.DisplayListener {
-            override fun onDisplayAdded(displayId: Int) = scheduleReconcile()
+            override fun onDisplayAdded(displayId: Int) {
+                otherPanels.onAdded(displayId, SystemClock.uptimeMillis())
+                scheduleReconcile()
+            }
             override fun onDisplayRemoved(displayId: Int) {
-                if (displayId == shownOn) onPanelRemoved()
+                if (displayId == shownOn) {
+                    onPanelRemoved()
+                    // Now, not in the reconcile: a sleeping phone may run that only when it is awake.
+                    holdForSleep(panelOn = false)
+                }
                 scheduleReconcile()
             }
             override fun onDisplayChanged(displayId: Int) {
@@ -386,7 +409,11 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
                 // display 0 may BE the glasses: a device whose only screen is the headset switches
                 // 2D↔3D by changing the shape of display 0 and raises no external-display event at
                 // all. The reconcile is debounced and, with a pair attached, ends nothing.
-                if (displayId != Display.DEFAULT_DISPLAY || isPcLink) scheduleReconcile()
+                // And except while the film waits for the phone to wake up.
+                if (displayId == shownOn) {
+                    holdForSleep(presentation?.display?.let { it.isValid && it.state != Display.STATE_OFF } == true)
+                }
+                if (displayId != Display.DEFAULT_DISPLAY || isPcLink || sleep.isHolding) scheduleReconcile()
             }
         }
         dm.registerDisplayListener(l, uiHandler)
@@ -406,7 +433,7 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
     fun scheduleReconcile() {
         uiHandler.removeCallbacks(externalReconcile)
         // A film that is held for the glasses goes on as soon as they are there.
-        val back = lostAtMs != 0L && findPanel() != null
+        val back = isHolding && findPanel()?.state.let { it != null && it != Display.STATE_OFF }
         uiHandler.postDelayed(externalReconcile, if (back) PANEL_BACK_MS else ExternalPanelPolicy.RECONCILE_DEBOUNCE_MS)
     }
 
@@ -422,9 +449,11 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
         val ext = findPanel()
         val extAlive = ext != null &&
             (dm?.getDisplay(ext.displayId)?.state ?: Display.STATE_ON) != Display.STATE_OFF
+        if (holdForSleep(extAlive)) return
         if (extAlive) {
             pcLink.sawPanel = true
             pcLink.onOwnScreen = false
+            onPanelOn()
             // Panel present (e.g. glasses connected after starting on the phone): move the
             // picture to the goggles, push the saved mode and bring up the remote.
             val shownBefore = presentation
@@ -452,8 +481,7 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
         // negotiating — and the deadline itself will ask.
         if (pcLink.panelGraceArmed) return
         if (waitsForPanel()) {
-            uiHandler.removeCallbacks(externalReconcile)
-            uiHandler.postDelayed(externalReconcile, PANEL_POLL_MS)
+            askAgainSoon()
             return
         }
         val output = if (isPcLink && !pcLink.sawPanel) {
@@ -487,6 +515,61 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
         }
     }
 
+    private val sleep = SleepHold()
+
+    /**
+     * @return true while the film waits for the phone: from the moment the glasses go dark with it
+     * until it is unlocked. A desktop from a PC ends in sleep all the same, so that the PC does not
+     * send what nobody sees.
+     */
+    private fun holdForSleep(panelOn: Boolean): Boolean {
+        if (isPcLink || (presentation == null && lostAtMs == 0L)) return false
+        val screenOn = activity.getSystemService(PowerManager::class.java)?.isInteractive != false
+        val locked = activity.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+        // Behind the lock screen the remote is out of reach, and the system has its clock on the glasses.
+        val held = sleep.isHolding
+        val awake = screenOn && !(held && locked)
+        if (panelOn && (awake || !held)) return false
+        return when (sleep.judge(awake, panelOn = false, SystemClock.elapsedRealtime())) {
+            SleepHold.Verdict.HOLD -> {
+                if (!held) {
+                    Log.i("XPlayer2", "The phone sleeps -> hold the film")
+                    holdFilm(SystemClock.uptimeMillis())
+                    film.saveProgress()
+                }
+                // Nothing tells of the unlocking.
+                if (screenOn) askAgainSoon()
+                true
+            }
+            SleepHold.Verdict.WAIT -> {
+                askAgainSoon()
+                true
+            }
+            else -> false
+        }
+    }
+
+    private fun askAgainSoon() {
+        uiHandler.removeCallbacks(externalReconcile)
+        uiHandler.postDelayed(externalReconcile, PANEL_POLL_MS)
+    }
+
+    private fun holdFilm(nowMs: Long) {
+        // With the sound on the glasses, the player may have paused itself a moment earlier.
+        val justSilenced = noisyPauseAtMs != 0L && nowMs - noisyPauseAtMs < NOISY_BEFORE_LOSS_MS
+        film.player?.let { if (it.playWhenReady || justSilenced) { playsWhenBack = true; it.pause() } }
+    }
+
+    /** The glasses show a picture. After a sleep of the phone the film goes on, unless that was long ago. */
+    private fun onPanelOn() {
+        val verdict = sleep.judge(awake = true, panelOn = true, SystemClock.elapsedRealtime())
+        if (verdict == SleepHold.Verdict.BACK_LATE) playsWhenBack = false
+        // A display that went away and came back is seen to in [onPanelBack].
+        if (verdict != SleepHold.Verdict.BACK || lostAtMs != 0L || !playsWhenBack) return
+        playsWhenBack = false
+        film.player?.play()
+    }
+
     // Goggles came off (proximity sensor cut the panel) or the external display was unplugged:
     // just stop, as if the user hit Stop. The position is saved, so they pick the clip back up
     // from Recent when ready. Far simpler and more predictable than juggling player/remote layers.
@@ -513,6 +596,13 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
 
     /** Modes still to be tried for the switch in progress, the best first. Null when there is none. */
     private var modesToTry: List<Int>? = null
+        set(value) {
+            field = value
+            film.updateEyes()
+        }
+
+    /** This app has asked the glasses for 3D, and they are not there yet. */
+    val isTurningTo3d: Boolean get() = modesToTry != null && wantedPanel3d == true
     private var modeRequestedAtMs = 0L
     /** The mode before the display went away, and what the glasses said after it. */
     private var modeBeforeLoss: Int? = null
@@ -551,9 +641,93 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
         val modes = glasses?.offeredModes().orEmpty()
         if (glasses?.currentState() == GlassesController.ConnectionState.Connected && modes.isNotEmpty()) {
             modeToRestore = glasses.lastMode()
+            isQuietSwitch = false
             switchGlasses(GlassesModeSwitch.modesFor(stereo = true, modes), wide = true)
         } else explainGlassesNot3d()
     }
+
+    /** How often this session of PC Link may still ask for the glasses' mode; 0 once the rate is seen to. */
+    private var pcRateTries = PC_RATE_TRIES
+    private val pcRateRetry = Runnable { setPcRate() }
+
+    /** The switch in progress is about the rate only, and nobody asked for it: a failure is not told. */
+    private var isQuietSwitch = false
+
+    /** The rate picked during a desktop, until the glasses have shown a picture in it. */
+    private var pickedPcRate: Int? = null
+
+    /**
+     * A desktop starts at [PC_RATE] Hz, or at the rate last picked during one. On a phone that shows
+     * its glasses in the rhythm of its own screen, a higher rate makes 60 pictures a second uneven.
+     * Seen to once: what is switched later, with the glasses' own button too, is the user's.
+     * Without a desktop, the film gets back what the last one changed.
+     */
+    private fun setPcRate() {
+        uiHandler.removeCallbacks(pcRateRetry)
+        if (!isPcLink) {
+            pcRateTries = PC_RATE_TRIES
+            // A film from the network at home opens sooner than the system lets anyone draw there.
+            giveRateBack()
+            return
+        }
+        val glasses = controller ?: return
+        // Asked again when the panel is back.
+        if (presentation == null || lostAtMs != 0L) return
+        if (pcRateTries == 0 || !GlassesModeSwitch.hasRates(glasses.offeredModes())) return
+        pcRateTries--
+        val isLast = pcRateTries == 0
+        glasses.readDisplayMode { mode ->
+            if (!isPcLink || (pcRateTries == 0 && !isLast)) return@readDisplayMode
+            if (mode == null || presentation == null || modesToTry != null || lostAtMs != 0L) {
+                // Not opened yet, or in the middle of a switch.
+                uiHandler.removeCallbacks(pcRateRetry)
+                uiHandler.postDelayed(pcRateRetry, PC_RATE_RETRY_MS)
+                return@readDisplayMode
+            }
+            pcRateTries = 0
+            val wanted = GlassesModeSwitch.sameAtRate(mode, pcRate.getInt(PC_RATE_KEY, PC_RATE), glasses.offeredModes())
+                ?: return@readDisplayMode
+            rateSetForPc = RateSwitch(mode, wanted)
+            switchRate(from = mode, to = wanted)
+        }
+    }
+
+    private fun switchRate(from: Int, to: Int) {
+        modeToRestore = from
+        isQuietSwitch = true
+        switchGlasses(listOf(to), GlassesProtocol.is3DMode(to))
+    }
+
+    /** Which film has opened, by its [Film.generation]. */
+    private var openedFilm: Long? = null
+
+    /** The film has opened, and its shape is known. */
+    fun onFilmOpened() {
+        openedFilm = film.generation
+        matchToPicture()
+        giveRateBack()
+    }
+
+    /** The first film after a desktop gets the rate from before it, if the glasses are still as they were left. */
+    private fun giveRateBack() {
+        val switched = rateSetForPc ?: return
+        if (isPcLink || openedFilm != film.generation) return
+        // A film on its way to 3D gets the best rate there is anyway.
+        if (presentation == null || modesToTry != null || lostAtMs != 0L) return
+        val glasses = controller ?: return
+        val generation = film.generation
+        // Asked, not remembered: they have a button of their own.
+        glasses.readDisplayMode { mode ->
+            // No answer, or no moment for it: asked again with the next picture on the glasses.
+            if (mode == null || rateSetForPc !== switched || generation != film.generation ||
+                isPcLink || presentation == null || modesToTry != null || lostAtMs != 0L
+            ) return@readDisplayMode
+            rateSetForPc = null
+            if (mode == switched.now && switched.before in glasses.offeredModes()) switchRate(from = mode, to = switched.before)
+        }
+    }
+
+    private val pcRate get() = activity.getSharedPreferences(PC_RATE_PREFS, Context.MODE_PRIVATE)
 
     /** Tries [modes] one after the other until the glasses are in 3D ([wide]), or in 2D. */
     private fun switchGlasses(modes: List<Int>, wide: Boolean) {
@@ -610,11 +784,14 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
             return
         }
         if (isWide() == wide) {
+            pickedPcRate?.let { pcRate.edit().putInt(PC_RATE_KEY, it).apply() }
+            pickedPcRate = null
             modesToTry = null
             modeToRestore = null
             modeRequestedAtMs = 0L
             PlayerLink.remote?.syncControls()
             matchToPicture() // another film may have been opened meanwhile
+            giveRateBack()
         } else switchGlasses(rest, wide)
     }
 
@@ -633,14 +810,17 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
         val next = rest.firstOrNull()
         if (next == null) modeToRestore = null
         Log.w("XPlayer2", "No display in the new mode")
+        pickedPcRate = null
         switchGlasses(if (next != null) listOf(next) else listOf(before), wantedPanel3d ?: return)
     }
 
     private fun onSwitchFailed() {
+        pickedPcRate = null
         modesToTry = null
         modeToRestore = null
         if (lostAtMs != 0L) return // nothing to look at, and the reconcile decides
         modeRequestedAtMs = 0L
+        if (isQuietSwitch) return
         if (wantedPanel3d == true) explainGlassesNot3d()
         else AppNotice.show(activity, R.string.glasses_send_failed, Toast.LENGTH_SHORT)
     }
@@ -706,6 +886,10 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
         val glasses = controller ?: return
         autoSwitchedFor3d = true
         if (lostAtMs == 0L) modeToRestore = glasses.lastMode()
+        isQuietSwitch = false
+        keepRate()
+        pcRateTries = 0
+        pickedPcRate = GlassesProtocol.refreshRate(mode).takeIf { isPcLink && GlassesModeSwitch.hasRates(glasses.offeredModes()) }
         switchGlasses(listOf(mode), GlassesProtocol.is3DMode(mode))
     }
 
@@ -731,9 +915,7 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
         pcLink.applyAudioMute()
         modeAfterLoss = null
         modeBeforeLoss = controller?.lastMode()
-        // With the sound on the glasses, the player may have paused itself a moment earlier.
-        val justSilenced = noisyPauseAtMs != 0L && lostAtMs - noisyPauseAtMs < NOISY_BEFORE_LOSS_MS
-        film.player?.let { if (it.playWhenReady || justSilenced) { playsWhenBack = true; it.pause() } }
+        holdFilm(lostAtMs)
         val lostAt = lostAtMs
         // Twice: at the start of a change the glasses may still name the old mode, or not answer.
         // So the old mode counts only when the second answer has it as well, or there is none.
@@ -778,7 +960,8 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
         pcLink.applyAudioMute()
         // Until the check below, the display may go once more.
         if (modesToTry == null) modeRequestedAtMs = 0L
-        if (playsWhenBack) {
+        // Behind the lock screen it still waits, see [onPanelOn].
+        if (playsWhenBack && !sleep.isHolding) {
             playsWhenBack = false
             film.player?.play()
         }
@@ -796,14 +979,16 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
         noisyPauseAtMs = 0L
         autoSwitchedFor3d = false
         explainWhenRemoteIsUp = false
-        // Another film opened while the display is away waits for it just the same.
-        if (presentation != null && lostAtMs != 0L && !activity.isDestroyed) return
+        // Another film opened while the display is away or dark waits for it just the same.
+        if (presentation != null && isHolding && !activity.isDestroyed) return
+        sleep.forget()
         uiHandler.removeCallbacks(modeCheck)
         modesToTry = null
         modeToRestore = null
         wantedPanel3d = null
         switchSeq++
-        modeRequestedAtMs = 0L
+        pickedPcRate = null
+        // [modeRequestedAtMs] stays: the display may still go for a command that has been sent.
         lostAtMs = 0L
         pcLink.applyAudioMute()
     }
@@ -846,7 +1031,24 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
         }
     }
 
+    /** The modes before and after a switch that was about the rate only. */
+    private class RateSwitch(val before: Int, val now: Int)
+
     companion object {
+        /** Outlives the player: a desktop and the film after it may have one each. */
+        private var rateSetForPc: RateSwitch? = null
+
+        /** Whoever picks a mode, here or on the main screen, has it for the next film as well. */
+        fun keepRate() {
+            rateSetForPc = null
+        }
+
+        private const val PC_RATE = 60
+        private const val PC_RATE_PREFS = "pc_link_glasses"
+        private const val PC_RATE_KEY = "rate"
+        private const val PC_RATE_TRIES = 3
+        private const val PC_RATE_RETRY_MS = 1_000L
+
         /** As wide as two 16:9 screens side by side, or nearly. */
         const val ULTRAWIDE_ASPECT = 3.2f
 

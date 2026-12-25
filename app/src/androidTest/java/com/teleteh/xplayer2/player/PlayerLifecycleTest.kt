@@ -1,5 +1,7 @@
 package com.teleteh.xplayer2.player
 
+import android.app.ActivityManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
@@ -15,12 +17,15 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.teleteh.xplayer2.R
 import java.io.File
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @UnstableApi
 @RunWith(AndroidJUnit4::class)
 class PlayerLifecycleTest {
+    @get:Rule val noGlasses = GlassesBench(null)
+
     private fun launch(): ActivityScenario<PlayerActivity> {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
@@ -99,6 +104,40 @@ class PlayerLifecycleTest {
             assertPausedAtSeek(scenario)
         }
     }
+
+    /** Glasses taken off in the moment the player leaves the screen: Android killed the app for it. */
+    @Test fun theNotificationMayBeEndedBeforeItIsThere() {
+        launch().use { scenario ->
+            scenario.onActivity {
+                PlaybackService.start(it)
+                PlaybackService.stop(it)
+                // And with the next film right behind.
+                PlaybackService.start(it)
+                PlaybackService.stop(it)
+            }
+            // The system's complaint comes a moment after the service is gone.
+            SystemClock.sleep(2_000)
+            scenario.onActivity { assertFalse("the service is still there", serviceRuns(it)) }
+
+            scenario.onActivity {
+                PlaybackService.start(it)
+                PlaybackService.stop(it)
+                PlaybackService.start(it)
+            }
+            SystemClock.sleep(2_000)
+            scenario.onActivity {
+                assertTrue("the last start counts", serviceRuns(it))
+                PlaybackService.stop(it)
+            }
+            SystemClock.sleep(500)
+            scenario.onActivity { assertFalse("the service is still there", serviceRuns(it)) }
+        }
+    }
+
+    @Suppress("DEPRECATION") // It still answers for the app's own services.
+    private fun serviceRuns(context: Context): Boolean =
+        context.getSystemService(ActivityManager::class.java).getRunningServices(Int.MAX_VALUE)
+            .any { it.service.className == PlaybackService::class.java.name }
 
     @Test fun arrowsStayInTheOpenMenu() {
         launch().use { scenario ->

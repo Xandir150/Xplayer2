@@ -100,6 +100,7 @@ import com.teleteh.xplayer2.data.usefulTitle
 import com.teleteh.xplayer2.data.depth.DepthEstimator
 import com.teleteh.xplayer2.data.depth.DepthFrameWorker
 import com.teleteh.xplayer2.data.depth.DepthModelManager
+import com.teleteh.xplayer2.data.depth.PictureBars
 import com.teleteh.xplayer2.data.depth.DepthThermalGovernor
 import com.teleteh.xplayer2.data.glasses.GlassesController
 import com.teleteh.xplayer2.ui.Sbs3dDialog
@@ -182,7 +183,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         // Single tuning knob: higher = more "pop" but a wider disocclusion smear at object
         // edges; lower = gentler 3D with cleaner edges. iw3 default-ish is ~0.02; we run a bit
         // softer for comfort on a synthesised (mono-depth) pair. The least the viewer can choose.
-        const val LAZY3D_DIVERGENCE = 0.015f
+        const val LAZY3D_DIVERGENCE = 0.013f
         private const val LAZY3D_PREFS = "lazy3d"
         private const val LAZY3D_STRENGTH_KEY = "strength_percent"
         // Default loudness boost (millibels; +6 dB) for new ONLINE clips — online streams are often
@@ -343,6 +344,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
     // Timestamp of the depth map most recently pushed to the GL view by the depth tick. Reset on
     // view switches so the (possibly thermally-frozen) latest map is re-sent to the new view.
     private var depthTickLastTs = 0L
+    /** Of the present film, also when its picture moves to another screen. */
+    private val pictureBars = PictureBars()
     // Startup runs off the main thread (GPU model load is slow), so this flags the in-flight
     // phase and drives the remote's "starting…" indicator.
     @Volatile private var depthStarting: Boolean = false
@@ -639,6 +642,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         override fun moveDepth() = moveLazy3dToActiveView()
         override fun updateVideoOutput() = this@PlayerActivity.updateVideoOutput()
         override fun updateOrientation() = updateFilmOrientation()
+        override fun updateEyes() { activeGlView()?.setOneEyeOnly(showsOneEye()) }
         override fun updateImu() = updatePcLinkImu()
         override fun updateService() = updatePlaybackService()
         override fun saveProgress() = this@PlayerActivity.saveProgress()
@@ -833,7 +837,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         playerView.findViewById<View>(androidx.media3.ui.R.id.exo_controller)
             ?.let(com.teleteh.xplayer2.ui.util.TvFocus::applyToButtons)
         playerView.findViewById<androidx.media3.ui.DefaultTimeBar>(androidx.media3.ui.R.id.exo_progress)?.let {
-            it.foreground = androidx.core.content.ContextCompat.getDrawable(this, R.drawable.seek_focus_ring)
+            it.foreground = ContextCompat.getDrawable(this, R.drawable.seek_focus_ring)
             // The default step is a twentieth of the film: four minutes at a press.
             it.setKeyTimeIncrement(SEEK_BAR_KEY_STEP_MS)
         }
@@ -943,6 +947,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         sourceOpened = false
         // A frame asked for and not yet read belongs to the film that is going.
         activeGlView()?.forgetStill()
+        pictureBars.reset()
         // Detach depth from both render targets before either can receive the next movie.
         stopLazy3d()
         sourceGeneration++
@@ -1623,8 +1628,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
                 applyVideoPipeline()
                 val play = resumePlayWhenReady && !pausedForLifecycle
                 // Opened while the glasses change their mode, it starts when they are back.
-                if (glasses.isAway) glasses.playsWhenBack = play
-                exo.playWhenReady = play && !glasses.isAway
+                if (glasses.isHolding) glasses.playsWhenBack = play
+                exo.playWhenReady = play && !glasses.isHolding
                 var colorsOf: Pair<Format, android.media.MediaFormat?>? = null
                 exo.setVideoFrameMetadataListener { _, releaseTimeNs, format, decoded ->
                     val view = activeGlView()
@@ -1714,7 +1719,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
                             sourceOpened = true
                             if (firstTime) {
                                 lookForPoster()
-                                glasses.matchToPicture()
+                                glasses.onFilmOpened()
                             }
                             variantPlayed = true
                             if (playbackFailure != null) setPlaybackFailure(null)
@@ -1724,7 +1729,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
                     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                         // From a key, the notification or a retry: without a panel it only says what
                         // happens when the panel is back.
-                        if (player === exo && playWhenReady && glasses.isAway) {
+                        if (player === exo && playWhenReady && glasses.isHolding) {
                             glasses.playsWhenBack = true
                             exo.pause()
                             return
@@ -2253,7 +2258,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         }
         val intent = Intent(this, PlaybackService::class.java)
         try {
-            // ContextCompat routes to startForegroundService() on API 26+ (PlaybackService
+            // This is startForegroundService() (PlaybackService
             // promotes ITSELF in onStartCommand, inside the 5s window, even if this bind never
             // connects) — plain startService() here used to throw
             // BackgroundServiceStartNotAllowedException / "app is in background" because this is
@@ -2263,7 +2268,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
             // ForegroundServiceStartNotAllowedException) — if so, playback on the external
             // display continues regardless (the service only owns the persistent notification,
             // not the ExoPlayer instance), we just skip the notification rather than crash.
-            ContextCompat.startForegroundService(this, intent)
+            PlaybackService.start(this)
             serviceStartRequested = true
             // Track the bind REQUEST, not just the connect: unbinding must happen for any
             // successful bindService() call even if onServiceConnected never fired (activity
@@ -2284,7 +2289,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
             // We started the (now-foreground) service but never got a binder to stopSelf()
             // through — covers both "bind still pending" and "bindService returned false".
             // Without this the service and its notification would outlive the player.
-            try { stopService(Intent(this, PlaybackService::class.java)) } catch (_: Throwable) { }
+            try { PlaybackService.stop(this) } catch (_: Throwable) { }
         }
         serviceStartRequested = false
         serviceBindRequested = false
@@ -2850,12 +2855,13 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
     }
 
     /**
-     * Glasses known to be in 2D show the same to both eyes. Unknown screens keep the pair: they
-     * may be a 3D television, or glasses that part a half-width pair themselves. On the phone
-     * itself an upright pair would be two thin strips.
+     * Glasses in 2D get both pictures side by side: made flat, a 3D film would look like any other,
+     * and nobody would think of switching the glasses. Only while this app is switching them is it
+     * one picture, or two would flash up for a moment. On the phone itself an upright pair would be
+     * two thin strips.
      */
     private fun showsOneEye(): Boolean =
-        if (presentation != null) !glasses.isWide() && glassesShowOnePicture()
+        if (presentation != null) glasses.isTurningTo3d && !glasses.isWide()
         else isInPictureInPictureMode || resources.configuration.let {
             SourceLayoutRule.tooNarrowForPair(it.screenWidthDp, it.screenHeightDp)
         }
@@ -2878,7 +2884,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         val height = minOf(size.x, size.y)
         // A panel this wide is glasses in 3D and always draws each eye by itself. Asked of the size,
         // not of the render flags: those follow a moment after the glasses change their mode. On
-        // the phone itself the answer must not change with every turn or a small window.
+        // the phone itself the answer must not change with every turn or a small window. Glasses that
+        // can go to 3D count as if they were there, or the switch would load the film again.
         val split = width >= height * GlassesScreen.ULTRAWIDE_ASPECT ||
             (getStereoSbs() || lazy3dEnabled) && !(panel != null && glassesShowOnePicture())
         return VideoOutput(
@@ -3018,7 +3025,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         val detector = stereoDetector ?: StereoFrameDetector().also { it.pairExpected = pairExpected(); stereoDetector = it }
         val generation = sourceGeneration
         view.setDepthReadbackIntervalNanos(watchInterval())
-        view.setOnFrameReadbackListener { pixels, w, h, _ ->
+        view.setOnFrameReadbackListener { pixels, w, h, _, _ ->
             if (!watchBusy.compareAndSet(false, true)) return@setOnFrameReadbackListener
             try { watchWorker.execute {
                 val seen = try { if (detector.add(pixels, w, h)) detector.layout else null } finally { watchBusy.set(false) }
@@ -3428,11 +3435,11 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
     override fun getDuration(): Long = player?.duration?.takeIf { it > 0 } ?: 0L
 
     /** While the film is held for the glasses: whether it goes on when they are back. */
-    override fun isPlaying(): Boolean = if (glasses.isAway) glasses.playsWhenBack else player?.isPlaying ?: false
+    override fun isPlaying(): Boolean = if (glasses.isHolding) glasses.playsWhenBack else player?.isPlaying ?: false
 
     override fun togglePlayPause() {
         // Held until the glasses are back: the press says what happens then.
-        if (glasses.isAway) {
+        if (glasses.isHolding) {
             glasses.playsWhenBack = !glasses.playsWhenBack
             PlayerLink.remote?.onTransportChanged()
             return
@@ -3524,7 +3531,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         getSharedPreferences(LAZY3D_PREFS, MODE_PRIVATE).edit().putInt(LAZY3D_STRENGTH_KEY, next).apply()
         lazy3dDivergence = LAZY3D_DIVERGENCE * lazy3dModelScale * next / 100f
         // A paused film gets no new depth map that would bring the value along.
-        activeGlView()?.setStereoParams(lazy3dDivergence, depthEstimator?.dynamicConvergence ?: 0.5f)
+        activeGlView()?.setStereoParams(lazy3dDivergence, depthWorker?.latest?.convergence ?: 0.5f)
         activeGlView()?.requestRender()
     }
 
@@ -3683,10 +3690,11 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
             depthEstimator = estimator
             depthWorker = worker
             activeGlView()?.setLazy3dStereoEnabled(true)
-            activeGlView()?.setStereoParams(divergence = lazy3dDivergence, convergence = estimator.dynamicConvergence)
-            activeGlView()?.setOnFrameReadbackListener { pixels, w, h, ts ->
+            activeGlView()?.setStereoParams(divergence = lazy3dDivergence, convergence = worker.latest?.convergence ?: 0.5f)
+            activeGlView()?.setPictureBars(pictureBars)
+            activeGlView()?.setOnFrameReadbackListener { pixels, w, h, ts, rect ->
                 // Called on the GL thread when a fresh source snapshot is ready.
-                worker.submit(pixels, w, h, ts)
+                worker.submit(pixels, w, h, ts, rect)
             }
             // Resuming after both eyes showed one picture must not blend in the old scene's depth.
             activeGlView()?.setOnDepthResumedListener { estimator.resetTemporal() }
@@ -3740,24 +3748,22 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
                     (estimator.avgInferenceMs * 1_000_000).toLong()
                 ))
                 maybeHintThermal(thermal)
-                // Push only NEW inferences (latestDepth is a slot, not a queue — it stays set):
+                // Push only NEW inferences (it is a slot, not a queue — it stays set):
                 // re-uploading the same map re-ran the GL bilateral refine pass at 30 Hz for
                 // nothing, and kept the readback→inference loop spinning even while the video
                 // was PAUSED. Gating on the timestamp lets the whole pipeline idle with playback.
-                // Timestamp is read BEFORE the depth: the worker publishes depth-then-ts, so this
-                // order can at worst re-push one map, never record a ts for a map it didn't push.
-                val depthTs = worker.latestDepthTimestampNanos
-                val depth = worker.pollLatestDepth()
-                if (depth != null && depthTs != depthTickLastTs) {
-                    depthTickLastTs = depthTs
+                val latest = worker.latest
+                if (latest != null && latest.timestampNanos != depthTickLastTs) {
+                    depthTickLastTs = latest.timestampNanos
+                    val depth = latest.depth
                     val bytes = ByteArray(depth.size)
                     for (i in depth.indices) {
                         bytes[i] = (depth[i].coerceIn(0f, 1f) * 255f).toInt().toByte()
                     }
-                    activeGlView()?.setDepthMap(bytes, estimator.inputSize, estimator.inputSize)
+                    activeGlView()?.setDepthMap(bytes, estimator.inputSize, estimator.inputSize, latest.rect)
                     // Follow the dynamic convergence (slow-EMA'd subject depth) so the screen
                     // plane stays locked to the subject as scenes change. Two float stores — cheap.
-                    activeGlView()?.setStereoParams(lazy3dDivergence, estimator.dynamicConvergence)
+                    activeGlView()?.setStereoParams(lazy3dDivergence, latest.convergence)
                 }
                 if (++ticks % 60 == 0) {
                     android.util.Log.i("XPlayer2", "Lazy 3D: avg depth inference ${"%.1f".format(estimator.avgInferenceMs)} ms")
@@ -3853,8 +3859,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         val worker = depthWorker
         if (depthEstimator?.isReady() == true && worker != null) {
             v.setLazy3dStereoEnabled(true)
-            v.setStereoParams(divergence = lazy3dDivergence, convergence = depthEstimator?.dynamicConvergence ?: 0.5f)
-            v.setOnFrameReadbackListener { pixels, w, h, ts -> worker.submit(pixels, w, h, ts) }
+            v.setStereoParams(divergence = lazy3dDivergence, convergence = worker.latest?.convergence ?: 0.5f)
+            v.setPictureBars(pictureBars)
+            v.setOnFrameReadbackListener(worker::submit)
             v.setOnDepthResumedListener { depthEstimator?.resetTemporal() }
             // Carry the thermal pacing over (a fresh view defaults to full rate), and re-arm the
             // tick to re-push the latest depth map — with inference throttled/paused there may be
