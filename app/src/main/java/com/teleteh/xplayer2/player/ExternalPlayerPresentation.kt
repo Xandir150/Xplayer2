@@ -217,6 +217,10 @@ class ExternalPlayerPresentation(
         findViewById<LowSignalView>(R.id.presentationLowSignal)?.show(low)
     }
 
+    fun showPadMode(isMouse: Boolean) {
+        findViewById<PadModeView>(R.id.presentationPadMode)?.show(isMouse)
+    }
+
     fun showPlaybackError(message: CharSequence?) {
         playerView?.setCustomErrorMessage(message)
     }

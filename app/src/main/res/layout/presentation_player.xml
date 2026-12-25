@@ -64,6 +64,13 @@
                 android:layout_marginEnd="24dp"
                 android:layout_marginBottom="44dp" />
 
+            <com.teleteh.xplayer2.player.PadModeView
+                android:id="@+id/presentationPadMode"
+                android:layout_width="64dp"
+                android:layout_height="64dp"
+                android:layout_gravity="bottom|center_horizontal"
+                android:layout_marginBottom="44dp" />
+
         </FrameLayout>
     </com.teleteh.xplayer2.ui.SbsMirrorLayout>
 

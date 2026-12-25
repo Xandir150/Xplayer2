@@ -4,34 +4,97 @@ import android.content.Context
 import android.hardware.input.InputManager
 import android.os.Build
 import android.os.CombinedVibration
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
+import com.teleteh.xplayer2.data.network.PcLinkInputSender
 import com.teleteh.xplayer2.data.network.PcLinkPads
 import com.teleteh.xplayer2.data.network.PcPadKind
 import com.teleteh.xplayer2.data.network.PcPadState
+import com.teleteh.xplayer2.data.network.PcPadTouch
+import com.teleteh.xplayer2.data.network.PcPadWish
+import com.teleteh.xplayer2.player.PcLinkSession
 import com.teleteh.xplayer2.ui.util.GamePad
+import kotlin.math.roundToInt
 
 /**
  * Game controllers connected to the phone, for the games of the PC. They are heard whether or not
  * the phone controls the PC's mouse: a controller has nothing else to do on this screen. That is so
- * even if the PC does not take them: then they do nothing. Only the button that leads home stays
+ * even if the PC does not take them: then they are its mouse, or do nothing. Only the button that leads home stays
  * the phone's own in that case. Without a session, as after a failed connection, they work the screen.
  *
- * Main thread, except for the motors.
+ * Main thread, except for the motors and the sensors.
  */
-internal class PcLinkGamepads(context: Context, private val pads: () -> PcLinkPads?) :
-    InputManager.InputDeviceListener {
+internal class PcLinkGamepads(
+    context: Context,
+    private val pads: () -> PcLinkPads? = PcLinkSession::pads,
+    /** Moves the pointer of the PC, or null while it takes no mouse. */
+    private val pointer: () -> PcLinkInputSender? = PcLinkSession::input,
+    /** Width and height of the desktop, if known. */
+    private val desktop: () -> Pair<Int, Int>? = { PcLinkSession.stats()?.let { it.contentWidth to it.height } },
+    /** A controller has become the mouse of the PC, or a controller again. */
+    private val onMouse: (Boolean) -> Unit = PcLinkSession::showPadMode,
+    /** [wantsCapture] may have changed. */
+    private val onTouchpads: () -> Unit = {}
+) : InputManager.InputDeviceListener {
 
     private val manager = context.getSystemService(InputManager::class.java)
     private val held = HashMap<Int, PadInput>()
+
+    @Volatile
     private var bound: PcLinkPads? = null
     private val motors: (Int, Int, Int) -> Unit = ::rumble
+    private val main = Handler(Looper.getMainLooper())
+    private val refresh = Runnable(::follow)
+    private val change: () -> Unit = {
+        main.removeCallbacks(refresh)
+        main.post(refresh)
+    }
+
+    /** Whether this screen hears the controllers. What they are told is wanted for as long. */
+    @Volatile
+    private var hears = false
+    private val fingers = HashMap<Int, PadFingers>()
+
+    private val mouse = PcPadMouse(
+        game = object : PcPadMouse.Game {
+            override fun isMouse(device: Int): Boolean = bound?.isMouse(device) == true
+
+            override fun setMouse(device: Int, isMouse: Boolean) {
+                bound?.setMouse(device, isMouse)
+            }
+
+            override fun state(device: Int, state: PcPadState) {
+                bound?.state(device, state)
+            }
+
+            override fun touch(device: Int, touch: PcPadTouch) {
+                bound?.touch(device, touch)
+            }
+        },
+        onChange = onMouse,
+        nowMs = SystemClock::uptimeMillis,
+        after = { delayMs, action -> main.postDelayed(action, delayMs) }
+    )
+
+    private val hardware = PcPadHardware(
+        onMotion = { device, motion -> if (!mouse.isMouse(device)) bound?.motion(device, motion) },
+        onBattery = { device, battery -> bound?.battery(device, battery) }
+    )
 
     fun start() {
         manager?.registerInputDeviceListener(this, null)
+        listen()
+    }
+
+    /** This screen hears the controllers again. */
+    fun listen() {
+        hears = true
         sync()
     }
 
@@ -39,30 +102,118 @@ internal class PcLinkGamepads(context: Context, private val pads: () -> PcLinkPa
         manager?.unregisterInputDeviceListener(this)
         // Another screen may have taken the session over.
         if (bound?.onRumble === motors) {
-            bound?.onRumble = null
             rest()
+            bound?.onRumble = null
+            bound?.onChange = null
         }
+        main.removeCallbacksAndMessages(null)
+        mouse.keep(emptySet())
+        hardware.stop()
     }
 
     /** Tells the session which controllers there are. A new session has to hear it too. */
     fun sync() {
         val session = pads()
         if (session !== bound) {
-            bound?.onRumble = null
+            if (bound?.onRumble === motors) {
+                bound?.onRumble = null
+                bound?.onChange = null
+            }
             held.clear()
+            mouse.keep(emptySet())
             bound = session
         }
-        session ?: return
-        session.onRumble = motors
-        val devices = InputDevice.getDeviceIds().toList().mapNotNull(InputDevice::getDevice).filter(::plays)
-        held.keys.retainAll(devices.map { it.id }.toSet())
+        if (session == null) {
+            follow()
+            return
+        }
+        // Another screen that hears them has the session.
+        if (hears) {
+            session.onRumble = motors
+            session.onChange = change
+        }
+        val devices = devices().filter(::plays)
+        val ids = devices.map { it.id }.toSet()
+        held.keys.retainAll(ids)
+        fingers.keys.retainAll(ids)
+        mouse.keep(ids)
         session.connected(devices.associate { it.id to PcPadKind.of(it.vendorId, it.productId) })
+        follow()
+    }
+
+    /** What the PC gives and wants now. */
+    private fun follow() {
+        val session = bound
+        val (width, height) = desktop() ?: (0 to 0)
+        mouse.setPointer(if (session == null) null else pointer(), width, height, isOnly = session?.gives == false)
+        val wishes = if (hears) session?.wishes().orEmpty() else emptyMap()
+        if (applyAgain || wishes != followed) hardware.apply(wishes)
+        applyAgain = false
+        followed = wishes
+        onTouchpads()
+    }
+
+    private var followed: Map<Int, PcPadWish> = emptyMap()
+    private var applyAgain = false
+
+    /**
+     * Whether there is a touchpad that is heard only while the pointer is captured. Not with a mouse
+     * besides, which would no longer work this screen then.
+     */
+    fun wantsCapture(): Boolean = hears && (bound?.gives == true || bound != null && pointer() != null) &&
+        !hasMouse() && devices().any(::isTouchpad)
+
+    /** Whether a real mouse or trackpad is attached to this phone right now. */
+    fun hasMouse(): Boolean = devices().any {
+        // Built-in devices are not mice, whatever they say: Samsung's touchpad mode for the screen
+        // is always listed, as a mouse, and the pad said "Mouse captured" on every such phone.
+        !it.isVirtual && it.isExternal && !isTouchpad(it) &&
+            (it.supportsSource(InputDevice.SOURCE_MOUSE) || it.supportsSource(InputDevice.SOURCE_MOUSE_RELATIVE))
+    }
+
+    /** Of a controller. Until it is captured, older versions of Android call it a mouse. */
+    private fun isTouchpad(device: InputDevice): Boolean = (device.supportsSource(InputDevice.SOURCE_TOUCHPAD) ||
+        device.vendorId == PcPadKind.SONY && device.supportsSource(InputDevice.SOURCE_MOUSE)) &&
+        PcPadHardware.padOf(device) != null
+
+    private fun devices(): List<InputDevice> = InputDevice.getDeviceIds().toList().mapNotNull(InputDevice::getDevice)
+
+    /** An event of the captured pointer. False if it is not of a controller. */
+    fun onCaptured(event: MotionEvent): Boolean {
+        if (!event.isFromSource(InputDevice.SOURCE_TOUCHPAD)) return false
+        val part = event.device ?: return false
+        val pad = PcPadHardware.padOf(part)?.let(InputDevice::getDevice) ?: return false
+        if (pads() == null) return true
+        if (!hears || bound !== pads()) listen()
+        fingers.getOrPut(pad.id) { PadFingers() }.read(event)?.let { mouse.touch(pad.id, it) }
+        val input = input(pad)
+        val isClicked = event.actionMasked != MotionEvent.ACTION_CANCEL &&
+            event.buttonState and MotionEvent.BUTTON_PRIMARY != 0
+        if (input.isClicked != isClicked) {
+            input.isClicked = isClicked
+            send(pad, input)
+        }
+        return true
+    }
+
+    /** The touchpads are heard no more, and everything else still is. */
+    fun captureLost() {
+        for ((device, fingers) in fingers) mouse.touch(device, fingers.none())
+        for ((device, input) in held) {
+            if (!input.isClicked) continue
+            input.isClicked = false
+            mouse.update(device, input.state())
+        }
     }
 
     /** This screen no longer hears the controllers. */
     fun rest() {
+        hears = false
         held.clear()
+        fingers.clear()
+        mouse.rest()
         bound?.rest()
+        follow()
     }
 
     fun onKey(event: KeyEvent): Boolean {
@@ -86,7 +237,7 @@ internal class PcLinkGamepads(context: Context, private val pads: () -> PcLinkPa
             // Cancelled: the window hears no more of the stick, which still carries its last place.
             // Another player's controller may well go on.
             held.remove(event.deviceId)
-            bound?.state(event.deviceId, PcPadState.REST)
+            mouse.rest(event.deviceId)
             return true
         }
         val device = event.device?.takeIf(::plays) ?: return true
@@ -102,8 +253,9 @@ internal class PcLinkGamepads(context: Context, private val pads: () -> PcLinkPa
     }
 
     private fun send(device: InputDevice, input: PadInput): Boolean {
-        if (bound == null || bound !== pads()) sync()
-        return bound?.state(device.id, input.state()) == true
+        if (!hears || bound !== pads()) listen()
+        mouse.update(device.id, input.state())
+        return bound?.takes(device.id) == true
     }
 
     private fun input(device: InputDevice): PadInput = held.getOrPut(device.id) { PadInput(layout(device)) }
@@ -114,17 +266,23 @@ internal class PcLinkGamepads(context: Context, private val pads: () -> PcLinkPa
     ) { axis -> device.getMotionRange(axis, InputDevice.SOURCE_JOYSTICK) != null }
 
     /** One whose buttons are known by name. The PC could make nothing of the others. */
-    private fun plays(device: InputDevice): Boolean = GamePad.isPad(device) && GamePad.hasNamedButtons(device)
+    private fun plays(device: InputDevice): Boolean = PcPadHardware.plays(device)
 
-    override fun onInputDeviceAdded(deviceId: Int) = sync()
+    override fun onInputDeviceAdded(deviceId: Int) {
+        applyAgain = true   // the light or the sensors may have come after their controller
+        sync()
+    }
+
     override fun onInputDeviceRemoved(deviceId: Int) = sync()
     override fun onInputDeviceChanged(deviceId: Int) {
         // Its axes may be others now. What is held stays held.
         InputDevice.getDevice(deviceId)?.let { held[deviceId]?.layout = layout(it) }
+        applyAgain = true
         sync()
     }
 
     private fun rumble(deviceId: Int, low: Int, high: Int) {
+        if (!hears) return
         val device = InputDevice.getDevice(deviceId) ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val motors = device.vibratorManager
@@ -146,11 +304,17 @@ internal class PcLinkGamepads(context: Context, private val pads: () -> PcLinkPa
 
     /** Ends by itself, in case the PC's next word never comes. */
     private fun effect(motor: Vibrator, strength: Int): VibrationEffect = VibrationEffect.createOneShot(
-        RUMBLE_MS, if (motor.hasAmplitudeControl()) strength else VibrationEffect.DEFAULT_AMPLITUDE
+        RUMBLE_MS, if (motor.hasAmplitudeControl()) amplitude(strength) else VibrationEffect.DEFAULT_AMPLITUDE
     )
 
-    private companion object {
-        const val RUMBLE_MS = 1000L
+    companion object {
+        private const val RUMBLE_MS = 1000L
+
+        /** A weak one has to be felt as well: a DualShock 4 at 27 % was not. */
+        private const val WEAKEST = .45f
+
+        fun amplitude(strength: Int): Int =
+            if (strength <= 0) 0 else (255 * WEAKEST + (1 - WEAKEST) * strength).roundToInt().coerceAtMost(255)
     }
 }
 
@@ -223,8 +387,11 @@ internal class PadInput(var layout: PadLayout) {
         )
     }
 
+    /** The touchpad, where it is a pointer to Android. */
+    var isClicked = false
+
     fun state(): PcPadState = axes.copy(
-        buttons = keys or hat,
+        buttons = keys or hat or (if (isClicked) PcPadState.TOUCHPAD else 0),
         leftTrigger = if (!layout.leftByKey) axes.leftTrigger else if (leftKey) 255 else 0,
         rightTrigger = if (!layout.rightByKey) axes.rightTrigger else if (rightKey) 255 else 0
     )
@@ -251,6 +418,7 @@ internal class PadInput(var layout: PadLayout) {
         )
 
         fun knows(code: Int): Boolean =
-            code in BUTTONS || code == KeyEvent.KEYCODE_BUTTON_L2 || code == KeyEvent.KEYCODE_BUTTON_R2
+            code in BUTTONS || code == KeyEvent.KEYCODE_BUTTON_L2 || code == KeyEvent.KEYCODE_BUTTON_R2 ||
+                code == KeyEvent.KEYCODE_BUTTON_1
     }
 }

@@ -460,7 +460,8 @@ class PcLinkInputVectorsTest {
         is PcInputEvent.Key -> sender.key(e.u, e.d)
         is PcInputEvent.Text -> sender.text(e.s)
         is PcInputEvent.Media -> sender.media(e.u, e.d)
-        is PcInputEvent.Pad, is PcInputEvent.PadKind, is PcInputEvent.PadGone -> error("game controllers go through PcLinkPads")
+        is PcInputEvent.Pad, is PcInputEvent.PadKind, is PcInputEvent.PadGone, is PcInputEvent.PadTouch,
+                is PcInputEvent.PadMotion, is PcInputEvent.PadBattery -> error("game controllers go through PcLinkPads")
     }
 
     private fun config(width: Int, height: Int, stereo: String) = PcLinkStreamConfig(
@@ -533,7 +534,8 @@ class PcLinkInputVectorsTest {
                     if (e.s.isEmpty()) return
                     actions.add(action("text").put("text", e.s))
                 }
-                is PcInputEvent.Pad, is PcInputEvent.PadKind, is PcInputEvent.PadGone -> error("game controllers go through PcLinkPads")
+                is PcInputEvent.Pad, is PcInputEvent.PadKind, is PcInputEvent.PadGone, is PcInputEvent.PadTouch,
+                is PcInputEvent.PadMotion, is PcInputEvent.PadBattery -> error("game controllers go through PcLinkPads")
                 // §2.19.7, the same shape as a key: the input fixture predates media and carries
                 // none, but the transcription stays complete so a future vector is not silently
                 // skipped.

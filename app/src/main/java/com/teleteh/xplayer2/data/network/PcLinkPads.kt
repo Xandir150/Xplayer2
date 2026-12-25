@@ -102,6 +102,14 @@ class PcLinkPads(private val wake: () -> Unit = {}) {
         var state = PcPadState.REST
         var sentAt = 0L
         var announced = false
+        var touch = PcPadTouch.NONE
+        var battery: PcPadBattery? = null
+        val held: Boolean get() = !state.atRest || touch != PcPadTouch.NONE
+
+        fun letGo() {
+            state = PcPadState.REST
+            touch = PcPadTouch.NONE
+        }
     }
 
     private val lock = Any()
@@ -114,6 +122,25 @@ class PcLinkPads(private val wake: () -> Unit = {}) {
      * pressed in the middle of a game must not turn into Back while the app connects again.
      */
     private var taken = 0
+
+    /** By number, and maybe before there is a controller with it. */
+    private val wishes = HashMap<Int, PcPadWish>()
+
+    /** The devices that are the mouse of the PC by the choice of their player. */
+    private val mice = HashSet<Int>()
+
+    fun isMouse(device: Int): Boolean = synchronized(lock) { device in mice }
+
+    fun setMouse(device: Int, isMouse: Boolean) {
+        synchronized(lock) { if (isMouse) mice += device else mice -= device }
+    }
+
+    /** What the PC gives or wants may be another now: [gives], [wishes]. Any thread. */
+    @Volatile
+    var onChange: (() -> Unit)? = null
+
+    /** False while the PC has no virtual controller to give. Like [taken] it outlives a loss of the link. */
+    val gives: Boolean get() = synchronized(lock) { taken > 0 }
 
     /** Plays `pad_rumble`: the device, the slow motor and the fast one, 0..255 each. Any thread. */
     @Volatile
@@ -131,17 +158,24 @@ class PcLinkPads(private val wake: () -> Unit = {}) {
             if (received == null) {
                 // The PC goes on with this session and may still hold what was pressed.
                 if ((before?.max ?: 0) > 0) for (pad in pads.values) {
-                    if (pad.announced) queue += PcInputEvent.Pad(pad.number, PcPadState.REST)
+                    if (!pad.announced) continue
+                    queue += PcInputEvent.Pad(pad.number, PcPadState.REST)
+                    if (pad.touch != PcPadTouch.NONE) queue += PcInputEvent.PadTouch(pad.number, PcPadTouch.NONE)
                 }
                 for (pad in pads.values) pad.announced = false
             }
             // What is held now is not followed while the PC does not take it, and would be old later.
-            for (pad in pads.values) if (pad.number >= taken) pad.state = PcPadState.REST
+            for (pad in pads.values) if (pad.number >= taken) pad.letGo()
             if (received != null) {
                 for (pad in pads.values) announceLocked(pad)
             }
         }
         wake()
+        changed()
+    }
+
+    fun changed() {
+        onChange?.invoke()
     }
 
     /** The controllers that are connected now, by the device's id, with their kind. */
@@ -150,6 +184,8 @@ class PcLinkPads(private val wake: () -> Unit = {}) {
         synchronized(lock) {
             for (device in pads.keys - devices.keys) {
                 val pad = pads.remove(device)!!
+                mice -= device
+                wishes.remove(pad.number)   // the next one with this number starts anew
                 queue.removeAll { it.padNumber() == pad.number }
                 if (pad.announced) queue += PcInputEvent.PadGone(pad.number)
                 changed = true
@@ -164,8 +200,14 @@ class PcLinkPads(private val wake: () -> Unit = {}) {
                 changed = true
             }
         }
-        if (changed) wake()
+        if (changed) {
+            wake()
+            changed()
+        }
     }
+
+    /** Whether this controller is the PC's, also while the link is being restored. */
+    fun takes(device: Int): Boolean = synchronized(lock) { (pads[device]?.number ?: return false) < taken }
 
     /** False if this controller is the phone's own. True also while the link is being restored. */
     fun state(device: Int, state: PcPadState): Boolean {
@@ -186,15 +228,70 @@ class PcLinkPads(private val wake: () -> Unit = {}) {
         var changed = false
         synchronized(lock) {
             for (pad in pads.values) {
-                if (pad.state.atRest) continue
-                pad.state = PcPadState.REST
+                if (!pad.held) continue
+                val touched = pad.touch != PcPadTouch.NONE
+                pad.letGo()
                 if (forwardedLocked(pad)) {
                     enqueueLocked(pad)
+                    if (touched) enqueueTouchLocked(pad)
                     changed = true
                 }
             }
         }
         if (changed) wake()
+    }
+
+    fun touch(device: Int, touch: PcPadTouch) {
+        synchronized(lock) {
+            val pad = pads[device] ?: return
+            if (pad.number >= taken || pad.touch == touch) return
+            pad.touch = touch
+            if (!forwardedLocked(pad)) return
+            enqueueTouchLocked(pad)
+        }
+        wake()
+    }
+
+    fun motion(device: Int, motion: PcPadMotion) {
+        synchronized(lock) {
+            val pad = pads[device] ?: return
+            if (!forwardedLocked(pad)) return
+            val unsent = queue.filter { it is PcInputEvent.PadMotion && it.i == pad.number }
+            if (unsent.size >= UNSENT_MOTIONS) queue.remove(unsent.first())
+            queue += PcInputEvent.PadMotion(pad.number, motion)
+        }
+        wake()
+    }
+
+    fun battery(device: Int, battery: PcPadBattery) {
+        synchronized(lock) {
+            val pad = pads[device] ?: return
+            if (pad.battery == battery) return
+            pad.battery = battery
+            if (!forwardedLocked(pad)) return
+            queue.removeAll { it is PcInputEvent.PadBattery && it.i == pad.number }
+            queue += PcInputEvent.PadBattery(pad.number, battery)
+        }
+        wake()
+    }
+
+    fun light(number: Int, color: Int) = wish(number) { it.copy(light = color) }
+
+    fun motionWanted(number: Int, hz: Int) = wish(number) { it.copy(motionHz = hz) }
+
+    private fun wish(number: Int, change: (PcPadWish) -> PcPadWish) {
+        synchronized(lock) {
+            val old = wishes[number] ?: PcPadWish()
+            val new = change(old)
+            if (new == old) return
+            wishes[number] = new
+        }
+        changed()
+    }
+
+    /** What the PC wants now, by the device's id. */
+    fun wishes(): Map<Int, PcPadWish> = synchronized(lock) {
+        pads.filterValues(::forwardedLocked).mapValues { wishes[it.value.number] ?: PcPadWish() }
     }
 
     fun rumble(number: Int, low: Int, high: Int) {
@@ -210,8 +307,11 @@ class PcLinkPads(private val wake: () -> Unit = {}) {
         for (pad in pads.values) {
             if (!forwardedLocked(pad)) continue
             if (queue.any { it is PcInputEvent.Pad && it.i == pad.number }) pad.sentAt = nowMs
-            else if (!pad.state.atRest && nowMs - pad.sentAt >= REPEAT_MS) {
+            else if (pad.held && nowMs - pad.sentAt >= REPEAT_MS) {
                 queue += PcInputEvent.Pad(pad.number, pad.state)
+                if (pad.touch != PcPadTouch.NONE && queue.none { it is PcInputEvent.PadTouch && it.i == pad.number }) {
+                    queue += PcInputEvent.PadTouch(pad.number, pad.touch)
+                }
                 pad.sentAt = nowMs
             }
         }
@@ -220,15 +320,19 @@ class PcLinkPads(private val wake: () -> Unit = {}) {
 
     /** How long until [drain] has a repeated state, or null if everything is at rest. */
     fun dueInMs(nowMs: Long): Long? = synchronized(lock) {
-        pads.values.filter { forwardedLocked(it) && !it.state.atRest }
+        pads.values.filter { forwardedLocked(it) && it.held }
             .minOfOrNull { (it.sentAt + REPEAT_MS - nowMs).coerceAtLeast(0) }
     }
 
     /** The session has ended. The controllers stay for the next one, which has to be told anew. */
-    fun discard() = synchronized(lock) {
-        offer = null
-        queue.clear()
-        for (pad in pads.values) pad.announced = false
+    fun discard() {
+        synchronized(lock) {
+            offer = null
+            queue.clear()
+            wishes.clear()
+            for (pad in pads.values) pad.announced = false
+        }
+        changed()
     }
 
     private fun forwardedLocked(pad: Pad): Boolean = pad.number < (offer?.max ?: 0)
@@ -242,19 +346,35 @@ class PcLinkPads(private val wake: () -> Unit = {}) {
         }
         queue += PcInputEvent.PadKind(pad.number, pad.kind)
         pad.announced = true
-        if (offer.max > 0) queue += PcInputEvent.Pad(pad.number, pad.state)
+        if (offer.max == 0) return
+        queue += PcInputEvent.Pad(pad.number, pad.state)
+        if (pad.touch != PcPadTouch.NONE) queue += PcInputEvent.PadTouch(pad.number, pad.touch)
+        pad.battery?.let { queue += PcInputEvent.PadBattery(pad.number, it) }
     }
 
     private fun enqueueLocked(pad: Pad) {
-        val last = queue.indexOfLast { it.padNumber() == pad.number }
+        val last = queue.indexOfLast { it.padNumber() == pad.number && it.isState }
         val unsent = queue.getOrNull(last) as? PcInputEvent.Pad
         if (unsent != null && unsent.state.yieldsTo(pad.state)) queue.removeAt(last)
         queue += PcInputEvent.Pad(pad.number, pad.state)
+        thinOutLocked()
+    }
+
+    private fun enqueueTouchLocked(pad: Pad) {
+        val last = queue.indexOfLast { it is PcInputEvent.PadTouch && it.i == pad.number }
+        val unsent = queue.getOrNull(last) as? PcInputEvent.PadTouch
+        if (unsent != null && unsent.touch.hasSamePlaces(pad.touch)) queue.removeAt(last)
+        queue += PcInputEvent.PadTouch(pad.number, pad.touch)
+        thinOutLocked()
+    }
+
+    private fun thinOutLocked() {
         // Only a link that has stalled gets here. What a game needs then is the present, and the
         // newest state is always the last.
         if (queue.size > UNSENT_MOST) {
             val old = queue.withIndex().indexOfFirst { (at, event) ->
-                event is PcInputEvent.Pad && queue.indexOfLast { it.padNumber() == event.i } > at
+                (event is PcInputEvent.Pad || event is PcInputEvent.PadTouch) &&
+                    queue.indexOfLast { it.javaClass == event.javaClass && it.padNumber() == event.padNumber() } > at
             }
             if (old >= 0) queue.removeAt(old)
         }
@@ -264,13 +384,21 @@ class PcLinkPads(private val wake: () -> Unit = {}) {
         is PcInputEvent.Pad -> i
         is PcInputEvent.PadKind -> i
         is PcInputEvent.PadGone -> i
+        is PcInputEvent.PadTouch -> i
+        is PcInputEvent.PadMotion -> i
+        is PcInputEvent.PadBattery -> i
         else -> null
     }
+
+    /** What happens beside the buttons keeps none of their states from being replaced. */
+    private val PcInputEvent.isState: Boolean
+        get() = this !is PcInputEvent.PadTouch && this !is PcInputEvent.PadMotion && this !is PcInputEvent.PadBattery
 
     companion object {
         /** The most controllers this app forwards, as it says in `hello`. */
         const val MOST = 4
         const val REPEAT_MS = 250L
         private const val UNSENT_MOST = 256
+        private const val UNSENT_MOTIONS = 32
     }
 }

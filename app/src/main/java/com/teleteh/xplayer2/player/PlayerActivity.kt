@@ -1305,6 +1305,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
             hideSystemBars()
+            if (isPcLinkMode) gamepads.listen()
         } else {
             filmPad.rest()
             if (isPcLinkMode) gamepads.rest()
@@ -1344,7 +1345,21 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
     })
 
     /** For PC Link without the phone's remote in front, as on a TV box. */
-    private val gamepads by lazy { PcLinkGamepads(this) { PcLinkSession.pads() } }
+    private val gamepads: PcLinkGamepads by lazy {
+        PcLinkGamepads(this, onTouchpads = ::captureTouchpads)
+    }
+
+    private fun captureTouchpads() {
+        val wanted = isPcLinkMode && gamepads.wantsCapture()
+        // What no view takes of it comes to dispatchGenericMotionEvent, so none needs the focus.
+        if (wanted == playerView.hasPointerCapture()) return
+        if (wanted) playerView.requestPointerCapture() else playerView.releasePointerCapture()
+    }
+
+    override fun onPointerCaptureChanged(hasCapture: Boolean) {
+        super.onPointerCaptureChanged(hasCapture)
+        if (!hasCapture && isPcLinkMode) gamepads.captureLost()
+    }
 
     /** A game controller plays on the PC, or it works the film. The film's open menu is a menu like any other. */
     fun onGamePad(event: InputEvent): Boolean = when {
@@ -1358,7 +1373,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
-        onGamePad(event) || super.dispatchGenericMotionEvent(event)
+        isPcLinkMode && gamepads.onCaptured(event) || onGamePad(event) || super.dispatchGenericMotionEvent(event)
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (onGamePad(event)) return true
@@ -1976,7 +1991,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         failureDialog.pause()
         super.onPause()
         filmPad.rest()
-        if (isPcLinkMode) gamepads.rest()
+        gamepads.rest()   // also after PC Link has just ended
         saveProgress()
         // A visible multi-window player and external playback can keep rendering while unfocused.
         // Phone-only playback is suspended in onStop, once its window is no longer visible.

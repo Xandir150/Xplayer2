@@ -105,7 +105,7 @@ class PcLinkRemoteActivity : AppCompatActivity() {
     private lateinit var tvSurfaceHint: TextView
 
     private lateinit var inputSurface: PcLinkInputSurface
-    private val gamepads by lazy { PcLinkGamepads(this) { PcLinkSession.pads() } }
+    private val gamepads by lazy { PcLinkGamepads(this) }
     private lateinit var textInput: PcTextInputView
 
     /**
@@ -325,7 +325,7 @@ class PcLinkRemoteActivity : AppCompatActivity() {
             // captured the phone's cursor is gone and nothing on screen can be aimed at, so Back
             // has to mean "give me my phone back" before it can mean "end the cast". The hint
             // under the pad says so while it is held.
-            if (findViewById<View>(R.id.surface).hasPointerCapture()) {
+            if (controlOn && isMouseCaptured()) {
                 haptics.click()
                 setControl(false)
                 return@addCallback
@@ -475,8 +475,9 @@ class PcLinkRemoteActivity : AppCompatActivity() {
         // Captured pointer events go to whichever view holds focus, and focus moves to [textInput]
         // the moment the user opens the keyboard. Listening on both is two lines and removes the
         // whole class of "the mouse stopped working after I typed something".
-        surface.setOnCapturedPointerListener { _, ev -> inputSurface.onCapturedPointer(ev) }
-        textInput.setOnCapturedPointerListener { _, ev -> inputSurface.onCapturedPointer(ev) }
+        for (view in listOf(surface, textInput)) {
+            view.setOnCapturedPointerListener { _, ev -> gamepads.onCaptured(ev) || inputSurface.onCapturedPointer(ev) }
+        }
 
         setupMouseSpeed()
     }
@@ -568,6 +569,9 @@ class PcLinkRemoteActivity : AppCompatActivity() {
         if (surface.hasPointerCapture()) surface.releasePointerCapture()
     }
 
+    /** Captured without the focus, which a mouse needs. */
+    private var capturedForTouchpad = false
+
     /**
      * Takes the mouse when there is one and gives it back when there is not.
      *
@@ -614,10 +618,18 @@ class PcLinkRemoteActivity : AppCompatActivity() {
             insetsReliable = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R
         )
         if (yields) return
-        val want = controlOn && mouse
-        if (want && !surface.hasPointerCapture()) {
+        // The touchpad of a controller is the game's, whether or not the phone is the PC's mouse. It
+        // needs no focus: what no view takes of it comes to dispatchGenericMotionEvent.
+        val wantMouse = controlOn && mouse
+        val wantTouchpad = !wantMouse && gamepads.wantsCapture()
+        val captured = surface.hasPointerCapture()
+        if (wantMouse && (!captured || capturedForTouchpad)) {
+            capturedForTouchpad = false
             capturePointer()
-        } else if (!want && surface.hasPointerCapture()) {
+        } else if (wantTouchpad) {
+            capturedForTouchpad = true
+            if (!captured) surface.requestPointerCapture()
+        } else if (!wantMouse && !wantTouchpad && captured) {
             releasePointer()
         }
     }
@@ -628,16 +640,11 @@ class PcLinkRemoteActivity : AppCompatActivity() {
             ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true
 
     /** Whether a real mouse or trackpad is attached to this phone right now. */
-    private fun hasPhysicalMouse(): Boolean = android.view.InputDevice.getDeviceIds().any { id ->
-        val device = android.view.InputDevice.getDevice(id) ?: return@any false
-        // Built-in devices are not mice, whatever they say: Samsung's touchpad mode for the screen
-        // is always listed, as a mouse, and the pad said "Mouse captured" on every such phone.
-        if (device.isVirtual || !device.isExternal) return@any false
-        val sources = device.sources
-        (sources and android.view.InputDevice.SOURCE_MOUSE) == android.view.InputDevice.SOURCE_MOUSE ||
-            (sources and android.view.InputDevice.SOURCE_MOUSE_RELATIVE) ==
-            android.view.InputDevice.SOURCE_MOUSE_RELATIVE
-    }
+    private fun hasPhysicalMouse(): Boolean = gamepads.hasMouse()
+
+    /** The pointer may be captured for the touchpad of a controller alone, which nobody misses here. */
+    private fun isMouseCaptured(): Boolean =
+        findViewById<View>(R.id.surface).hasPointerCapture() && hasPhysicalMouse()
 
     private fun showPcKeyboard() {
         keyboardAskedAtMs = android.os.SystemClock.uptimeMillis()
@@ -684,8 +691,7 @@ class PcLinkRemoteActivity : AppCompatActivity() {
         tvSurfaceHint.setText(
             when {
                 !controlOn -> R.string.pclink_remote_surface_hint
-                findViewById<View>(R.id.surface).hasPointerCapture() ->
-                    R.string.pclink_input_hint_captured
+                isMouseCaptured() -> R.string.pclink_input_hint_captured
                 inputSurface.absoluteTaps -> R.string.pclink_input_hint_absolute
                 else -> R.string.pclink_input_surface_hint
             }
@@ -722,6 +728,7 @@ class PcLinkRemoteActivity : AppCompatActivity() {
         // has to be let go of on the way down.
         if (!PcLinkRemotePolicy.controlHolds(controlOn, stats.input)) {
             if (controlOn) setControl(false)
+            syncPointerCapture()   // for the touchpad of a controller
             return
         }
         // A mouse plugged in mid-session is picked up on this tick rather than on the next time
@@ -982,7 +989,7 @@ class PcLinkRemoteActivity : AppCompatActivity() {
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
-        gamepads.onMotion(event) || super.dispatchGenericMotionEvent(event)
+        gamepads.onCaptured(event) || gamepads.onMotion(event) || super.dispatchGenericMotionEvent(event)
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         // Before the dark screen's own rule: a game is played with the phone dark.
@@ -1014,7 +1021,9 @@ class PcLinkRemoteActivity : AppCompatActivity() {
     /** Capture is granted after the request returns: the hint follows the real state. */
     override fun onPointerCaptureChanged(hasCapture: Boolean) {
         super.onPointerCaptureChanged(hasCapture)
-        if (::inputSurface.isInitialized) applySurfaceHint()
+        if (!::inputSurface.isInitialized) return
+        if (!hasCapture) gamepads.captureLost()
+        applySurfaceHint()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -1025,6 +1034,7 @@ class PcLinkRemoteActivity : AppCompatActivity() {
             gamepads.rest()
             inputSurface.releaseHeld()
         } else {
+            gamepads.listen()
             syncPointerCapture()
         }
         applySurfaceHint()
