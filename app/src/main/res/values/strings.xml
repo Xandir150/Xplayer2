@@ -439,6 +439,8 @@
     <string name="source_yadisk">Yandex Disk</string>
     <string name="source_mailru">Mail.ru Cloud</string>
     <string name="source_vk" translatable="false">VK</string>
+    <string name="source_ok" translatable="false">OK</string>
+    <string name="source_youtube" translatable="false">YouTube</string>
     <string name="source_removed">Removed</string>
     <string name="pclink_last_connected">Last connected: %s</string>
     <string name="pclink_just_now">Just now</string>

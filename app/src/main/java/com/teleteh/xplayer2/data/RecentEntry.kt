@@ -1,6 +1,7 @@
 package com.teleteh.xplayer2.data
 
 import android.net.Uri
+import com.teleteh.xplayer2.util.YouTubeLink
 
 /**
  * Source type for displaying appropriate icon in history
@@ -12,6 +13,7 @@ enum class SourceType {
     OK,         // ok.ru
     YANDEX,     // Yandex Disk public links (disk.yandex.* / yadi.sk)
     MAILRU,     // Mail.ru Cloud public links (cloud.mail.ru)
+    YOUTUBE,    // A film's page on YouTube
     UNKNOWN
 }
 
@@ -39,6 +41,11 @@ data class RecentEntry(
     val textTrack: TrackChoice? = null,
 ) {
     fun uriObj(): Uri = Uri.parse(uri)
+
+    /** Where the film is from. Entries from before [SourceType.YOUTUBE] have it as a network film. */
+    val source: SourceType
+        get() = sourceType?.takeIf { it != SourceType.NETWORK || !YouTubeLink.isYouTube(uri) }
+            ?: detectSourceType(uriObj())
     
     companion object {
         /**
@@ -47,18 +54,21 @@ data class RecentEntry(
         fun detectSourceType(uri: Uri): SourceType {
             val scheme = uri.scheme?.lowercase() ?: ""
             val host = uri.host?.lowercase() ?: ""
+            // Not every address with the name in it: "book.ru" is not ok.ru.
+            fun isAt(domain: String) = host == domain || host.endsWith(".$domain")
             
             return when {
                 // VK video
-                host.contains("vk.com") || host == "vk.ru" || host.endsWith(".vk.ru") || host.contains("vkvideo.ru") -> SourceType.VK
+                isAt("vk.com") || isAt("vk.ru") || isAt("vkvideo.ru") -> SourceType.VK
                 // OK.ru
-                host.contains("ok.ru") -> SourceType.OK
+                isAt("ok.ru") -> SourceType.OK
                 // Yandex Disk public links (the durable yadi.sk/i/… we store for recents)
                 host == "yadi.sk" || host.endsWith("disk.yandex.ru") || host.endsWith("disk.yandex.com") ||
                     host.endsWith("disk.yandex.kz") || host.endsWith("disk.yandex.by") ||
                     host.endsWith("disk.360.yandex.ru") || host.endsWith("disk.360.yandex.com") -> SourceType.YANDEX
                 // Mail.ru Cloud public links (the durable cloud.mail.ru/public/… we store for recents)
                 host == "cloud.mail.ru" -> SourceType.MAILRU
+                YouTubeLink.isYouTube(uri.toString()) -> SourceType.YOUTUBE
                 // Local files
                 scheme == "content" || scheme == "file" -> SourceType.LOCAL
                 // Network sources

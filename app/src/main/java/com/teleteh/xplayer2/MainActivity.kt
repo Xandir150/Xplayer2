@@ -47,11 +47,11 @@ import com.teleteh.xplayer2.player.PlayerLink
 import com.teleteh.xplayer2.player.StereoEyeSwap
 import com.teleteh.xplayer2.player.StereoEyeSwapIcon
 import com.teleteh.xplayer2.data.RecentEntry
-import com.teleteh.xplayer2.data.SourceType
 import com.teleteh.xplayer2.player.MenuMirrorPresentation
 import com.teleteh.xplayer2.ui.MainPagerAdapter
 import com.teleteh.xplayer2.ui.glasses.HeadMenu
 import com.teleteh.xplayer2.ui.recent.RecentAdapter
+import com.teleteh.xplayer2.ui.recent.SourceIcon
 import com.teleteh.xplayer2.ui.nav.BarClearance
 import com.teleteh.xplayer2.ui.util.DisplayUtils
 import kotlinx.coroutines.Dispatchers
@@ -767,16 +767,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun historyRow(e: RecentEntry): MenuMirrorPresentation.Row {
-        val st = e.sourceType ?: RecentEntry.detectSourceType(android.net.Uri.parse(e.uri))
-        val icon = when (st) {
-            SourceType.VK -> R.drawable.ic_source_vk
-            SourceType.OK -> R.drawable.ic_source_ok
-            SourceType.LOCAL -> R.drawable.ic_source_local
-            SourceType.NETWORK -> R.drawable.ic_source_network
-            SourceType.YANDEX -> R.drawable.ic_source_yadisk
-            SourceType.MAILRU -> R.drawable.ic_source_mailru
-            else -> R.drawable.ic_source_unknown
-        }
+        val icon = SourceIcon.of(e.source).picture
         val chip = when {
             e.stereoMode == 2 || e.framePacking == 3 -> getString(R.string.menu_stereo_short)
             e.stereoMode == 1 || e.framePacking == 4 -> getString(R.string.remote_ou_to_sbs)

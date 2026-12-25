@@ -8,6 +8,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.assertion.ViewAssertions.matches
+import androidx.test.espresso.matcher.RootMatchers.isDialog
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
 import androidx.test.espresso.matcher.ViewMatchers.withText
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -41,14 +42,17 @@ class PlaybackFailureDialogTest {
                     if (!failed) SystemClock.sleep(50)
                 }
                 assertTrue("Expected Media3 to report the missing file", failed)
-                onView(withText(R.string.file_unavailable)).check(matches(isDisplayed()))
+                onDialog(R.string.file_unavailable).check(matches(isDisplayed()))
                 scenario.moveToState(Lifecycle.State.CREATED)
                 scenario.moveToState(Lifecycle.State.RESUMED)
-                onView(withText(R.string.playback_choose_file)).check(matches(isDisplayed()))
-                onView(withText(R.string.stop)).check(matches(isDisplayed()))
+                onDialog(R.string.playback_choose_file).check(matches(isDisplayed()))
+                onDialog(R.string.stop).check(matches(isDisplayed()))
             }
         } finally {
             RecentStore(context).delete(uri.toString())
         }
     }
+
+    /** In the dialog only: right after a return the window behind it may be the first one found, and it never gets the focus. */
+    private fun onDialog(text: Int) = onView(withText(text)).inRoot(isDialog())
 }
