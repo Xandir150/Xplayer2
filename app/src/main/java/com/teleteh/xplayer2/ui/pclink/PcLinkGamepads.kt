@@ -83,6 +83,7 @@ internal class PcLinkGamepads(
     )
 
     private val hardware = PcPadHardware(
+        context.applicationContext,
         onMotion = { device, motion -> if (!mouse.isMouse(device)) bound?.motion(device, motion) },
         onBattery = { device, battery -> bound?.battery(device, battery) }
     )

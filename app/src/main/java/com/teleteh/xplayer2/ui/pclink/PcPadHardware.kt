@@ -1,5 +1,6 @@
 package com.teleteh.xplayer2.ui.pclink
 
+import android.content.Context
 import android.graphics.Color
 import android.hardware.BatteryState
 import android.hardware.Sensor
@@ -19,6 +20,7 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import androidx.annotation.RequiresApi
+import androidx.core.content.edit
 import com.teleteh.xplayer2.data.network.PcPadBattery
 import com.teleteh.xplayer2.data.network.PcPadKind
 import com.teleteh.xplayer2.data.network.PcPadMotion
@@ -35,6 +37,7 @@ import kotlin.math.roundToInt
  * spoken to on a thread of their own: a controller on the radio may take its time to answer.
  */
 internal class PcPadHardware(
+    private val context: Context,
     private val onMotion: (device: Int, PcPadMotion) -> Unit,
     private val onBattery: (device: Int, PcPadBattery) -> Unit
 ) {
@@ -97,7 +100,7 @@ internal class PcPadHardware(
         if (wish.light != light && quietly { PcPadLights.show(device, wish.light) } == true) light = wish.light
         if (wish.motionHz != old.motionHz) {
             sensors.remove(device)?.stop()
-            if (wish.motionHz > 0) quietly { Sensors.of(device, wish.motionHz, onMotion)?.let { sensors[device] = it } }
+            if (wish.motionHz > 0) quietly { Sensors.of(context, device, wish.motionHz, onMotion)?.let { sensors[device] = it } }
         }
         return PcPadWish(light, if (device in sensors) wish.motionHz else 0)
     }
@@ -114,7 +117,8 @@ internal class PcPadHardware(
     private class Sensors(
         private val manager: SensorManager,
         hz: Int,
-        rest: PcPadRest,
+        private val rest: PcPadRest,
+        private val save: () -> Unit,
         private val report: (PcPadMotion) -> Unit
     ) : SensorEventListener {
         private val meter = PcPadMotionMeter(hz, rest)
@@ -127,7 +131,10 @@ internal class PcPadHardware(
                 meter.force(x * unit, y * unit, z * unit)
             } else {
                 val unit = PcPadMotion.TURN_UNIT
+                val wasStill = rest.isStill
                 meter.turn(x * unit, y * unit, z * unit, SystemClock.elapsedRealtimeNanos() / 1e9)?.let(report)
+                // At both ends of a rest: soon, and with all that a long one has corrected.
+                if (rest.isStill != wasStill) save()
             }
         }
 
@@ -139,6 +146,8 @@ internal class PcPadHardware(
             /** Android asks for a permission to go faster. */
             private const val SAMPLE_US = 5_000
 
+            private const val RESTS = "pad_rests"
+
             /** What the sensors of each controller say at rest. By what stays the same when it connects again. */
             private val rests = ConcurrentHashMap<String, PcPadRest>()
 
@@ -146,7 +155,7 @@ internal class PcPadHardware(
              * Only for the controllers whose axes are known: those of Sony have them as the PC wants
              * them, and Android hands them on as they are.
              */
-            fun of(device: Int, hz: Int, report: (Int, PcPadMotion) -> Unit): Sensors? {
+            fun of(context: Context, device: Int, hz: Int, report: (Int, PcPadMotion) -> Unit): Sensors? {
                 val parts = parts(device).filter {
                     PcPadKind.of(it.vendorId, it.productId) in setOf("dualshock4", "dualsense")
                 }
@@ -154,7 +163,11 @@ internal class PcPadHardware(
                     val manager = part.sensorManager
                     val gyroscope = manager.getDefaultSensor(Sensor.TYPE_GYROSCOPE) ?: continue
                     val accelerometer = manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: continue
-                    val sensors = Sensors(manager, hz, rests.getOrPut(part.descriptor, ::PcPadRest)) { report(device, it) }
+                    val saved = context.getSharedPreferences(RESTS, Context.MODE_PRIVATE)
+                    val key = part.descriptor
+                    val rest = rests.getOrPut(key) { PcPadRest(saved.getString(key, null)) }
+                    val save = { saved.edit { putString(key, rest.toSave()) } }
+                    val sensors = Sensors(manager, hz, rest, save) { report(device, it) }
                     val handler = Handler(Looper.myLooper() ?: return null)
                     manager.registerListener(sensors, accelerometer, SAMPLE_US, handler)
                     manager.registerListener(sensors, gyroscope, SAMPLE_US, handler)

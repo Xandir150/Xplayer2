@@ -50,12 +50,15 @@ data class PcPadBattery(val percent: Int, val charging: Boolean)
  * Finds out when a controller lies still, and what its sensors say then: a phone may hand them over
  * without the calibration of the controller, and then one on a table seems to turn.
  */
-class PcPadRest {
-    /** Null until the first rest. */
+class PcPadRest(saved: String? = null) {
+    /** Null until the first rest ever. */
+    @Volatile
     var turn: DoubleArray? = null
         private set
+    @Volatile
     var weight = 1000.0
         private set
+    @Volatile
     var isStill = false
         private set
 
@@ -65,6 +68,20 @@ class PcPadRest {
     private var sum = DoubleArray(6)
     private var count = 0
     private var since = 0.0
+
+    /** Whether [turn] is of this start of the app. What was saved before gives way at once. */
+    private var isMeasured = false
+
+    init {
+        val numbers = saved?.split(' ')?.mapNotNull(String::toDoubleOrNull)?.filter(Double::isFinite).orEmpty()
+        if (numbers.size == 4) {
+            turn = numbers.take(3).toDoubleArray()
+            weight = numbers[3].coerceIn(LEAST_WEIGHT, MOST_WEIGHT)
+        }
+    }
+
+    /** For another start of the app. */
+    fun toSave(): String? = turn?.let { (it.toList() + weight).joinToString(" ") }
 
     /** Turn and force together. Two screens may hand a controller over with both still listening. */
     @Synchronized
@@ -85,10 +102,11 @@ class PcPadRest {
         val mean = DoubleArray(6) { sum[it] / count }
         center = if (isStill) near(center, mean) else mean
         val length = sqrt(mean[3] * mean[3] + mean[4] * mean[4] + mean[5] * mean[5])
-        val old = turn
+        val old = turn.takeIf { isMeasured }
         turn = mean.copyOf(3).let { if (old == null) it else near(old, it) }
         // Nothing that is held or lies somewhere weighs less or more.
-        weight = (if (old == null) length else weight + (length - weight) / 10).coerceIn(500.0, 2000.0)
+        weight = (if (old == null) length else weight + (length - weight) / 10).coerceIn(LEAST_WEIGHT, MOST_WEIGHT)
+        isMeasured = true
         isStill = true
         begin(sample, time)
     }
@@ -111,6 +129,8 @@ class PcPadRest {
 
     private companion object {
         const val WAIT_S = 2.0
+        const val LEAST_WEIGHT = 500.0
+        const val MOST_WEIGHT = 2000.0
 
         /** So close together are the samples of one that lies still. In a hand they are not. */
         fun spread(i: Int): Double = if (i < 3) 100.0 else 40.0

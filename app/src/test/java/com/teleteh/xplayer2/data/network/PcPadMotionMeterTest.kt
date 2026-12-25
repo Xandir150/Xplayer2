@@ -70,6 +70,18 @@ class PcPadMotionMeterTest {
     }
 
     @Test
+    fun `after a start of the app the last rest counts until there is a new one`() {
+        val saved = PcPadRest().apply { lie(0, 600) }.toSave()
+        assertEquals(listOf(300, 0, 0), PcPadMotionMeter(60, PcPadRest(saved)).hear(0.0, x = 300.0)?.turn)
+        val rest = PcPadRest(saved)
+        assertFalse(rest.isStill)
+        rest.lie(0, 600) { 400.0 }
+        assertEquals(zero[0] + 400, rest.turn!![0], 1.0)
+        for (broken in listOf(null, "", "1 2 3", "a b c d", "NaN 0 0 1000")) assertNull(PcPadRest(broken).turn)
+        assertNull(PcPadRest().toSave())
+    }
+
+    @Test
     fun `in a hand it is not at rest`() {
         val rest = PcPadRest()
         rest.lie(0, 2000) { 80 * sin(it / 40.0) }
