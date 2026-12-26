@@ -1354,7 +1354,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         val wanted = isPcLinkMode && gamepads.wantsCapture()
         // What no view takes of it comes to dispatchGenericMotionEvent, so none needs the focus.
         if (wanted == playerView.hasPointerCapture()) return
-        if (wanted) PcPadHardware.captureTouchpads(playerView) else playerView.releasePointerCapture()
+        if (wanted) PcPadHardware.captureTouchpads(playerView) else PcPadHardware.release(playerView)
     }
 
     override fun onPointerCaptureChanged(hasCapture: Boolean) {

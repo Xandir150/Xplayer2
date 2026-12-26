@@ -59,12 +59,9 @@ internal class PcPadHardware(
             val isSame = shown.keys == wishes.keys
             for (device in shown.keys + wishes.keys) shown[device] = follow(device, wishes[device] ?: PcPadWish())
             shown.keys.retainAll(wishes.keys)
-            handler.removeCallbacks(retry)
             wanted = wishes
-            // Android itself may learn of new sensors a moment after this app.
-            if (wishes.any { (device, wish) -> shown[device]?.motionHz != wish.motionHz }) {
-                handler.postDelayed(retry, RETRY_MS)
-            }
+            triesLeft = 1
+            tryAgain()
             if (isSame) return@post
             handler.removeCallbacks(batteries)
             if (wishes.isNotEmpty()) batteries.run()
@@ -79,9 +76,28 @@ internal class PcPadHardware(
     }
 
     private var wanted: Map<Int, PcPadWish> = emptyMap()
+    private var triesLeft = 0
+    private var isCalmAwaited = false
     private val retry = Runnable {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             for ((device, wish) in wanted) shown[device] = follow(device, wish)
+            tryAgain()
+        }
+    }
+
+    /** Later, for the sensors that are not heard yet. */
+    private fun tryAgain() {
+        val handler = handler ?: return
+        handler.removeCallbacks(retry)
+        val wasCalmAwaited = isCalmAwaited
+        isCalmAwaited = false
+        if (wanted.all { (device, wish) -> shown[device]?.motionHz == wish.motionHz }) return
+        if (wasCalmAwaited) {
+            handler.postDelayed(retry, calm.waitMs().coerceAtLeast(1))
+        } else if (triesLeft > 0) {
+            // Android itself may learn of new sensors a moment after this app.
+            triesLeft--
+            handler.postDelayed(retry, RETRY_MS)
         }
     }
 
@@ -100,7 +116,13 @@ internal class PcPadHardware(
         if (wish.light != light && quietly { PcPadLights.show(device, wish.light) } == true) light = wish.light
         if (wish.motionHz != old.motionHz) {
             sensors.remove(device)?.stop()
-            if (wish.motionHz > 0) quietly { Sensors.of(context, device, wish.motionHz, onMotion)?.let { sensors[device] = it } }
+            if (wish.motionHz > 0) {
+                val isCalm = calm.waitMs() == 0L
+                if (isCalm) {
+                    quietly { Sensors.of(context, device, wish.motionHz, onMotion)?.let { sensors[device] = it } }
+                }
+                if (device !in sensors && (!isCalm || calm.waitMs() > 0)) isCalmAwaited = true
+            }
         }
         return PcPadWish(light, if (device in sensors) wish.motionHz else 0)
     }
@@ -169,9 +191,14 @@ internal class PcPadHardware(
                     val save = { saved.edit { putString(key, rest.toSave()) } }
                     val sensors = Sensors(manager, hz, rest, save) { report(device, it) }
                     val handler = Handler(Looper.myLooper() ?: return null)
-                    manager.registerListener(sensors, accelerometer, SAMPLE_US, handler)
-                    manager.registerListener(sensors, gyroscope, SAMPLE_US, handler)
-                    return sensors
+                    val areHeard = listOf(accelerometer, gyroscope).all { sensor ->
+                        // Waits for a change that Android is just taking in, see [PcPadCalm].
+                        InputDevice.getDevice(device)
+                        calm.waitMs() == 0L && manager.registerListener(sensors, sensor, SAMPLE_US, handler)
+                    }
+                    if (areHeard) return sensors
+                    sensors.stop()
+                    return null
                 }
                 return null
             }
@@ -181,6 +208,9 @@ internal class PcPadHardware(
     companion object {
         private const val BATTERY_MS = 30_000L
         private const val RETRY_MS = 1_000L
+
+        /** For the whole app, as the locks of Android are. */
+        val calm = PcPadCalm(SystemClock::elapsedRealtime)
 
         /** A controller can go at any moment, and what is asked of it then may throw. */
         private fun <T> quietly(body: () -> T?): T? = try {
@@ -209,6 +239,7 @@ internal class PcPadHardware(
          * would move a pointer otherwise, as a mouse does.
          */
         fun captureTouchpads(view: View) {
+            calm.disturb()
             if (Build.VERSION.SDK_INT >= 37) {
                 view.requestPointerCapture(View.POINTER_CAPTURE_MODE_ABSOLUTE)
             } else {
@@ -216,11 +247,47 @@ internal class PcPadHardware(
             }
         }
 
+        /** The pointer captured as a mouse. */
+        fun capture(view: View) {
+            calm.disturb()
+            view.requestPointerCapture()
+        }
+
+        /** The pointer is this phone's own again. */
+        fun release(view: View) {
+            calm.disturb()
+            view.releasePointerCapture()
+        }
+
         /** The controller that [device] is, or is a part of. */
         fun padOf(device: InputDevice): Int? = if (plays(device)) device.id else InputDevice.getDeviceIds().toList()
             .mapNotNull(InputDevice::getDevice)
             .filter { it.vendorId == device.vendorId && it.productId == device.productId && plays(it) }
             .firstOrNull { pad -> parts(pad.id).any { it.id == device.id } }?.id
+    }
+}
+
+/**
+ * Whether the input devices have been left alone for a moment. Only then may the sensors of one be
+ * asked for: from Android 15 on that takes the lock of the sensors and then the one of the devices,
+ * and the news that a device has changed takes them the other way round. If the two meet, every
+ * thread that asks for a device waits forever, the main one first. A controller that connects and a
+ * pointer that is captured both bring such news.
+ */
+internal class PcPadCalm(private val nowMs: () -> Long) {
+    @Volatile
+    private var disturbedAt: Long? = null
+
+    /** A device has changed, or is about to. Any thread. */
+    fun disturb() {
+        disturbedAt = nowMs()
+    }
+
+    /** 0 if it is calm. */
+    fun waitMs(): Long = disturbedAt?.let { (it + CALM_MS - nowMs()).coerceIn(0, CALM_MS) } ?: 0
+
+    companion object {
+        const val CALM_MS = 700L
     }
 }
 

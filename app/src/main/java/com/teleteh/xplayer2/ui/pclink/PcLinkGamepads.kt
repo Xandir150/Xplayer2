@@ -148,10 +148,11 @@ internal class PcLinkGamepads(
         val (width, height) = desktop() ?: (0 to 0)
         mouse.setPointer(if (session == null) null else pointer(), width, height, isOnly = session?.gives == false)
         val wishes = if (hears) session?.wishes().orEmpty() else emptyMap()
+        // First, as the sensors wait until that is over.
+        onTouchpads()
         if (applyAgain || wishes != followed) hardware.apply(wishes)
         applyAgain = false
         followed = wishes
-        onTouchpads()
     }
 
     private var followed: Map<Int, PcPadWish> = emptyMap()
@@ -273,12 +274,18 @@ internal class PcLinkGamepads(
     private fun plays(device: InputDevice): Boolean = PcPadHardware.plays(device)
 
     override fun onInputDeviceAdded(deviceId: Int) {
+        PcPadHardware.calm.disturb()
         applyAgain = true   // the light or the sensors may have come after their controller
         sync()
     }
 
-    override fun onInputDeviceRemoved(deviceId: Int) = sync()
+    override fun onInputDeviceRemoved(deviceId: Int) {
+        PcPadHardware.calm.disturb()
+        sync()
+    }
+
     override fun onInputDeviceChanged(deviceId: Int) {
+        PcPadHardware.calm.disturb()
         // Its axes may be others now. What is held stays held.
         InputDevice.getDevice(deviceId)?.let { held[deviceId]?.layout = layout(it) }
         applyAgain = true

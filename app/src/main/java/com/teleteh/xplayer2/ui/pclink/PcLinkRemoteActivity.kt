@@ -563,12 +563,12 @@ class PcLinkRemoteActivity : AppCompatActivity() {
         surface.requestFocus()
         // A mouse is the same either way, but a trackpad of its own is to move a pointer.
         capturedWithTouchpad = gamepads.hasTouchpad()
-        if (capturedWithTouchpad) PcPadHardware.captureTouchpads(surface) else surface.requestPointerCapture()
+        if (capturedWithTouchpad) PcPadHardware.captureTouchpads(surface) else PcPadHardware.capture(surface)
     }
 
     private fun releasePointer() {
         val surface = findViewById<View>(R.id.surface)
-        if (surface.hasPointerCapture()) surface.releasePointerCapture()
+        if (surface.hasPointerCapture()) PcPadHardware.release(surface)
     }
 
     /** Captured without the focus, which a mouse needs. */
