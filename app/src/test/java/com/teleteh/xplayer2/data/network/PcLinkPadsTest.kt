@@ -219,4 +219,108 @@ class PcLinkPadsTest {
         assertEquals("dualsense", PcPadKind.of(0x054c, 0x0ce6))
         assertEquals("generic", PcPadKind.of(0x2dc8, 0x6101))
     }
+
+    private val finger = PcPadTouch(PcPadTouch.Finger(1, 2))
+    private fun gt(f: String) = """{"t":"gt","i":0,"f":$f}"""
+
+    @Test
+    fun `a finger is told at once and repeated like a held button`() {
+        pads.onConfig(on)
+        pads.connected(mapOf(7 to "dualshock4"))
+        sent()
+        pads.touch(7, finger)
+        pads.touch(7, PcPadTouch(PcPadTouch.Finger(3, 4)))
+        assertEquals(listOf(gt("[[3,4],null]"), g(0)), sent(1000))
+        assertEquals(listOf(g(0), gt("[[3,4],null]")), sent(1250))
+        pads.touch(7, PcPadTouch.NONE)
+        assertEquals(listOf(gt("[null,null]")), sent(1300))
+        assertNull(pads.dueInMs(1300))
+    }
+
+    @Test
+    fun `a new finger never takes the place of the last one unsent`() {
+        pads.onConfig(on)
+        pads.connected(mapOf(7 to "dualshock4"))
+        sent()
+        pads.touch(7, finger)
+        pads.touch(7, PcPadTouch.NONE)
+        pads.touch(7, finger)
+        assertEquals(listOf(gt("[[1,2],null]"), gt("[null,null]"), gt("[[1,2],null]")), sent())
+    }
+
+    @Test
+    fun `what the PC is told of again includes the finger and the battery`() {
+        pads.connected(mapOf(7 to "dualshock4"))
+        pads.battery(7, PcPadBattery(70, false))
+        assertEquals(emptyList<String>(), sent())
+        pads.onConfig(on)
+        val gb = """{"t":"gb","i":0,"p":70,"c":false}"""
+        assertEquals(listOf(ga(0, "dualshock4"), g(0), gb), sent())
+        pads.battery(7, PcPadBattery(70, false))
+        assertEquals(emptyList<String>(), sent())
+        pads.touch(7, finger)
+        sent()
+        pads.onConfig(on)
+        assertEquals(listOf(ga(0, "dualshock4"), g(0), gt("[[1,2],null]"), gb), sent())
+        pads.onConfig(null)
+        assertEquals(listOf(g(0), gt("[null,null]")), sent())
+    }
+
+    @Test
+    fun `turns between two states of a stick do not keep the older one`() {
+        pads.onConfig(on)
+        pads.connected(mapOf(7 to "dualshock4"))
+        sent()
+        pads.state(7, PcPadState(leftX = 1))
+        pads.motion(7, PcPadMotion(listOf(1, 2, 3), listOf(0, 1000, 0)))
+        pads.state(7, PcPadState(leftX = 2))
+        assertEquals(listOf("""{"t":"gm","i":0,"g":[1,2,3],"a":[0,1000,0]}""", g(0, lx = 2)), sent())
+    }
+
+    @Test
+    fun `a stalled link keeps the newest turns`() {
+        pads.onConfig(on)
+        pads.connected(mapOf(7 to "dualshock4"))
+        sent()
+        repeat(1000) { pads.motion(7, PcPadMotion(listOf(it, 0, 0), listOf(0, 0, 0))) }
+        val out = sent()
+        assertEquals(32, out.size)
+        assertTrue("999" in out.last())
+    }
+
+    @Test
+    fun `wishes wait for their controller, and end with it or with the session`() {
+        var changes = 0
+        pads.onChange = { changes++ }
+        pads.light(0, 0x0040FF)
+        pads.onConfig(on)
+        pads.connected(mapOf(7 to "dualshock4"))
+        pads.motionWanted(0, 60)
+        assertEquals(mapOf(7 to PcPadWish(0x0040FF, 60)), pads.wishes())
+        val before = changes
+        pads.motionWanted(0, 60)
+        assertEquals(before, changes)
+        pads.connected(emptyMap())
+        pads.connected(mapOf(9 to "dualshock4"))
+        assertEquals(mapOf(9 to PcPadWish()), pads.wishes())
+        pads.motionWanted(0, 60)
+        pads.onConfig(on)
+        assertEquals(mapOf(9 to PcPadWish(motionHz = 60)), pads.wishes())
+        pads.discard()
+        assertEquals(emptyMap<Int, PcPadWish>(), pads.wishes())
+        pads.onConfig(on)
+        assertEquals(mapOf(9 to PcPadWish()), pads.wishes())
+    }
+
+    @Test
+    fun `a controller stays the mouse over a lost link, until it goes`() {
+        pads.onConfig(on)
+        pads.connected(mapOf(7 to "dualshock4"))
+        pads.setMouse(7, true)
+        pads.discard()
+        pads.onConfig(on)
+        assertTrue(pads.isMouse(7))
+        pads.connected(emptyMap())
+        assertFalse(pads.isMouse(7))
+    }
 }

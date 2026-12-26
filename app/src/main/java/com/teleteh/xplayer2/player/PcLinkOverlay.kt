@@ -62,6 +62,8 @@ internal class PcLinkOverlay private constructor(
 
     private val lowSignal = LowSignalView(activity)
 
+    private val padMode = PadModeView(activity)
+
     private val view: View
 
     init {
@@ -74,6 +76,11 @@ internal class PcLinkOverlay private constructor(
             width = (40 * density).toInt()
             height = width
             // Above where the PC's taskbar usually is, with its clock.
+            bottomMargin = (44 * density).toInt()
+        })
+        chips.addView(padMode, at(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+            width = (64 * density).toInt()
+            height = width
             bottomMargin = (44 * density).toInt()
         })
         // Out of reach of the focus until a remote asks: the first view able to take it would get it at
@@ -113,6 +120,8 @@ internal class PcLinkOverlay private constructor(
     }
 
     fun showLowSignal(low: Boolean) = lowSignal.show(low)
+
+    fun showPadMode(isMouse: Boolean) = padMode.show(isMouse)
 
     /**
      * Shows the speaker button only while there is audio to mute — a PC that sends none (an older

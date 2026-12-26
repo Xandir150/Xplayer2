@@ -794,6 +794,10 @@ internal class PcLinkCast(
     /** The game controllers of this session, or null when there is no session. */
     override fun pcLinkPads(): com.teleteh.xplayer2.data.network.PcLinkPads? = if (isActive) pcClient?.pads else null
 
+    override fun showPcLinkPadMode(isMouse: Boolean) {
+        screen.presentation?.showPadMode(isMouse) ?: overlay?.showPadMode(isMouse)
+    }
+
     /**
      * The input path of this session (§2.19), or null when the PC has not granted input.
      *

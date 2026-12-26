@@ -343,6 +343,41 @@ sealed class PcInputEvent {
         }
     }
 
+    /** The fingers on the touchpad of controller [i]: always two places, an empty one is null. */
+    data class PadTouch(val i: Int, val touch: PcPadTouch) : PcInputEvent() {
+        override fun appendTo(sb: StringBuilder) {
+            sb.append("{\"t\":\"gt\",\"i\":").append(i).append(",\"f\":[")
+            appendFinger(sb, touch.first)
+            sb.append(',')
+            appendFinger(sb, touch.second)
+            sb.append("]}")
+        }
+
+        private fun appendFinger(sb: StringBuilder, finger: PcPadTouch.Finger?) {
+            if (finger == null) sb.append("null")
+            else sb.append('[').append(finger.x).append(',').append(finger.y).append(']')
+        }
+    }
+
+    /** How controller [i] moves. */
+    data class PadMotion(val i: Int, val motion: PcPadMotion) : PcInputEvent() {
+        override fun appendTo(sb: StringBuilder) {
+            sb.append("{\"t\":\"gm\",\"i\":").append(i).append(",\"g\":[")
+            motion.turn.joinTo(sb, ",")
+            sb.append("],\"a\":[")
+            motion.force.joinTo(sb, ",")
+            sb.append("]}")
+        }
+    }
+
+    /** The battery of controller [i], in percent. */
+    data class PadBattery(val i: Int, val battery: PcPadBattery) : PcInputEvent() {
+        override fun appendTo(sb: StringBuilder) {
+            sb.append("{\"t\":\"gb\",\"i\":").append(i).append(",\"p\":").append(battery.percent)
+                .append(",\"c\":").append(battery.charging).append('}')
+        }
+    }
+
     /** Controller [i] is gone. */
     data class PadGone(val i: Int) : PcInputEvent() {
         override fun appendTo(sb: StringBuilder) {

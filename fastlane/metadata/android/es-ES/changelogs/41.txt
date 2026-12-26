@@ -1,0 +1,6 @@
+• Nuevo diseño: carteles en el historial, continuar una película con un toque y manejo más fácil con el mando de la TV.
+• Las gafas cambian solas entre 2D y 3D, a la mayor frecuencia posible.
+• 2D→3D más estable y con control de profundidad.
+• Las películas bajas suenan como las demás. HDR con sus colores reales.
+• Las películas de la red empiezan antes y se paran menos.
+• PC Link: cifrado, más nítido y con mando de juegos. Actualiza también el servidor del PC.

@@ -1,0 +1,116 @@
+{
+  "about": "Controllers and the head in a game: docs/game-mode/DESIGN.md, sections 4 and 5. A draft until protocol.md has them. Every app checks its own encoder and decoder against a copy of this file.",
+  "client_lines": [
+    {
+      "name": "a controller comes, with a button and both sticks",
+      "line": "{\"type\":\"input\",\"ev\":[{\"t\":\"ga\",\"i\":0,\"kind\":\"dualshock4\"},{\"t\":\"g\",\"i\":0,\"b\":4096,\"lt\":0,\"rt\":255,\"lx\":0,\"ly\":32767,\"rx\":-1200,\"ry\":-32768}]}\n"
+    },
+    {
+      "name": "a controller at rest",
+      "line": "{\"type\":\"input\",\"ev\":[{\"t\":\"g\",\"i\":3,\"b\":0,\"lt\":0,\"rt\":0,\"lx\":0,\"ly\":0,\"rx\":0,\"ry\":0}]}\n"
+    },
+    {
+      "name": "every button, with the click of the touchpad",
+      "line": "{\"type\":\"input\",\"ev\":[{\"t\":\"g\",\"i\":0,\"b\":65535,\"lt\":255,\"rt\":255,\"lx\":-32768,\"ly\":-32768,\"rx\":32767,\"ry\":32767}]}\n"
+    },
+    {
+      "name": "a controller goes",
+      "line": "{\"type\":\"input\",\"ev\":[{\"t\":\"gx\",\"i\":0}]}\n"
+    },
+    {
+      "name": "two fingers on the touchpad, in the corners",
+      "line": "{\"type\":\"input\",\"ev\":[{\"t\":\"gt\",\"i\":0,\"f\":[[0,0],[65535,65535]]}]}\n"
+    },
+    {
+      "name": "the first finger goes, then the second",
+      "line": "{\"type\":\"input\",\"ev\":[{\"t\":\"gt\",\"i\":0,\"f\":[null,[32768,1000]]},{\"t\":\"gt\",\"i\":0,\"f\":[null,null]}]}\n"
+    },
+    {
+      "name": "a controller that lies flat and still",
+      "line": "{\"type\":\"input\",\"ev\":[{\"t\":\"gm\",\"i\":0,\"g\":[0,0,0],\"a\":[0,1000,0]}]}\n"
+    },
+    {
+      "name": "a controller that turns fast",
+      "line": "{\"type\":\"input\",\"ev\":[{\"t\":\"gm\",\"i\":1,\"g\":[200000,-200000,15],\"a\":[-4000,4000,-1]}]}\n"
+    },
+    {
+      "name": "the battery of a controller",
+      "line": "{\"type\":\"input\",\"ev\":[{\"t\":\"gb\",\"i\":0,\"p\":70,\"c\":false},{\"t\":\"gb\",\"i\":1,\"p\":100,\"c\":true}]}\n"
+    },
+    {
+      "name": "the head",
+      "line": "{\"type\":\"input\",\"ev\":[{\"t\":\"h\",\"o\":1,\"ts\":123456,\"y\":-1250,\"p\":300,\"r\":0}]}\n"
+    },
+    {
+      "name": "the ends of the ranges of the head",
+      "line": "{\"type\":\"input\",\"ev\":[{\"t\":\"h\",\"o\":65535,\"ts\":4294967295,\"y\":-18000,\"p\":-9000,\"r\":17999}]}\n"
+    },
+    {
+      "name": "a controller, the head and a key together",
+      "line": "{\"type\":\"input\",\"ev\":[{\"t\":\"g\",\"i\":0,\"b\":0,\"lt\":0,\"rt\":0,\"lx\":100,\"ly\":0,\"rx\":0,\"ry\":0},{\"t\":\"h\",\"o\":1,\"ts\":16,\"y\":10,\"p\":0,\"r\":0},{\"t\":\"k\",\"u\":4,\"d\":true}]}\n"
+    }
+  ],
+  "server_lines": [
+    {
+      "name": "rumble",
+      "line": "{\"type\":\"pad_rumble\",\"i\":0,\"lo\":0,\"hi\":255}\n"
+    },
+    {
+      "name": "the color of the light",
+      "line": "{\"type\":\"pad_light\",\"i\":0,\"r\":0,\"g\":64,\"b\":255}\n"
+    },
+    {
+      "name": "motion is wanted",
+      "line": "{\"type\":\"pad_motion\",\"i\":0,\"hz\":60}\n"
+    },
+    {
+      "name": "motion is not wanted any more",
+      "line": "{\"type\":\"pad_motion\",\"i\":0,\"hz\":0}\n"
+    }
+  ],
+  "kinds": ["xbox360", "xbox", "dualshock4", "dualsense", "switchpro", "steam", "generic"],
+  "buttons": {
+    "up": 1,
+    "down": 2,
+    "left": 4,
+    "right": 8,
+    "start": 16,
+    "back": 32,
+    "left_stick": 64,
+    "right_stick": 128,
+    "left_shoulder": 256,
+    "right_shoulder": 512,
+    "guide": 1024,
+    "touchpad": 2048,
+    "a": 4096,
+    "b": 8192,
+    "x": 16384,
+    "y": 32768
+  },
+  "dropped_alone": [
+    "{\"t\":\"g\",\"i\":0,\"b\":0,\"lt\":0,\"rt\":0,\"lx\":0,\"ly\":0,\"rx\":0}",
+    "{\"t\":\"g\",\"i\":0,\"b\":0,\"lt\":256,\"rt\":0,\"lx\":0,\"ly\":0,\"rx\":0,\"ry\":0}",
+    "{\"t\":\"g\",\"i\":0,\"b\":0,\"lt\":0,\"rt\":0,\"lx\":32768,\"ly\":0,\"rx\":0,\"ry\":0}",
+    "{\"t\":\"g\",\"i\":-1,\"b\":0,\"lt\":0,\"rt\":0,\"lx\":0,\"ly\":0,\"rx\":0,\"ry\":0}",
+    "{\"t\":\"gx\"}",
+    "{\"t\":\"ga\",\"i\":0,\"kind\":5}",
+    "{\"t\":\"gt\",\"i\":0,\"f\":[[1,2]]}",
+    "{\"t\":\"gt\",\"i\":0,\"f\":[[1,65536],null]}",
+    "{\"t\":\"gt\",\"i\":0}",
+    "{\"t\":\"gm\",\"i\":0,\"g\":[0,0,0]}",
+    "{\"t\":\"gm\",\"i\":0,\"g\":[0,0],\"a\":[0,1000,0]}",
+    "{\"t\":\"gm\",\"i\":0,\"g\":[0.5,0,0],\"a\":[0,1000,0]}",
+    "{\"t\":\"gb\",\"i\":0,\"p\":-1,\"c\":false}",
+    "{\"t\":\"gb\",\"i\":0,\"p\":50}",
+    "{\"t\":\"h\",\"o\":1,\"ts\":1,\"y\":0,\"p\":0}",
+    "{\"t\":\"h\",\"o\":70000,\"ts\":1,\"y\":0,\"p\":0,\"r\":0}",
+    "{\"t\":\"h\",\"o\":1,\"ts\":1,\"y\":0.5,\"p\":0,\"r\":0}"
+  ],
+  "offers": [
+    {"name": "hello, an app with controllers and glasses", "input": {"pads": {"max": 4, "rumble": true}, "head": {"maxHz": 120}}, "pads": 4, "rumble": true, "max_hz": 120, "hz": null},
+    {"name": "config, a game that wants the head", "input": {"pads": {"max": 4, "rumble": true}, "head": {"hz": 60}}, "pads": 4, "rumble": true, "max_hz": null, "hz": 60},
+    {"name": "config, no virtual controller can be made", "input": {"pads": {"max": 0}}, "pads": 0, "rumble": false, "max_hz": null, "hz": null},
+    {"name": "an older side", "input": {}, "pads": null, "rumble": false, "max_hz": null, "hz": null},
+    {"name": "another shape counts as absent", "input": {"pads": {"max": "4"}, "head": 7}, "pads": null, "rumble": false, "max_hz": null, "hz": null}
+  ]
+}

@@ -156,6 +156,9 @@ object PcLinkSession {
         /** The game controllers of this host's session, or null when it has none. */
         fun pcLinkPads(): com.teleteh.xplayer2.data.network.PcLinkPads? = null
 
+        /** Tells the viewer that a controller is the PC's mouse now, or a controller again. */
+        fun showPcLinkPadMode(isMouse: Boolean) = Unit
+
         /**
          * The 3D-slider path of this host's session (`protocol.md` §2.20.3), or null when it has
          * none. Handed out like [pcLinkInput] and for the same reason: a drag is a stream of values,
@@ -211,6 +214,10 @@ object PcLinkSession {
 
     /** Where the phone's game controllers go in the live session, or null when there is none. */
     fun pads(): com.teleteh.xplayer2.data.network.PcLinkPads? = liveHost()?.first?.pcLinkPads()
+
+    fun showPadMode(isMouse: Boolean) {
+        liveHost()?.first?.showPcLinkPadMode(isMouse)
+    }
 
     /**
      * The live session's 3D-slider path (§2.20.3), or null when there is no session. Whether there is

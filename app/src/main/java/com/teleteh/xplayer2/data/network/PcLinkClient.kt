@@ -231,6 +231,12 @@ sealed class PcControlMessage {
     /** The motors of game controller [i], 0..255 each. It holds until the next one, a second at most. */
     data class PadRumble(val i: Int, val low: Int, val high: Int) : PcControlMessage()
 
+    /** The color of a controller's light, 0xRRGGBB. */
+    data class PadLight(val i: Int, val color: Int) : PcControlMessage()
+
+    /** How often the PC wants to hear how a controller moves; 0 for not at all. */
+    data class PadMotion(val i: Int, val hz: Int) : PcControlMessage()
+
     /** Whether the PC sends less than full quality because of the link. After each connect and on a change. */
     data class Link(val low: Boolean) : PcControlMessage()
 
@@ -477,6 +483,8 @@ object PcLinkProtocol {
             "stats" -> PcLinkDepthProtocol.parseStats(obj)?.let { PcControlMessage.Stats(it) }
                 ?: PcControlMessage.Unknown
             "pad_rumble" -> parsePadRumble(obj) ?: PcControlMessage.Unknown
+            "pad_light" -> parsePadLight(obj) ?: PcControlMessage.Unknown
+            "pad_motion" -> parsePadMotion(obj) ?: PcControlMessage.Unknown
             // Its optional `reason` says why, which the sign in the glasses has no words for.
             "link" -> when (obj.opt("quality")) {
                 "low" -> PcControlMessage.Link(low = true)
@@ -487,12 +495,21 @@ object PcLinkProtocol {
         }
     }
 
-    private fun parsePadRumble(obj: JSONObject): PcControlMessage.PadRumble? {
-        fun byte(name: String): Int? = (obj.opt(name) as? Int)?.takeIf { it in 0..255 }
-        return PcControlMessage.PadRumble(
-            byte("i") ?: return null, byte("lo") ?: return null, byte("hi") ?: return null
-        )
+    private fun readByte(obj: JSONObject, name: String): Int? = (obj.opt(name) as? Int)?.takeIf { it in 0..255 }
+
+    private fun parsePadRumble(obj: JSONObject): PcControlMessage.PadRumble? = PcControlMessage.PadRumble(
+        readByte(obj, "i") ?: return null, readByte(obj, "lo") ?: return null, readByte(obj, "hi") ?: return null
+    )
+
+    private fun parsePadLight(obj: JSONObject): PcControlMessage.PadLight? {
+        val i = readByte(obj, "i") ?: return null
+        val (r, g, b) = listOf("r", "g", "b").map { readByte(obj, it) ?: return null }
+        return PcControlMessage.PadLight(i, (r shl 16) or (g shl 8) or b)
     }
+
+    private fun parsePadMotion(obj: JSONObject): PcControlMessage.PadMotion? = PcControlMessage.PadMotion(
+        readByte(obj, "i") ?: return null, (obj.opt("hz") as? Int)?.takeIf { it in 0..65535 } ?: return null
+    )
 
     /**
      * `config` → [PcLinkStreamConfig], or null if a required field is missing/invalid. Required:
@@ -1776,6 +1793,7 @@ class PcLinkClient(
                         audioFormat = msg.config.audio
                         udpOffer.value = msg.config.udp
                         withContext(Dispatchers.Main) { listener.onConfig(msg.config) }
+                        pads.changed()   // the size of the desktop
                         emitState(PcLinkState.Streaming(msg.config))
                     }
                     is PcControlMessage.Depth -> {
@@ -1785,6 +1803,8 @@ class PcLinkClient(
                         withContext(Dispatchers.Main) { listener.onDepth(msg.state) }
                     }
                     is PcControlMessage.PadRumble -> pads.rumble(msg.i, msg.low, msg.high)
+                    is PcControlMessage.PadLight -> pads.light(msg.i, msg.color)
+                    is PcControlMessage.PadMotion -> pads.motionWanted(msg.i, msg.hz)
                     is PcControlMessage.Stats -> {
                         pcStats = msg.stats
                         withContext(Dispatchers.Main) { listener.onPcStats(msg.stats) }
@@ -1820,19 +1840,22 @@ class PcLinkClient(
         inputAvailability = PcInputAvailability.of(received, link.isEncrypted)
         // Never feed input to a plaintext session, whatever the config claimed.
         val offer = (inputAvailability as? PcInputAvailability.Live)?.offer
-        pads.onConfig(offer?.pads)
         if (offer == null) {
             if (inputLive) {
                 inputLive = false
                 inputSender?.releaseAll()
                 writerWake.trySend(Unit)
             }
+            // After the mouse has gone: without a controller to give, they would become one.
+            pads.onConfig(null)
             return
         }
+        pads.onConfig(offer.pads)
         if (inputSender == null) {
             inputSender = PcLinkInputSender(offer) { writerWake.trySend(Unit) }
         }
         inputLive = true
+        pads.changed()
     }
 
     /**
