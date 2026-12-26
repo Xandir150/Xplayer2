@@ -113,3 +113,6 @@
 - When the connection to the PC is lost, the glasses say so and not only the phone.
 - PC Link is encrypted. Update the server on the PC as well.
 - PC Link sound no longer breaks up when the PC's Wi-Fi keeps pausing for a moment.
+- PC Link passes the game controllers of the phone on to games on the PC, with rumble, the light, the
+  touchpad, motion and the battery of a PlayStation controller. Hold Options for a second and the
+  controller is the mouse of the PC. It needs the new version of the server on the PC.
