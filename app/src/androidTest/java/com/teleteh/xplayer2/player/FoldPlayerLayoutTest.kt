@@ -82,8 +82,10 @@ class FoldPlayerLayoutTest {
             }
             layoutInfo.overrideWindowLayoutInfo(WindowLayoutInfo(emptyList()))
             waitFor(scenario) { activity ->
-                (activity.findViewById<View>(androidx.media3.ui.R.id.exo_content_frame).parent as View).height ==
-                    activity.findViewById<View>(R.id.foldPlayerRoot).height
+                val pane = activity.findViewById<View>(androidx.media3.ui.R.id.exo_content_frame).parent as View
+                val root = activity.findViewById<View>(R.id.foldPlayerRoot)
+                // Of a book the pane is as high as the whole screen all the time.
+                pane.height == root.height && pane.width == root.width
             }
             scenario.onActivity {
                 assertEquals(3000, it.findViewById<PlayerView>(R.id.playerView).controllerShowTimeoutMs)
