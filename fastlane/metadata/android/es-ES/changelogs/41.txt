@@ -3,4 +3,4 @@
 • 2D→3D más estable y con control de profundidad.
 • Las películas bajas suenan como las demás. HDR con sus colores reales.
 • Las películas de la red empiezan antes y se paran menos.
-• PC Link: cifrado, más nítido y con mando de juegos. Actualiza también el servidor del PC.
+• PC Link: texto más nítido y sonido más estable.

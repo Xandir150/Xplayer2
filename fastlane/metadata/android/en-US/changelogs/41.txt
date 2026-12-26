@@ -3,4 +3,4 @@
 • 2D→3D is steadier and has a depth control.
 • Quiet films play as loud as the others. HDR films have their real colours.
 • Network films start sooner and stop less often.
-• PC Link: encrypted, sharper, and works with a game controller. Update the server on the PC too.
+• PC Link: sharper text and steadier sound.
