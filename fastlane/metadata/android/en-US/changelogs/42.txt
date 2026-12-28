@@ -1,0 +1,5 @@
+• More glasses switch to 3D by themselves: XREAL One, One Pro, 1S, 1 Pro+, Aura and Air 2 Ultra, VITURE One, Pro, Pro 2, Luma and Beast, RayNeo GT Max.
+• Fixed: on some phones the film stayed on the phone and not in the glasses.
+• PC Link on the phone's screen turns with the phone again.
+• Glasses no longer stay black if the phone cannot send 3D.
+• The app sends crash reports and the models of glasses and phone, to find problems.

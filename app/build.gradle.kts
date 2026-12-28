@@ -28,8 +28,8 @@ android {
             (providers.gradleProperty("diagnosticsInDebug").orNull == "true").toString()
         minSdk = 29
         targetSdk = 36
-        versionCode = 41
-        versionName = "1.1.4"
+        versionCode = 42
+        versionName = "1.1.5"
 
         ndk {
             // ARM-only by policy: every real target (phones, XReal/RayNeo glasses, the XREAL Beam
