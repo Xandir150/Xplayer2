@@ -81,7 +81,8 @@ object DisplayUtils {
     fun isGlassesName(name: String?, manufacturer: String?): Boolean =
         manufacturer.equals("MRG", ignoreCase = true) || GLASSES_NAME.containsMatchIn(name.orEmpty())
 
-    private val GLASSES_NAME = Regex("\\b(nreal|xreal|rokid|rayneo|viture)", RegexOption.IGNORE_CASE)
+    /** The RayNeo GT and GT Max call themselves "SmartGlasses". */
+    private val GLASSES_NAME = Regex("\\b(nreal|xreal|rokid|rayneo|viture|smart ?glasses)", RegexOption.IGNORE_CASE)
 
     /**
      * With glasses on USB and none known by name, the only screen of a size that glasses have is
@@ -90,10 +91,17 @@ object DisplayUtils {
     fun withGlassesFound(candidates: List<Candidate>, glassesOnUsb: Boolean): List<Candidate> {
         if (!glassesOnUsb || candidates.any { it.glasses }) return candidates
         val one = candidates.singleOrNull {
-            it.on && !it.builtIn && it.heightPx in setOf(1080, 1200) && it.widthPx in setOf(1920, 3840)
+            it.on && !it.builtIn && hasGlassesSize(it.widthPx, it.heightPx)
         } ?: return candidates
         return candidates.map { if (it === one) it.copy(glasses = true) else it }
     }
+
+    /** A panel of the size glasses have, wide side first: 1920 or 3840 by 1080 or 1200. */
+    fun hasGlassesSize(widthPx: Int, heightPx: Int): Boolean =
+        heightPx in GLASSES_HEIGHTS && widthPx in GLASSES_WIDTHS
+
+    private val GLASSES_WIDTHS = setOf(1920, 3840)
+    private val GLASSES_HEIGHTS = setOf(1080, 1200)
 
     private fun isGlassesDisplay(d: Display): Boolean {
         val maker = try {
@@ -115,16 +123,57 @@ object DisplayUtils {
      *
      * A display that gives neither sign is taken to be external: glasses on an unusual host
      * should still work, and the worst case is the behaviour there was before this check.
+     *
+     * The first sign is not proof. Android derives "built in" from the HDMI address in the EDID,
+     * and an address that starts with 0 gives "built in" for a display on a cable too. So a
+     * display that looks like glasses is not built in by that sign alone, see [isBuiltInBySigns].
      */
     fun isBuiltIn(d: Display): Boolean {
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val sink = d.deviceProductInfo?.connectionToSinkType
-                if (sink == android.hardware.display.DeviceProductInfo.CONNECTION_TO_SINK_BUILT_IN) return true
-            }
+        val sinkBuiltIn = try {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                d.deviceProductInfo?.connectionToSinkType ==
+                android.hardware.display.DeviceProductInfo.CONNECTION_TO_SINK_BUILT_IN
         } catch (_: Throwable) {
+            false
         }
-        return isBuiltInName(d.name, systemBuiltInDisplayName())
+        val nameBuiltIn = isBuiltInName(d.name, systemBuiltInDisplayName())
+        if (!sinkBuiltIn && !nameBuiltIn) return false
+        val (w, h) = panelSize(d)
+        val builtIn = isBuiltInBySigns(
+            sinkBuiltIn, nameBuiltIn,
+            looksLikeGlasses = isGlassesDisplay(d) || hasGlassesSize(w, h),
+        )
+        // The one thing a report of "my glasses are not found" needs. Not Log.i: release builds
+        // strip it. Once per display and verdict, as the displays are read many times a second.
+        if (sinkBuiltIn && !nameBuiltIn) {
+            val said = "Display ${d.displayId} '${d.name}' ${w}x$h says built in by its EDID: " +
+                "taken as ${if (builtIn) "built in" else "external"}"
+            if (saidAboutDisplay.put(d.displayId, said) != said) {
+                android.util.Log.w("XPlayer2", said)
+                com.teleteh.xplayer2.util.Diagnostics.problem(
+                    if (builtIn) "edid_built_in_taken_built_in" else "edid_built_in_taken_external", said
+                )
+            }
+        }
+        return builtIn
+    }
+
+    /**
+     * The rule of [isBuiltIn], on plain values. The system's name for a built-in panel settles it:
+     * Android gives that name to its own panels only. The "built in" of the EDID does not, when
+     * the display looks like glasses: a glasses name, or a glasses size. Not glasses on USB: a
+     * phone's rear screen would then count as plugged in for as long as glasses are.
+     */
+    fun isBuiltInBySigns(sinkBuiltIn: Boolean, nameBuiltIn: Boolean, looksLikeGlasses: Boolean): Boolean =
+        nameBuiltIn || (sinkBuiltIn && !looksLikeGlasses)
+
+    private val saidAboutDisplay = java.util.concurrent.ConcurrentHashMap<Int, String>()
+
+    /** The panel's own size, wide side first if it is built wide, whatever an app window says. */
+    private fun panelSize(d: Display): Pair<Int, Int> = try {
+        d.mode.physicalWidth to d.mode.physicalHeight
+    } catch (_: Throwable) {
+        0 to 0
     }
 
     /** The system's label for a built-in display in the current language, or null if unreadable. */

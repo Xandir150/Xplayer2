@@ -35,4 +35,22 @@ class DisplayModeReplyTest {
         assertNull(mode("fd 94 c2 74 03 16 00 00 00 00 00 52 a7 e4 07 07 00 00 00 00 00 00 00 09", length = 12))
         assertNull(mode("00"))
     }
+
+    /** Built from the published notes on the protocol, not recorded: no RayNeo was at hand. */
+    private fun rayneo(kind: Int, command: Int, display: Int) = ByteArray(64).also {
+        it[0] = 0x99.toByte(); it[1] = kind.toByte(); it[2] = 0x41; it[8] = command.toByte(); it[0x2B] = display.toByte()
+    }
+
+    @Test
+    fun `RayNeo glasses say whether they are in 3D`() {
+        assertEquals(true, GlassesProtocol.rayneoIs3dFromReply(rayneo(0xC8, 0x00, 1), 64))
+        assertEquals(false, GlassesProtocol.rayneoIs3dFromReply(rayneo(0xC8, 0x00, 0), 64))
+    }
+
+    @Test
+    fun `a motion report or another answer of RayNeo glasses is no mode`() {
+        assertNull(GlassesProtocol.rayneoIs3dFromReply(rayneo(0x65, 0x00, 1), 64))
+        assertNull(GlassesProtocol.rayneoIs3dFromReply(rayneo(0xC8, 0x06, 1), 64))
+        assertNull("cut short", GlassesProtocol.rayneoIs3dFromReply(rayneo(0xC8, 0x00, 1), 32))
+    }
 }

@@ -1,21 +1,17 @@
 # Building XPlayer2
 
-## Flavors: `play` (Google Play, 16 KB) vs `full` (GitHub, VITURE)
+## One build
 
-Two product flavors (dimension `distribution`):
+- Google Play: `./gradlew :app:bundleRelease`
+- GitHub: `./gradlew :app:assembleRelease`, which CI builds and attaches to the release. The only workflow is
+  `.github/workflows/android-release.yml`, started by a `v*` tag.
+- Before a merge: `./gradlew testDebugUnitTest :app:assembleDebug`, then `./gradlew :app:lintDebug`.
 
-- **`play`** — ships WITHOUT the VITURE One SDK, so it is fully **16 KB page-size compliant** → for **Google Play**.
-  - AAB to upload: `./gradlew :app:bundlePlayRelease`
-- **`full`** — includes VITURE 2D/3D switching (its prebuilt `libsdk.so` is 4 KB-aligned, so this build is *not* 16 KB-compliant) → for **GitHub / sideload**.
-  - APK: `./gradlew :app:assembleFullRelease` — this is what CI builds and attaches to the GitHub release.
+Every native library has to be aligned to 16 KB. The VITURE SDK, whose `libsdk.so` was not, is gone: the
+app speaks to the glasses itself (`data/glasses/VitureProtocol.kt`).
 
-`VitureController` is the real SDK wrapper in `src/full/` and a no-op stub in `src/play/`; the VITURE
-`.aar` (`app/libs/*.aar`) is a `fullImplementation` dependency, so the `play` flavor never pulls in
-`libsdk.so`. In Android Studio pick the variant (`playRelease`, `fullDebug`, …). The only workflow
-is `.github/workflows/android-release.yml`, started by a `v*` tag.
-
-`./gradlew test` and the `full` flavour need the VITURE AAR. Local checks without it, to run
-before a merge: `./gradlew testPlayDebugUnitTest :app:assemblePlayDebug`, then `./gradlew :app:lintPlayDebug`.
+Firebase needs `app/google-services.json`, which is not committed. CI writes it from the secret
+`GOOGLE_SERVICES_JSON_BASE64`; without it the app is built without Firebase.
 
 ## Media3: Maven artifacts + one prebuilt AAR
 

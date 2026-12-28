@@ -158,6 +158,16 @@ class XrealOneSession(
     suspend fun setDisplayConfiguration(value: XrealOneDisplayConfiguration) =
         set(XrealOneProtocol.SET_DISPLAY_CONFIGURATION, value.value)
 
+    suspend fun isStereoInput(): Boolean = run {
+        val reply = link.exchange(XrealOneProtocol.GET_INPUT_MODE, XrealOneProtocol.GET_BODY, REQUEST_TIMEOUT_MS)
+        XrealOneProtocol.numberOrZeroFromReply(reply) == XrealOneProtocol.INPUT_SIDE_BY_SIDE.toLong()
+    }
+
+    suspend fun setStereoInput(on: Boolean) = set(
+        XrealOneProtocol.SET_INPUT_MODE,
+        if (on) XrealOneProtocol.INPUT_SIDE_BY_SIDE else XrealOneProtocol.INPUT_2D
+    )
+
     suspend fun setBrightness(level: Int) =
         set(XrealOneProtocol.SET_BRIGHTNESS, level.coerceIn(XrealOneBrightness.RANGE))
 

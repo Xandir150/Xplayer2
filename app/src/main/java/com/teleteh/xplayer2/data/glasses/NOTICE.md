@@ -53,3 +53,30 @@ its own licence) and not a port of `ar-drivers-rs`, which deliberately ships no 
 Display/camera calibration matrices, SLAM camera descriptors, firmware update and the MCU packet
 protocol are all out of scope here — the MCU side already has its own attribution in
 `GlassesProtocol.kt`.
+
+## YifePlayte/RayNeo-Control, verncat/RayNeo-Air-3S-Pro-OpenVR, HaloneXR/halone — MIT
+
+<https://github.com/YifePlayte/RayNeo-Control> (`docs/PROTOCOL.md`, developed against a GT Max),
+<https://github.com/verncat/RayNeo-Air-3S-Pro-OpenVR>, <https://github.com/HaloneXR/halone>
+(`docs/protocol/rayneo-hid.md`). Read on 2026-12-28.
+
+Used for: the RayNeo command frame, the commands for 2D, 3D and the device state, the answer
+(`99 C8`, the command at byte 8, the display mode at byte 0x2B), the id and the interface that the GT and
+GT Max share, and the name "SmartGlasses" of their display. None of it was tried on RayNeo glasses here.
+
+## VITURE 2D and 3D
+
+Read on 2026-12-28. No VITURE code or library is in this app.
+
+- First generation: the frame is described in bfvogel/viture-webxr-extension (`VITURE_PROTOCOL.md`) and
+  mgschwan/viture_virtual_display (MIT). The commands for the display mode (`0x08` sets, `0x07` reads) and the
+  exact bytes were observed in VITURE's own Android SDK 1.0.7, for interoperability: the frames in
+  `VitureProtocolTest` are what its library builds.
+- Second generation: elasticjava/viture-v2 (MIT), `PROTOCOL.md` and `src/lib.rs`, measured on a Pro 2. That the
+  Beast speaks it is from testers' reports in pocket-xr/pocket-xr (facts only, that project is GPL).
+
+## XREAL models
+
+- The Air 2 Ultra takes commands on interface 0: badicsalex/ar-drivers-rs, go-xreal/air (BSD-3-Clause).
+- One series, `0x2821` / `0x2822` for 2D and side-by-side: anotherjesse/xreal-control (MIT, tested on a 1S) and
+  HaloneXR/halone (MIT). The USB ids of the Aura and the 1 Pro+: testers' reports in pocket-xr/pocket-xr.

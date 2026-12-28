@@ -343,6 +343,9 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
                 // The glasses are there and take no picture. The film stays paused where it was, and
                 // the next press of play has it on the phone.
                 isRefused = true
+                com.teleteh.xplayer2.util.Diagnostics.problem(
+                    "presentation_refused", "${ext.name} ${ext.mode.physicalWidth}x${ext.mode.physicalHeight}: $e"
+                )
                 lostAtMs = 0L
                 playsWhenBack = false
                 pcLink.applyAudioMute()
@@ -793,7 +796,29 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
             PlayerLink.remote?.syncControls()
             matchToPicture() // another film may have been opened meanwhile
             giveRateBack()
-        } else switchGlasses(rest, wide)
+        } else if (wide && rest.isEmpty() && isFallbackPicture()) backFrom3d()
+        else switchGlasses(rest, wide)
+    }
+
+    private fun isFallbackPicture(): Boolean = try {
+        presentation?.display?.mode?.let { GlassesModeSwitch.isFallbackPicture(it.physicalWidth, it.physicalHeight) } == true
+    } catch (_: Throwable) {
+        false
+    }
+
+    /**
+     * The glasses are in 3D, and the phone cannot send them a picture for it: they are black. Back to
+     * 2D, which did work, and say why.
+     */
+    private fun backFrom3d() {
+        val display = presentation?.display
+        val size = display?.mode?.let { "${it.physicalWidth}x${it.physicalHeight}" }
+        Log.w("XPlayer2", "No 3D picture from this phone: '${display?.name}' came up as $size")
+        com.teleteh.xplayer2.util.Diagnostics.problem("no_3d_picture", "'${display?.name}' came up as $size")
+        modeToRestore = null
+        isQuietSwitch = true
+        AppNotice.show(activity, R.string.glasses_no_3d_from_phone, Toast.LENGTH_LONG)
+        switchGlasses(GlassesModeSwitch.modesFor(stereo = false, controller?.offeredModes().orEmpty()), wide = false)
     }
 
     /**

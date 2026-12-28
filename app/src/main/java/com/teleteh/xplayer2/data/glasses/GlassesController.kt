@@ -9,6 +9,7 @@ import android.content.IntentFilter
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbDeviceConnection
+import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
 import android.os.Build
@@ -34,18 +35,10 @@ import java.util.concurrent.Executors
  * **Why not all brands?** Each vendor uses a different protocol:
  *   - XREAL: open MCU protocol over a 64-byte HID report, CRC-32, head 0xFD.
  *     Implemented here (see [GlassesProtocol]).
- *   - VITURE: HID with CRC-16-CCITT and head 0xFF 0xFE. The IMU side has been
- *     reverse-engineered (mgschwan/viture_virtual_display) but the
- *     `set_3d` command id is only available through VITURE's closed-source
- *     libviture_one_sdk (Android: `com.viture.sdk.ArManager.set3D(boolean)`,
- *     distributed as an AAR from viture.com/developer).
+ *   - VITURE: HID, two generations with a protocol each (see [VitureProtocol]). No vendor SDK.
  *   - Rokid: plain EP0 USB vendor control transfers — Rokid's own documented command set,
  *     open (see [GlassesProtocol]'s Rokid section), no vendor SDK/interface claim needed.
  *   - TCL/RayNeo: closed-source SDK; Air 3s Pro / Air 4 Pro and GT have a reverse-engineered HID toggle.
- *
- * To enable VITURE switching: drop `VITURE-SDK-x.y.z.aar` under `app/libs/`,
- * add it as a flavor-scoped dependency and wire a separate brand-specific
- * helper from this class.
  */
 class GlassesController(private val appContext: Context) {
 
@@ -92,14 +85,8 @@ class GlassesController(private val appContext: Context) {
     @Volatile private var imuTemp = 0f
     @Volatile private var imuHasSample = false
     @Volatile private var imuSampleAtNs = 0L
-    // VITURE glasses switch 2D/3D through their own SDK (ArManager), not our HID MCU. Created on
-    // connect for a VITURE device (the SDK owns the USB link + permission); null otherwise.
-    @Volatile private var viture: VitureController? = null
-    private var vitureModeApplied = false
-    @Volatile private var vitureStarting = false
     // Best-known CURRENT glasses mode (in-memory only — we no longer persist or force a remembered
-    // mode). For VITURE the live SDK state is the truth (see lastMode()); for the others this tracks
-    // the last mode we sent THIS session, defaulting to 2D (the panel's power-on state).
+    // mode): what the glasses last answered, or the last mode we sent THIS session, defaulting to 2D (the panel's power-on state).
     private var lastReportedMode: Int = GlassesProtocol.MCU_DISPLAY_MODE_1920x1080_60
     // A mode the user EXPLICITLY picked while the device was still opening (RayNeo lazy-open): applied
     // once on connect, then cleared. NOT a remembered/persisted preference.
@@ -108,7 +95,7 @@ class GlassesController(private val appContext: Context) {
     private var onPendingMode: (() -> Unit)? = null
     // The deferred connect-time mode-push posted by openDevice(). Tracked so releaseConnection()/
     // a re-open can cancel exactly THIS post — a blanket removeCallbacksAndMessages(null) also
-    // killed unrelated pending posts (setDisplayMode result callbacks, VITURE state updates),
+    // killed unrelated pending posts (setDisplayMode result callbacks),
     // silently swallowing their callbacks.
     private var pendingModePush: Runnable? = null
     // Bumped (main thread) after every successful mode WRITE; an async refreshDisplayMode() read
@@ -152,18 +139,8 @@ class GlassesController(private val appContext: Context) {
                     val dev = intent.usbDevice() ?: return
                     val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
                     if (granted) {
-                        if (dev.matchedDevice()?.selfManaged == true) {
-                            // Never opened, also when a grant arrives from elsewhere.
-                            notifyState()
-                        } else if (dev.matchedDevice()?.brand == Brand.VITURE) {
-                            // VITURE: never open/claim the device ourselves — the SDK owns it.
-                            // Now that the grant exists, (re)init the SDK.
-                            device = dev
-                            startViture()
-                            notifyState()
-                        } else {
-                            openDevice(dev)
-                        }
+                        // Some are never opened, also when a grant arrives from elsewhere.
+                        if (dev.matchedDevice()?.neverOpened == true) notifyState() else openDevice(dev)
                     } else {
                         Log.w(TAG, "USB permission denied for ${dev.deviceName}")
                         pendingMode = null   // not to be applied by some later connect
@@ -247,20 +224,15 @@ class GlassesController(private val appContext: Context) {
 
     /**
      * Quiet re-probe (call on resume): finish bringing up an attached device we ALREADY have
-     * permission for — e.g. the grant landed while the activity was paused, or a VITURE SDK init
-     * failed transiently and never retried. Never prompts, so it's safe to call every onResume.
+     * permission for — e.g. the grant landed while the activity was paused. Never prompts, so it's safe to call every onResume.
      */
     fun reprobeIfPermitted() {
         if (hostDrivesGlasses) return
         val dev = device ?: findAttachedGlasses() ?: return
         val matched = dev.matchedDevice() ?: return
-        if (matched.selfManaged) return
+        if (matched.neverOpened) return
         if (!usbManager.hasPermission(dev)) return
         when (matched.brand) {
-            Brand.VITURE -> if (viture?.isReady() != true) {
-                device = dev
-                startViture()
-            }
             Brand.RAYNEO -> Unit   // lazy by design — only opens from an explicit mode switch
             else -> if (connection == null) openDevice(dev)
         }
@@ -274,26 +246,19 @@ class GlassesController(private val appContext: Context) {
      */
     fun requestPermissionAgain() {
         val dev = device ?: findAttachedGlasses() ?: return
-        if (dev.matchedDevice()?.selfManaged == true) return
+        if (dev.matchedDevice()?.neverOpened == true) return
         if (!usbManager.hasPermission(dev)) requestUsbPermission(dev) else reprobeIfPermitted()
     }
 
     fun currentState(): ConnectionState = when {
-        // Without the SDK (play flavor) there is nothing to grant or wait for; "present" is all we
-        // can say, the same as for RayNeo, instead of sitting in NeedsPermission forever.
-        currentBrand() == Brand.VITURE && !VitureController.SWITCHING_AVAILABLE ->
-            if (device != null) ConnectionState.Connected else ConnectionState.Disconnected
-        currentBrand() == Brand.VITURE -> when {
-            viture?.isReady() == true -> ConnectionState.Connected
-            device != null -> ConnectionState.NeedsPermission
-            else -> ConnectionState.Disconnected
-        }
         // RayNeo is detected but self-managed: we open it lazily (only when the user switches mode
         // from the picker), so "present" counts as Connected — we never sit in NeedsPermission and
         // nag, and we never auto-prompt on attach.
         currentBrand() == Brand.RAYNEO -> ConnectionState.Connected
-        // Self-managed glasses are never opened: present counts as Connected (see SupportedDevice).
-        currentMatched()?.selfManaged == true -> ConnectionState.Connected
+        // Never opened: present counts as Connected (see SupportedDevice).
+        currentMatched()?.neverOpened == true -> ConnectionState.Connected
+        // Driven over their own network link, which needs no USB permission.
+        currentMatched()?.oneSeries == true -> ConnectionState.Connected
         connection != null -> ConnectionState.Connected
         device != null -> ConnectionState.NeedsPermission
         else -> ConnectionState.Disconnected
@@ -323,21 +288,20 @@ class GlassesController(private val appContext: Context) {
 
     /**
      * True only for brands/models whose 2D/3D switching we can actually drive: XREAL (HID MCU),
-     * VITURE (SDK), Rokid (open vendor control transfer), and a RayNeo model with a verified HID
+     * VITURE (HID), Rokid (open vendor control transfer), and a RayNeo model with a verified HID
      * toggle. Every other RayNeo is detected but self-managed via its own buttons, so it returns
      * false there.
      */
     fun supportsRemoteSwitch(): Boolean =
         (currentBrand() == Brand.XREAL && currentMatched()?.selfManaged != true) ||
-            (currentBrand() == Brand.VITURE && VitureController.SWITCHING_AVAILABLE) ||
+            currentMatched()?.viture != null ||
             currentBrand() == Brand.ROKID || rayneoToggleCapable()
 
     /**
-     * Send a `Write display mode` MCU/SDK command to the connected glasses.
+     * Send a "write display mode" command to the connected glasses.
      *
      * Does blocking USB I/O (XREAL/RayNeo: `bulkTransfer`/`controlTransfer` with up to ~1000ms
-     * timeouts) or calls into a closed-source SDK whose blocking behaviour we don't control
-     * (VITURE) — so the actual work runs on a background thread; [callback] (if given) fires on
+     * timeouts) or waits for the network link (XREAL One series) — so the actual work runs on a background thread; [callback] (if given) fires on
      * the main thread once it's done. This used to run synchronously on the CALLER's thread,
      * which for a menu click meant blocking the UI thread for up to ~1s right inside input
      * dispatch — a plausible contributor to "Input dispatching timed out" ANRs, worse on slow
@@ -348,15 +312,18 @@ class GlassesController(private val appContext: Context) {
      * expected to gate UI on [currentState] and [supportsRemoteSwitch] first.
      */
     fun setDisplayMode(mode: Int, callback: ((Boolean) -> Unit)? = null) {
-        val brand = currentBrand()
+        val matched = currentMatched()
+        val brand = matched?.brand
         val worker = modeWorker
         worker.execute {
             // The glasses this was meant for may be gone by the time it is its turn.
             val ok = if (worker !== modeWorker) false else try { when (brand) {
-                // XREAL: HID MCU "write display mode".
-                Brand.XREAL -> sendMcuCommand(GlassesProtocol.MCU_MSG_W_DISP_MODE, byteArrayOf(mode.toByte()))
-                // VITURE: SDK binary 2D/3D toggle — any SBS mode means "3D on".
-                Brand.VITURE -> viture?.set3d(GlassesProtocol.is3DMode(mode)) ?: false
+                // XREAL: over the network link of the One series, else HID MCU "write display mode".
+                Brand.XREAL -> if (matched.oneSeries) {
+                    XrealOneController.get(appContext).setStereoBlocking(GlassesProtocol.is3DMode(mode))
+                } else sendMcuCommand(GlassesProtocol.MCU_MSG_W_DISP_MODE, byteArrayOf(mode.toByte()))
+                // VITURE: any SBS mode means "3D on".
+                Brand.VITURE -> matched.viture?.let { sendVitureDisplayMode(it, GlassesProtocol.is3DMode(mode)) } ?: false
                 // RayNeo (verified models only): reverse-engineered HID 2D/3D toggle — any SBS mode = 3D.
                 // Only send once we've actually opened the device (via requestRayneoControl from the
                 // picker); automatic re-applies while still passive are a no-op so they never trigger
@@ -366,7 +333,7 @@ class GlassesController(private val appContext: Context) {
                 Brand.ROKID -> sendRokidDisplayMode(GlassesProtocol.is3DMode(mode))
                 else -> false
             } } catch (e: Throwable) {
-                // A vendor SDK or USB failure on this bare thread would otherwise kill the process.
+                // A USB failure on this bare thread would otherwise kill the process.
                 Log.w(TAG, "setDisplayMode failed", e)
                 false
             }
@@ -390,6 +357,11 @@ class GlassesController(private val appContext: Context) {
      */
     fun offeredModes(): List<Int> = when {
         !supportsRemoteSwitch() -> emptyList()
+        // 3D is 60 Hz there. The rate of 2D is the user's, set on the glasses or in the Glasses tab.
+        currentMatched()?.oneSeries == true -> listOf(
+            GlassesProtocol.MCU_DISPLAY_MODE_1920x1080_60,
+            GlassesProtocol.MCU_DISPLAY_MODE_3840x1080_60_SBS,
+        )
         currentBrand() == Brand.XREAL -> listOf(
             GlassesProtocol.MCU_DISPLAY_MODE_1920x1080_60,
             GlassesProtocol.MCU_DISPLAY_MODE_1920x1080_72,
@@ -407,7 +379,7 @@ class GlassesController(private val appContext: Context) {
     /** The name of one of [offeredModes] in the picker. */
     fun modeLabel(context: Context, mode: Int): String {
         val wide = GlassesProtocol.is3DMode(mode)
-        if (currentBrand() != Brand.XREAL) {
+        if (currentBrand() != Brand.XREAL || currentMatched()?.oneSeries == true) {
             return context.getString(if (wide) R.string.glasses_mode_3d_plain else R.string.glasses_mode_2d_plain)
         }
         return context.getString(
@@ -423,14 +395,15 @@ class GlassesController(private val appContext: Context) {
         val brand = currentBrand()
         val conn = connection
         val dev = device
-        if ((brand != Brand.XREAL && brand != Brand.ROKID) || conn == null || dev == null) {
+        val oneSeries = currentMatched()?.oneSeries == true
+        if (!oneSeries && (brand == null || conn == null || dev == null)) {
             mainHandler.post { callback(null) }
             return
         }
         // On the mode thread, so it neither overtakes a command nor reads the answer to one.
         try {
             modeWorker.execute {
-                val mode = try { queryActualModeBlocking(brand, dev, conn) } catch (_: Throwable) { null }
+                val mode = try { queryActualModeBlocking(oneSeries, brand, dev, conn) } catch (_: Throwable) { null }
                 mainHandler.post { callback(mode) }
             }
         } catch (_: java.util.concurrent.RejectedExecutionException) {
@@ -438,12 +411,7 @@ class GlassesController(private val appContext: Context) {
         }
     }
 
-    fun lastMode(): Int = when (currentBrand()) {
-        // For VITURE the truth is the SDK's live 3D state; map it to a representative mode const.
-        Brand.VITURE -> if (viture?.is3dOn() == true) GlassesProtocol.MCU_DISPLAY_MODE_3840x1080_90_SBS
-            else GlassesProtocol.MCU_DISPLAY_MODE_1920x1080_60
-        else -> lastReportedMode
-    }
+    fun lastMode(): Int = lastReportedMode
 
     /**
      * Ask the glasses what display mode they're ACTUALLY in right now (XREAL: MCU "read display
@@ -452,14 +420,13 @@ class GlassesController(private val appContext: Context) {
      * take on the panel, or the mode changed via the glasses' own button/menu). Does blocking USB
      * I/O, so it runs off the main thread; [lastReportedMode] and the [Listener] update on the
      * main thread once the reply lands (or not, if the panel doesn't answer).
-     * No-op for VITURE (whose [lastMode] already reads the live SDK state) and RayNeo (no read
-     * command reverse-engineered — see [sendRayneoDisplayMode]).
      */
     fun refreshDisplayMode() {
-        val brand = currentBrand()
-        if (brand != Brand.XREAL && brand != Brand.ROKID) return
-        val conn = connection ?: return
-        val dev = device ?: return
+        val brand = currentBrand() ?: return
+        val oneSeries = currentMatched()?.oneSeries == true
+        val conn = connection
+        val dev = device
+        if (!oneSeries && (conn == null || dev == null)) return
         // Single-flight: onStart + onResume + display-change events fire back-to-back and each
         // used to spawn its own reader thread; concurrent readers on the same IN endpoint eat
         // each other's replies (wasted retries). One in-flight query serves them all.
@@ -470,10 +437,10 @@ class GlassesController(private val appContext: Context) {
                 // One retry: right after a mode switch the panel/MCU can be mid-negotiation and
                 // miss the first read (times out / doesn't answer yet) — a short pause + second
                 // try catches it without the caller needing its own retry logic.
-                var mode = queryActualModeBlocking(brand, dev, conn)
+                var mode = queryActualModeBlocking(oneSeries, brand, dev, conn)
                 if (mode == null) {
                     try { Thread.sleep(250) } catch (_: InterruptedException) {}
-                    mode = queryActualModeBlocking(brand, dev, conn)
+                    mode = queryActualModeBlocking(oneSeries, brand, dev, conn)
                 }
                 if (mode != null) {
                     mainHandler.post {
@@ -507,14 +474,93 @@ class GlassesController(private val appContext: Context) {
     /** Two readers at once would take each other's answers. */
     private val modeQueryLock = Any()
 
-    private fun queryActualModeBlocking(brand: Brand?, dev: UsbDevice, conn: UsbDeviceConnection): Int? =
-        when (brand) {
+    private fun queryActualModeBlocking(
+        oneSeries: Boolean, brand: Brand?, dev: UsbDevice?, conn: UsbDeviceConnection?
+    ): Int? {
+        if (oneSeries) return XrealOneController.get(appContext).isStereoBlocking()?.let { wide ->
+            if (wide) GlassesProtocol.MCU_DISPLAY_MODE_3840x1080_60_SBS else GlassesProtocol.MCU_DISPLAY_MODE_1920x1080_60
+        }
+        if (dev == null || conn == null) return null
+        return when (brand) {
+            Brand.VITURE -> dev.matchedDevice()?.viture?.let { queryVitureModeBlocking(it, dev, conn) }?.let { mode ->
+                if (VitureProtocol.is3d(mode)) GlassesProtocol.MCU_DISPLAY_MODE_3840x1080_90_SBS
+                else GlassesProtocol.MCU_DISPLAY_MODE_1920x1080_60
+            }
             Brand.XREAL -> queryDisplayModeBlocking(dev, conn)
             Brand.ROKID -> queryRokidDisplayModeBlocking(conn)?.let { raw ->
                 if (raw in ROKID_SBS_MODES) GlassesProtocol.MCU_DISPLAY_MODE_3840x1080_90_SBS
                 else GlassesProtocol.MCU_DISPLAY_MODE_1920x1080_60
             }
+            Brand.RAYNEO -> queryRayneoIs3dBlocking(dev, conn)?.let { wide ->
+                if (wide) GlassesProtocol.MCU_DISPLAY_MODE_3840x1080_90_SBS
+                else GlassesProtocol.MCU_DISPLAY_MODE_1920x1080_60
+            }
             else -> null
+        }
+    }
+
+    /**
+     * The interface that takes VITURE's commands: HID with a way in and a way out. The first
+     * generation has a second one like it for motion, so its number decides there.
+     */
+    private fun vitureInterface(generation: VitureProtocol.Generation, dev: UsbDevice): UsbInterface? {
+        val both = (0 until dev.interfaceCount).map { dev.getInterface(it) }.filter { intf ->
+            intf.interfaceClass == UsbConstants.USB_CLASS_HID &&
+                intf.endpointTo(UsbConstants.USB_DIR_IN) != null && intf.endpointTo(UsbConstants.USB_DIR_OUT) != null
+        }
+        return both.firstOrNull {
+            generation == VitureProtocol.Generation.FIRST && it.id == VitureProtocol.FIRST_COMMAND_INTERFACE
+        } ?: both.firstOrNull()
+    }
+
+    private fun UsbInterface.endpointTo(direction: Int): UsbEndpoint? =
+        (0 until endpointCount).map { getEndpoint(it) }.firstOrNull { it.direction == direction }
+
+    private fun writeViture(intf: UsbInterface, conn: UsbDeviceConnection, frame: ByteArray): Boolean {
+        val out = intf.endpointTo(UsbConstants.USB_DIR_OUT) ?: return false
+        val sent = conn.bulkTransfer(out, frame, frame.size, VITURE_WRITE_TIMEOUT_MS)
+        if (sent != frame.size) Log.w(TAG, "VITURE command: $sent of ${frame.size} bytes sent")
+        return sent == frame.size
+    }
+
+    private fun sendVitureDisplayMode(generation: VitureProtocol.Generation, on: Boolean): Boolean {
+        val conn = connection ?: return false
+        val intf = vitureInterface(generation, device ?: return false) ?: return false
+        return writeViture(intf, conn, generation.setMode(if (on) VitureProtocol.MODE_3D else VitureProtocol.MODE_2D))
+    }
+
+    /** Asks VITURE glasses for their display mode. Null when they do not answer in time. */
+    private fun queryVitureModeBlocking(
+        generation: VitureProtocol.Generation, dev: UsbDevice, conn: UsbDeviceConnection
+    ): Int? = synchronized(modeQueryLock) {
+        val intf = vitureInterface(generation, dev) ?: return null
+        val input = intf.endpointTo(UsbConstants.USB_DIR_IN) ?: return null
+        if (!writeViture(intf, conn, generation.getMode())) return null
+        val buf = ByteArray(VitureProtocol.PACKET_SIZE)
+        // Answers to earlier commands, events and motion reports wait in the same queue.
+        repeat(VITURE_MAX_REPLIES) {
+            val read = conn.bulkTransfer(input, buf, buf.size, MCU_READ_TIMEOUT_MS)
+            if (read <= 0) return null
+            generation.modeFromReply(buf, read)?.let { return it }
+        }
+        null
+    }
+
+    /** Asks RayNeo glasses for their state. Null when they do not answer in time. */
+    private fun queryRayneoIs3dBlocking(dev: UsbDevice, conn: UsbDeviceConnection): Boolean? =
+        synchronized(modeQueryLock) {
+            if (!sendRayneoCommand(GlassesProtocol.RAYNEO_CMD_DEVICE_INFO)) return null
+            val hid = rayneoInterface(dev) ?: return null
+            val input = (0 until hid.endpointCount).map { hid.getEndpoint(it) }
+                .firstOrNull { it.direction == UsbConstants.USB_DIR_IN } ?: return null
+            val buf = ByteArray(GlassesProtocol.RAYNEO_FRAME_SIZE)
+            // Another app may have left the motion reports on: some hundred a second in this queue.
+            repeat(RAYNEO_MAX_REPLIES) {
+                val read = conn.bulkTransfer(input, buf, buf.size, MCU_READ_TIMEOUT_MS)
+                if (read <= 0) return null
+                GlassesProtocol.rayneoIs3dFromReply(buf, read)?.let { return it }
+            }
+            null
         }
 
     /**
@@ -526,7 +572,7 @@ class GlassesController(private val appContext: Context) {
         synchronized(modeQueryLock) {
             if (!sendMcuCommand(GlassesProtocol.MCU_MSG_R_DISP_MODE, ByteArray(0))) return null
             for (i in 0 until dev.interfaceCount) {
-                if (i != GlassesProtocol.MCU_INTERFACE_ID && i != 4) continue
+                if (i !in mcuInterfaces(dev)) continue
                 val intf = dev.getInterface(i)
                 for (j in 0 until intf.endpointCount) {
                     val ep = intf.getEndpoint(j)
@@ -565,19 +611,8 @@ class GlassesController(private val appContext: Context) {
     private fun attachOrRequestPermission(dev: UsbDevice) {
         device = dev
         val matched = dev.matchedDevice()
-        if (matched?.brand == Brand.VITURE) {
-            // VITURE: the SDK owns the USB device (we never claim HID ourselves), but we drive
-            // the PERMISSION through our own machinery. Relying on the SDK's internal prompt +
-            // self-re-init proved unreliable in the field (Samsung Fold3/Flip6: the user grants
-            // the dialog, the SDK never re-inits, and the app sits in NeedsPermission forever) —
-            // so init the SDK only once the grant actually exists; the grant broadcast below
-            // re-enters here via startViture().
-            if (usbManager.hasPermission(dev)) startViture() else requestUsbPermission(dev)
-            notifyState()
-            return
-        }
-        if (matched?.selfManaged == true) {
-            Log.i(TAG, "${matched.brand} ${matched.model} attached — self-managed (no permission, no HID claim)")
+        if (matched?.neverOpened == true) {
+            Log.i(TAG, "${matched.brand} ${matched.model} attached — never opened (no permission, no HID claim)")
             notifyState()
             return
         }
@@ -718,82 +753,10 @@ class GlassesController(private val appContext: Context) {
         if (synchronized(imuOwners) { imuOwners.isNotEmpty() }) startImuTelemetry()
     }
 
-    /**
-     * Bring up the VITURE SDK for an attached VITURE device. init()/3D-state changes return
-     * asynchronously via the callback, so we (re)apply the saved 2D/3D choice once the SDK reports
-     * ready — whether that's immediately or after the user grants USB permission.
-     */
-    private fun startViture() {
-        if (vitureStarting) return
-        val vc = viture ?: VitureController(appContext).also { created ->
-            // init() / 3D-state changes return on the SDK's callback thread — funnel them onto
-            // the main thread and (re)apply the saved 2D/3D choice once the SDK reports ready.
-            created.setListener { mainHandler.post { onVitureStateChanged(created) } }
-            viture = created
-        }
-        if (vc.isReady()) { onVitureStateChanged(vc); return }
-        // init() does blocking USB I/O — run it off the main thread so attach doesn't jank.
-        vitureStarting = true
-        runVitureWork("VitureInit") {
-            // Released while waiting for its turn: an init now would have no release to match it.
-            if (viture === vc) {
-                try {
-                    Log.i(TAG, "VITURE init=${vc.init()}")
-                } catch (e: Throwable) {
-                    // On this bare thread a failure inside the vendor SDK would kill the process.
-                    Log.w(TAG, "VITURE init failed", e)
-                }
-            }
-            mainHandler.post {
-                // A controller that was replaced meanwhile must not clear its successor's flag.
-                if (viture === vc) {
-                    vitureStarting = false
-                    onVitureStateChanged(vc)
-                }
-            }
-        }
-    }
-
-    /**
-     * Run VITURE SDK setup or teardown off the main thread, after the previous such call. Every
-     * [VitureController] drives the same SDK singleton, so an old release() that ran after a new
-     * init() would shut the new session down. The wait is bounded because release() is known to
-     * hang on some TV boxes, and that must not block VITURE for good. Main thread only.
-     */
-    private fun runVitureWork(name: String, work: () -> Unit) {
-        val previous = lastVitureWork
-        val thread = Thread({
-            try { previous?.join(VITURE_WAIT_MS) } catch (_: InterruptedException) { }
-            if (previous?.isAlive == true) Log.w(TAG, "$name: ${previous.name} is stuck, not waiting for it")
-            work()
-        }, name)
-        lastVitureWork = thread
-        thread.start()
-    }
-
-    /** Runs on the main thread when VITURE init/3D state changes: just refresh UI. We no longer force
-     *  a remembered mode — the panel keeps its current state and lastMode() reads the live SDK 3D
-     *  state, so the picker title reflects reality; the user switches from the menu. */
-    private fun onVitureStateChanged(vc: VitureController) {
-        notifyState()
-    }
-
     private fun releaseConnection() {
-        // VITURE's ArManager.release() does blocking native USB/teardown work. releaseConnection()
-        // runs on the MAIN thread (onStop / USB-detach), and on hosts that sandbox the app so the
-        // SDK's USB / netlink-uevent access is SELinux-denied (e.g. a RayNeo Pocket TV / SEI
-        // Android-TV box) that native teardown blocks or spins — which froze the UI into a
-        // black-screen ANR ("Application does not have a focused window") when leaving for the file
-        // picker. Hand it off to a detached thread, like the init() in startViture(), so the main
-        // thread never waits on it (a wedged SDK thread leaks, but the UI stays alive).
-        val vc = viture
-        viture = null
-        if (vc != null) runVitureWork("VitureRelease") { try { vc.release() } catch (_: Throwable) {} }
-        vitureModeApplied = false
-        vitureStarting = false
         // Cancel only OUR deferred connect-time mode push. A blanket
         // removeCallbacksAndMessages(null) here used to also delete pending setDisplayMode
-        // result posts (their callbacks silently never fired) and VITURE state updates.
+        // result posts (their callbacks silently never fired).
         pendingModePush?.let { mainHandler.removeCallbacks(it) }
         pendingModePush = null
         pendingMode = null
@@ -963,6 +926,10 @@ class GlassesController(private val appContext: Context) {
         if (wanted) startImuTelemetry() else stopImuTelemetry()
     }
 
+    /** The interfaces that may take XREAL's commands. The Air 2 Ultra has them on 0, the others on 4 or 6. */
+    private fun mcuInterfaces(dev: UsbDevice): List<Int> =
+        if (dev.matchedDevice()?.model == AIR_2_ULTRA) listOf(0) else listOf(4, GlassesProtocol.MCU_INTERFACE_ID)
+
     private fun sendMcuCommand(msgId: Int, data: ByteArray): Boolean {
         val conn = connection ?: return false
         val dev = device ?: return false
@@ -987,7 +954,7 @@ class GlassesController(private val appContext: Context) {
 
         // Pick the first interrupt OUT endpoint on the candidate MCU interfaces.
         for (i in 0 until dev.interfaceCount) {
-            if (i != GlassesProtocol.MCU_INTERFACE_ID && i != 4) continue
+            if (i !in mcuInterfaces(dev)) continue
             val intf = dev.getInterface(i)
             for (j in 0 until intf.endpointCount) {
                 val ep = intf.getEndpoint(j)
@@ -1025,27 +992,38 @@ class GlassesController(private val appContext: Context) {
      * misbehaving or unexpected device can only ever make this return false, never throw/crash.
      * Protocol: verncat/RayNeo-Air-3S-Pro-OpenVR (MIT), cross-checked against RayNeo's FXR headers.
      */
-    private fun sendRayneoDisplayMode(on: Boolean): Boolean {
+    private fun sendRayneoDisplayMode(on: Boolean): Boolean =
+        sendRayneoCommand(if (on) GlassesProtocol.RAYNEO_CMD_DISPLAY_3D else GlassesProtocol.RAYNEO_CMD_DISPLAY_2D)
+
+    /**
+     * The interface that takes the commands. The GT line has it as number 5 beside others, or alone
+     * as number 0, so the number is only the first choice.
+     */
+    private fun rayneoInterface(dev: UsbDevice): UsbInterface? {
+        val hid = (0 until dev.interfaceCount).map { dev.getInterface(it) }
+            .filter { it.interfaceClass == UsbConstants.USB_CLASS_HID }
+        val wanted = currentMatched()?.hidInterface
+        return hid.firstOrNull { it.id == wanted } ?: hid.firstOrNull()
+    }
+
+    private fun sendRayneoCommand(command: Byte): Boolean {
         if (!rayneoToggleCapable()) return false
         val conn = connection ?: return false
         val dev = device ?: return false
         return try {
             val frame = ByteArray(GlassesProtocol.RAYNEO_FRAME_SIZE)
             frame[0] = GlassesProtocol.RAYNEO_SEND_MAGIC
-            frame[1] = if (on) GlassesProtocol.RAYNEO_CMD_DISPLAY_3D else GlassesProtocol.RAYNEO_CMD_DISPLAY_2D
+            frame[1] = command
             // frame[2] (value) and the remaining 61 bytes stay 0.
-            val interfaces = (0 until dev.interfaceCount).map { dev.getInterface(it) }
-            val wanted = currentMatched()?.hidInterface
-            val hid = interfaces.firstOrNull { wanted != null && it.id == wanted }
-                ?: interfaces.firstOrNull { it.interfaceClass == UsbConstants.USB_CLASS_HID }
+            val hid = rayneoInterface(dev)
             if (hid == null) {
-                Log.w(TAG, "RayNeo: no HID interface to send display toggle")
+                Log.w(TAG, "RayNeo: no HID interface to send a command to")
                 return false
             }
             // 1) HID SET_REPORT (Output report, id 0) on the HID interface.
             val rc = conn.controlTransfer(0x21, 0x09, 0x0200, hid.id, frame, frame.size, 500)
             if (rc == frame.size) {
-                Log.i(TAG, "RayNeo display ${if (on) "3D" else "2D"} via SET_REPORT (iface ${hid.id})")
+                Log.i(TAG, "RayNeo command $command via SET_REPORT (iface ${hid.id})")
                 return true
             }
             // 2) Fallback: interrupt/bulk OUT on the HID interface's OUT endpoint.
@@ -1054,15 +1032,15 @@ class GlassesController(private val appContext: Context) {
                 if (ep.direction == UsbConstants.USB_DIR_OUT) {
                     val sent = conn.bulkTransfer(ep, frame, frame.size, 500)
                     if (sent == frame.size) {
-                        Log.i(TAG, "RayNeo display ${if (on) "3D" else "2D"} via OUT endpoint")
+                        Log.i(TAG, "RayNeo command $command via OUT endpoint")
                         return true
                     }
                 }
             }
-            Log.w(TAG, "RayNeo display toggle: SET_REPORT rc=$rc and no OUT endpoint accepted it")
+            Log.w(TAG, "RayNeo command $command: SET_REPORT rc=$rc and no OUT endpoint accepted it")
             false
         } catch (t: Throwable) {
-            Log.w(TAG, "RayNeo display toggle threw — ignored", t)
+            Log.w(TAG, "RayNeo command $command threw — ignored", t)
             false
         }
     }
@@ -1141,6 +1119,10 @@ class GlassesController(private val appContext: Context) {
         // USB interface that takes the toggle command, when the model needs one in particular
         // (the RayNeo GT does: interface 5). Null = the first HID interface.
         val hidInterface: Int? = null,
+        // XREAL glasses that take commands over their USB network link, see [XrealOneController].
+        val oneSeries: Boolean = false,
+        // The protocol of these VITURE glasses; null for a model that is known to speak neither.
+        val viture: VitureProtocol.Generation? = null,
         // Detected, but never opened: no USB permission prompt, no HID claim, no MCU command. The
         // user switches 2D/3D with the glasses' own button. Used for xbx a01 / a01+ (issue #15):
         // their MCU is HID interface 0 (we send on 6 or 4), the set-mode command 0x08 takes a 4-byte
@@ -1148,7 +1130,10 @@ class GlassesController(private val appContext: Context) {
         // after detection was added the sound left the glasses on an a01+. Sources: the protocol
         // notes of jayrinaldime/xbx-driver-macos and ermay12/xrdesk (NOTES-xreal.md).
         val selfManaged: Boolean = false,
-    )
+    ) {
+        /** Detected only: no permission is asked for and nothing is sent. */
+        val neverOpened: Boolean get() = selfManaged || (brand == Brand.VITURE && viture == null)
+    }
 
     companion object {
         private const val TAG = "GlassesController"
@@ -1159,14 +1144,13 @@ class GlassesController(private val appContext: Context) {
         // Small delay after enumeration before pushing the saved mode — gives the MCU time to
         // come up so the command isn't dropped on the floor right after attach.
         private const val MODE_PUSH_DELAY_MS = 700L
-        // How long VITURE SDK work waits for the previous SDK call before going ahead without it.
-        private const val VITURE_WAIT_MS = 3000L
-        // The latest VITURE setup/teardown thread. Shared by all controllers, because the SDK
-        // singleton is; main thread only (see runVitureWork).
-        private var lastVitureWork: Thread? = null
         // Short: this blocks a background thread and the caller (menu/UI open) is waiting on it.
         private const val MCU_READ_TIMEOUT_MS = 300
         private const val MCU_MAX_REPLIES = 8
+        private const val RAYNEO_MAX_REPLIES = 64
+        private const val VITURE_MAX_REPLIES = 64
+        private const val VITURE_WRITE_TIMEOUT_MS = 500
+        private const val AIR_2_ULTRA = "Air 2 Ultra"
         // Rokid raw mode integers that mean "some SBS/3D variant" — used by queryActualModeBlocking
         // to collapse Rokid's richer mode space into the shared binary MCU_DISPLAY_MODE_* currency.
         private val ROKID_SBS_MODES = setOf(
@@ -1226,9 +1210,18 @@ class GlassesController(private val appContext: Context) {
             }.associate { it.brand to it.model }
         } catch (_: Throwable) { emptyMap() }
 
+        /** "XREAL Air 2 Pro 3318:0432" for each known pair plugged in now, for diagnostics. */
+        fun attachedDescriptions(context: Context): List<String> = try {
+            val usb = context.getSystemService(Context.USB_SERVICE) as UsbManager
+            usb.deviceList.values.mapNotNull { d ->
+                SUPPORTED_DEVICES.firstOrNull { it.vid == d.vendorId && it.pid == d.productId }?.let {
+                    "${it.brand.name} ${it.model} %04x:%04x".format(d.vendorId, d.productId)
+                }
+            }.distinct()
+        } catch (_: Throwable) { emptyList() }
+
         /** The makes this build can work with, for the user to read. */
         fun supportedBrands(): String = SUPPORTED_DEVICES.map { it.brand }.distinct()
-            .filter { it != Brand.VITURE || VitureController.SWITCHING_AVAILABLE }
             .joinToString {
                 when (it) {
                     Brand.XREAL -> "XREAL"
@@ -1240,38 +1233,45 @@ class GlassesController(private val appContext: Context) {
 
         // VID/PID list mirrored from wheaney/XRLinuxDriver (covers every model that ships at the time
         // of writing). Brand identification is exposed via [currentBrand]; remote 2D/3D switching is
-        // implemented for XREAL (HID MCU) and VITURE (bundled VITURE One SDK — see VitureController).
+        // implemented for XREAL (HID MCU, or the network link of the One series) and VITURE (HID).
         private val SUPPORTED_DEVICES = listOf(
             // XREAL Air series (open MCU protocol, fully supported here)
             SupportedDevice(0x3318, 0x0424, Brand.XREAL, "Air"),
             SupportedDevice(0x3318, 0x0428, Brand.XREAL, "Air 2"),
             SupportedDevice(0x3318, 0x0432, Brand.XREAL, "Air 2 Pro"),
-            SupportedDevice(0x3318, 0x0426, Brand.XREAL, "Air 2 Ultra"),
-            SupportedDevice(0x3318, 0x0435, Brand.XREAL, "One Pro"),
-            SupportedDevice(0x3318, 0x0436, Brand.XREAL, "One Pro"),
-            SupportedDevice(0x3318, 0x0437, Brand.XREAL, "One"),
-            SupportedDevice(0x3318, 0x0438, Brand.XREAL, "One"),
-            SupportedDevice(0x3318, 0x043e, Brand.XREAL, "One S"),
-            SupportedDevice(0x3318, 0x043d, Brand.XREAL, "One S"),
+            SupportedDevice(0x3318, 0x0426, Brand.XREAL, AIR_2_ULTRA),
+            SupportedDevice(0x3318, 0x0435, Brand.XREAL, "One Pro", oneSeries = true),
+            SupportedDevice(0x3318, 0x0436, Brand.XREAL, "One Pro", oneSeries = true),
+            SupportedDevice(0x3318, 0x0437, Brand.XREAL, "One", oneSeries = true),
+            SupportedDevice(0x3318, 0x0438, Brand.XREAL, "One", oneSeries = true),
+            SupportedDevice(0x3318, 0x043e, Brand.XREAL, "One S", oneSeries = true),
+            SupportedDevice(0x3318, 0x043d, Brand.XREAL, "One S", oneSeries = true),
+            SupportedDevice(0x3318, 0x0443, Brand.XREAL, "1 Pro+", oneSeries = true),
+            SupportedDevice(0x3318, 0x0444, Brand.XREAL, "1 Pro+", oneSeries = true),
+            SupportedDevice(0x3318, 0x0439, Brand.XREAL, "Aura", oneSeries = true),
+            SupportedDevice(0x3318, 0x043a, Brand.XREAL, "Aura", oneSeries = true),
             // xbx a01 / a01+: detected only, never opened (see SupportedDevice.selfManaged).
             SupportedDevice(0x3318, 0x0440, Brand.XREAL, "xbx a01", selfManaged = true),
             SupportedDevice(0x3318, 0x0442, Brand.XREAL, "xbx a01+", selfManaged = true),
 
-            // VITURE — 2D/3D switching via the bundled VITURE One SDK (see VitureController).
-            SupportedDevice(0x35ca, 0x1011, Brand.VITURE, "One"),
-            SupportedDevice(0x35ca, 0x1013, Brand.VITURE, "One"),
-            SupportedDevice(0x35ca, 0x1017, Brand.VITURE, "One"),
-            SupportedDevice(0x35ca, 0x1015, Brand.VITURE, "One Lite"),
-            SupportedDevice(0x35ca, 0x101b, Brand.VITURE, "One Lite"),
-            SupportedDevice(0x35ca, 0x1019, Brand.VITURE, "Pro"),
-            SupportedDevice(0x35ca, 0x101d, Brand.VITURE, "Pro"),
-            SupportedDevice(0x35ca, 0x1131, Brand.VITURE, "Luma"),
-            SupportedDevice(0x35ca, 0x1121, Brand.VITURE, "Luma Pro"),
-            SupportedDevice(0x35ca, 0x1141, Brand.VITURE, "Luma Pro"),
+            // VITURE — 2D/3D switching over HID, see VitureProtocol. The Luma Ultra speaks neither
+            // protocol (its owners report no answer), so it is detected only.
+            SupportedDevice(0x35ca, 0x1011, Brand.VITURE, "One", viture = VitureProtocol.Generation.FIRST),
+            SupportedDevice(0x35ca, 0x1013, Brand.VITURE, "One", viture = VitureProtocol.Generation.FIRST),
+            SupportedDevice(0x35ca, 0x1017, Brand.VITURE, "One", viture = VitureProtocol.Generation.FIRST),
+            SupportedDevice(0x35ca, 0x1015, Brand.VITURE, "One Lite", viture = VitureProtocol.Generation.FIRST),
+            SupportedDevice(0x35ca, 0x101b, Brand.VITURE, "One Lite", viture = VitureProtocol.Generation.FIRST),
+            SupportedDevice(0x35ca, 0x1019, Brand.VITURE, "Pro", viture = VitureProtocol.Generation.FIRST),
+            SupportedDevice(0x35ca, 0x101d, Brand.VITURE, "Pro", viture = VitureProtocol.Generation.FIRST),
+            SupportedDevice(0x35ca, 0x1131, Brand.VITURE, "Luma", viture = VitureProtocol.Generation.FIRST),
+            SupportedDevice(0x35ca, 0x1121, Brand.VITURE, "Luma Pro", viture = VitureProtocol.Generation.FIRST),
+            SupportedDevice(0x35ca, 0x1141, Brand.VITURE, "Luma Pro", viture = VitureProtocol.Generation.FIRST),
             SupportedDevice(0x35ca, 0x1101, Brand.VITURE, "Luma Ultra"),
             SupportedDevice(0x35ca, 0x1104, Brand.VITURE, "Luma Ultra"),
-            SupportedDevice(0x35ca, 0x1151, Brand.VITURE, "Luma Cyber"),
-            SupportedDevice(0x35ca, 0x1201, Brand.VITURE, "Beast"),
+            SupportedDevice(0x35ca, 0x1151, Brand.VITURE, "Luma Cyber", viture = VitureProtocol.Generation.FIRST),
+            SupportedDevice(0x35ca, 0x1201, Brand.VITURE, "Beast", viture = VitureProtocol.Generation.SECOND),
+            SupportedDevice(0x35ca, 0x1211, Brand.VITURE, "Beast", viture = VitureProtocol.Generation.SECOND),
+            SupportedDevice(0x35ca, 0x1301, Brand.VITURE, "Pro 2", viture = VitureProtocol.Generation.SECOND),
 
             // TCL / RayNeo Air series — USB-C DisplayPort glasses that self-manage 2D/3D via a
             // physical temple-button combo (Volume + Brightness together). No vendor Android SDK
@@ -1282,9 +1282,10 @@ class GlassesController(private val appContext: Context) {
             // The Air 4 Pro shares this VID/PID with the Air 3s Pro (verncat's device table), so the
             // two cannot be told apart here; the name says both.
             SupportedDevice(0x1bbb, 0xaf50, Brand.RAYNEO, "Air 3s Pro / Air 4 Pro", rayneoToggle = true),
-            // RayNeo GT: same command as the Air line, sent on interface 5 (verncat PR #3, tested
-            // by its author on GT hardware: 2D/3D ACKs).
-            SupportedDevice(0x3941, 0xaf50, Brand.RAYNEO, "GT", rayneoToggle = true, hidInterface = 5),
+            // RayNeo GT and GT Max share this id: same command as the Air line, sent on interface 5
+            // where there is one (verncat PR #3, tested by its author on GT hardware: 2D/3D ACKs;
+            // YifePlayte/RayNeo-Control drives a GT Max with it).
+            SupportedDevice(0x3941, 0xaf50, Brand.RAYNEO, "GT / GT Max", rayneoToggle = true, hidInterface = 5),
 
             // Rokid — 2D/3D switching via a plain USB vendor control-transfer command (Rokid's own
             // documented request scheme, mirrored via badicsalex/ar-drivers-rs +

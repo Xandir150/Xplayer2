@@ -81,6 +81,7 @@ class DisplayPickTest {
         assertEquals(true, DisplayUtils.isGlassesName("Air 2 Pro", "MRG"))
         assertEquals(true, DisplayUtils.isGlassesName("nreal air", null))
         assertEquals(true, DisplayUtils.isGlassesName("VITURE Pro", "XYZ"))
+        assertEquals("RayNeo GT and GT Max", true, DisplayUtils.isGlassesName("SmartGlasses", null))
         assertEquals(false, DisplayUtils.isGlassesName("SAMSUNG", "SAM"))
         assertEquals(false, DisplayUtils.isGlassesName(null, null))
     }
@@ -93,5 +94,32 @@ class DisplayPickTest {
         assertEquals(1, DisplayUtils.pickExternal(without))
         val two = listOf(flatGlasses, Candidate(3, 1920, 1080, on = true))
         assertEquals(two, DisplayUtils.withGlassesFound(two, glassesOnUsb = true))
+    }
+
+    @Test
+    fun `glasses whose EDID address says built in are still glasses`() {
+        // Galaxy S20 FE with RayNeo: Android reports "built in" for an HDMI address 0.x.x.x.
+        assertEquals(false, DisplayUtils.isBuiltInBySigns(sinkBuiltIn = true, nameBuiltIn = false, looksLikeGlasses = true))
+    }
+
+    @Test
+    fun `a rear screen that says built in stays built in`() {
+        assertEquals(true, DisplayUtils.isBuiltInBySigns(sinkBuiltIn = true, nameBuiltIn = false, looksLikeGlasses = false))
+    }
+
+    @Test
+    fun `the system's name for a built-in panel settles it whatever the size`() {
+        assertEquals(true, DisplayUtils.isBuiltInBySigns(sinkBuiltIn = false, nameBuiltIn = true, looksLikeGlasses = true))
+        assertEquals(false, DisplayUtils.isBuiltInBySigns(sinkBuiltIn = false, nameBuiltIn = false, looksLikeGlasses = false))
+    }
+
+    @Test
+    fun `glasses sizes are wide, in 2D and in 3D`() {
+        assertEquals(true, DisplayUtils.hasGlassesSize(1920, 1080))
+        assertEquals(true, DisplayUtils.hasGlassesSize(3840, 1080))
+        assertEquals(true, DisplayUtils.hasGlassesSize(1920, 1200))
+        assertEquals(false, DisplayUtils.hasGlassesSize(1080, 1920))
+        assertEquals(false, DisplayUtils.hasGlassesSize(1080, 2400))
+        assertEquals(false, DisplayUtils.hasGlassesSize(0, 0))
     }
 }

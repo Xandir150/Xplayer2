@@ -53,6 +53,12 @@ object XrealOneProtocol {
     val GET_DISPLAY_CONFIGURATION = Command(0x27, 0x5E)
     val SET_DISPLAY_CONFIGURATION = Command(0x27, 0x5F)
 
+    /** What the picture is taken for: [INPUT_2D], or [INPUT_SIDE_BY_SIDE] with a half for each eye. */
+    val GET_INPUT_MODE = Command(0x28, 0x21)
+    val SET_INPUT_MODE = Command(0x28, 0x22)
+    const val INPUT_2D = 0
+    const val INPUT_SIDE_BY_SIDE = 1
+
     // region encoding
 
     fun frame(command: Command, body: ByteArray): ByteArray {
@@ -91,6 +97,10 @@ object XrealOneProtocol {
 
     fun numberFromReply(body: ByteArray): Long =
         Reader(body).readValueField(WIRE_VARINT).number
+
+    /** Like [numberFromReply], for a value that may be 0: protobuf leaves such a value out. */
+    fun numberOrZeroFromReply(body: ByteArray): Long =
+        if (body.contentEquals(byteArrayOf(0x22, 0x00))) 0 else numberFromReply(body)
 
     fun stringFromReply(body: ByteArray): String {
         val bytes = Reader(body).readValueField(WIRE_LENGTH_DELIMITED).bytes

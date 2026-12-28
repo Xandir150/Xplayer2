@@ -82,8 +82,9 @@
     <string name="glasses_mode_3d_plain">3D (SBS)</string>
     <string name="glasses_needs_permission">Se requiere permiso USB para las gafas</string>
     <string name="glasses_not_3d_warning">Parece que las gafas no están en modo 3D — la imagen no se verá bien. Cambie las gafas al modo 3D (SBS).</string>
+    <string name="glasses_no_3d_from_phone">Este teléfono no puede enviar a las gafas una imagen 3D (3840 × 1080). Las gafas vuelven a 2D.</string>
     <string name="glasses_send_failed">Error al cambiar el modo de las gafas</string>
-    <string name="glasses_brand_unsupported">El cambio de modo requiere el SDK propietario de %1$s, no incluido. Use el menú físico de las gafas.</string>
+    <string name="glasses_brand_unsupported">XPlayer2 no puede cambiar estas gafas %1$s entre 2D y 3D. Use el botón o el menú de las propias gafas.</string>
     <string name="glasses_xbx_title">3D en %1$s</string>
     <string name="glasses_xbx_dont_show">No volver a mostrar</string>
     <string name="glasses_xbx_manual">XPlayer2 no puede activar el 3D en estas gafas. Usa el botón X de las gafas.\n\n1. Para activar el 3D, mantén pulsado X durante 1 segundo aproximadamente. Una pulsación corta abre el menú de las gafas. Las gafas pasan a 3D de ancho completo (3840 × 1080) y XPlayer2 muestra las películas 3D y Lazy 3D a resolución completa.\n2. En 3D, una pulsación corta de X cambia a medio ancho, que XPlayer2 no admite (la imagen se ve mal). Pulsa X brevemente otra vez para volver al ancho completo.\n3. Para volver a 2D, mantén pulsado X otra vez. El 3D también se desactiva al desconectar las gafas.\n4. Si la imagen se queda en negro después del paso 1, este teléfono no puede enviar 3840 × 1080. Mantén pulsado X para volver a 2D o desconecta las gafas.\n\nSonido: las gafas envían el sonido por el cable. Si sale del teléfono, abre «Salida multimedia» (o «Salida de audio») en el teléfono y elige «Dispositivo de pantalla».</string>

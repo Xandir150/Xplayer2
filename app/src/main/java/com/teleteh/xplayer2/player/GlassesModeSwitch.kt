@@ -75,4 +75,10 @@ internal object GlassesModeSwitch {
 
     /** Whether the rate is a choice on these glasses. Most only have a switch between 2D and 3D. */
     fun hasRates(offered: List<Int>): Boolean = modesFor(stereo = false, offered).size > 1
+
+    /**
+     * Whether a screen of this size is what a phone falls back to when it cannot send the picture that
+     * glasses ask for in 3D: 640 x 480 on some Samsung phones. The glasses stay black then.
+     */
+    fun isFallbackPicture(widthPx: Int, heightPx: Int): Boolean = widthPx > 0 && heightPx in 1 until 1080
 }

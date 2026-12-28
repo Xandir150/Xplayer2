@@ -9,12 +9,6 @@
     <uses-feature
         android:name="android.hardware.touchscreen"
         android:required="false" />
-    <!-- The VITURE SDK's manifest marks camera as required; force it optional so the app still
-         installs on cameraless devices (e.g. the Amlogic TV box). -->
-    <uses-feature
-        android:name="android.hardware.camera"
-        android:required="false"
-        tools:replace="android:required" />
 
     <!-- XR glasses USB host access (e.g., XREAL Air) — optional. -->
     <uses-feature
@@ -50,6 +44,11 @@
             <data android:mimeType="video/*" />
         </intent>
     </queries>
+
+    <!-- Firebase Analytics brings these in; this app shows no ads and reads no advertising ID. -->
+    <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_ADSERVICES_AD_ID" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_ADSERVICES_ATTRIBUTION" tools:node="remove" />
 
     <application
         android:name=".XPlayerApp"
@@ -345,6 +344,21 @@
             android:name=".player.PlaybackService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+        <!-- Comes with Firebase, and like every screen here does not turn with the phone. -->
+        <activity
+            android:name="com.google.android.gms.common.api.GoogleApiActivity"
+            android:exported="false"
+            android:screenOrientation="nosensor"
+            tools:ignore="MissingClass" />
+
+        <!-- Firebase (see util/Diagnostics): on in release builds only, so tests send nothing. No
+             advertising ID and no automatic screen reports: only what Diagnostics sends itself,
+             and the first_open and session_start that Analytics always counts. -->
+        <meta-data android:name="firebase_analytics_collection_enabled" android:value="${diagnostics}" />
+        <meta-data android:name="firebase_crashlytics_collection_enabled" android:value="${diagnostics}" />
+        <meta-data android:name="google_analytics_adid_collection_enabled" android:value="false" />
+        <meta-data android:name="google_analytics_default_allow_ad_personalization_signals" android:value="false" />
+        <meta-data android:name="google_analytics_automatic_screen_reporting_enabled" android:value="false" />
     </application>
 
 </manifest>

@@ -642,6 +642,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
 
         override fun onPresentationChanged() {
             foldPlayerLayout?.refresh()
+            if (isPcLinkMode) updateFilmOrientation()
         }
 
         override fun applyRenderMode() = this@PlayerActivity.applyRenderMode()
@@ -2957,20 +2958,23 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
     }
 
     /**
-     * Only a film on the phone's own screen turns it, see [FilmOrientation]. Glasses that are
+     * Only a film or a PC's desktop on the phone's own screen turns it, see [FilmOrientation]. Glasses that are
      * plugged in take the picture in a moment, and while they change their mode they come back.
      */
     private fun updateFilmOrientation() {
         if (isInPictureInPictureMode || isFinishing) return
-        val onPhone = !isPcLinkMode && presentation == null && !glasses.isAway && !isOnExternalDisplay() &&
+        val onPhone = presentation == null && !glasses.isAway && !isOnExternalDisplay() &&
             isUprightDevice() && foldPlayerLayout?.halfFolded != true &&
             (glasses.isRefused || DisplayUtils.findUltraWideExternalDisplay(this) == null)
         val tracks = player?.currentTracks
         val soundOnly = tracks != null && !tracks.isEmpty && !tracks.containsType(C.TRACK_TYPE_VIDEO)
-        val wanted = when (FilmOrientation.of(onPhone, soundOnly, lastVideoWidth, lastVideoHeight, resolvedStereoMode, namedFullPair())) {
+        val orientation = if (isPcLinkMode) FilmOrientation.ofDesktop(onPhone)
+        else FilmOrientation.of(onPhone, soundOnly, lastVideoWidth, lastVideoHeight, resolvedStereoMode, namedFullPair())
+        val wanted = when (orientation) {
             FilmOrientation.UPRIGHT -> ActivityInfo.SCREEN_ORIENTATION_NOSENSOR
             FilmOrientation.LYING -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             FilmOrientation.AS_HELD -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+            FilmOrientation.AS_USER -> ActivityInfo.SCREEN_ORIENTATION_FULL_USER
             null -> return
         }
         if (requestedOrientation != wanted) requestedOrientation = wanted
