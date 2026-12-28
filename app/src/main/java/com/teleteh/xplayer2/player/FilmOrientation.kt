@@ -15,9 +15,18 @@ internal enum class FilmOrientation {
      * As the phone is held. A pair is one picture on an upright phone and two on a lying one (for a
      * headset or mirrored glasses, see [SourceLayoutRule.tooNarrowForPair]): both have a use.
      */
-    AS_HELD;
+    AS_HELD,
+
+    /** As the phone is held, unless its owner has switched rotation off. */
+    AS_USER;
 
     companion object {
+        /**
+         * The PC's desktop. In the glasses it leaves the phone an upright remote. On the phone's own
+         * screen it is wide, and glasses may show that screen mirrored: upright it is a thin strip in both.
+         */
+        fun ofDesktop(onPhone: Boolean): FilmOrientation = if (onPhone) AS_USER else UPRIGHT
+
         /** From here on a picture is wide; a square, or nearly one, gains nothing from turning. */
         private const val WIDE = 1.2f
 

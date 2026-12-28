@@ -77,8 +77,9 @@
     <string name="glasses_mode_3d_plain">3D (SBS)</string>
     <string name="glasses_needs_permission">Gözlük için USB izni gerekiyor</string>
     <string name="glasses_not_3d_warning">Gözlüğünüz 3D modunda görünmüyor — görüntü doğru görünmeyecek. Gözlüğü 3D (SBS) moduna alın.</string>
+    <string name="glasses_no_3d_from_phone">Bu telefon gözlüğe 3D görüntü (3840 × 1080) gönderemiyor. Gözlük 2D moduna döndürülüyor.</string>
     <string name="glasses_send_failed">Gözlük modu değiştirilemedi</string>
-    <string name="glasses_brand_unsupported">Gözlük görüntü modunu değiştirmek için uygulamaya dahil olmayan kapalı kaynaklı %1$s SDK\'sı gerekiyor. Şimdilik modu değiştirmek için lütfen gözlüğün kendi menüsünü kullanın.</string>
+    <string name="glasses_brand_unsupported">XPlayer2 bu %1$s gözlüğünü 2D ve 3D arasında geçiremiyor. Lütfen gözlüğün kendi düğmesini veya menüsünü kullanın.</string>
     <string name="glasses_xbx_title">%1$s üzerinde 3D</string>
     <string name="glasses_xbx_dont_show">Bir daha gösterme</string>
     <string name="glasses_xbx_manual">XPlayer2 bu gözlüğü 3D\'ye geçiremez. Gözlükteki X düğmesini kullanın.\n\n1. 3D\'yi açmak için X\'i yaklaşık 1 saniye basılı tutun. Kısa basış gözlüğün menüsünü açar. Gözlük tam genişlikte 3D\'ye (3840 × 1080) geçer ve XPlayer2 3D filmleri ve Lazy 3D\'yi tam çözünürlükte gösterir.\n2. 3D modunda X\'e kısa basmak yarım genişliğe geçer; XPlayer2 bunu desteklemez (görüntü bozuk görünür). Tam genişliğe dönmek için X\'e bir kez daha kısa basın.\n3. 2D\'ye dönmek için X\'i yeniden basılı tutun. Gözlüğün bağlantısını kestiğinizde de 3D kapanır.\n4. 1. adımdan sonra görüntü kararırsa bu telefon 3840 × 1080 gönderemiyordur. 2D\'ye dönmek için X\'i basılı tutun veya gözlüğün bağlantısını kesin.\n\nSes: gözlük sesi kablo üzerinden verir. Ses telefondan geliyorsa telefonda \"Medya çıkışı\" (veya \"Ses çıkışı\") menüsünü açın ve \"Ekran cihazı\"nı seçin.</string>

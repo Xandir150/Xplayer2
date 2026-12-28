@@ -12,30 +12,22 @@ on-device 2D→3D depth conversion ("Lazy 3D"), OpenGL for stereo rendering.
 ## Build commands
 
 ```bash
-./gradlew :app:assembleFullRelease   # GitHub/sideload build, VITURE SDK included (what CI builds)
-./gradlew :app:bundlePlayRelease     # Google Play AAB, VITURE excluded (16 KB page-size compliant)
-./gradlew :app:assembleFullDebug     # local debug build (pick playDebug/fullDebug variant in Android Studio)
-./gradlew testPlayDebugUnitTest      # JVM unit tests (app/src/test), no VITURE AAR needed
-./gradlew :app:assemblePlayDebug     # debug build that needs no VITURE AAR
-./gradlew test                       # JVM unit tests for every variant
+./gradlew :app:assembleRelease       # GitHub/sideload APK (what CI builds)
+./gradlew :app:bundleRelease         # Google Play AAB
+./gradlew :app:assembleDebug         # local debug build
+./gradlew testDebugUnitTest          # JVM unit tests (app/src/test)
 ./gradlew connectedAndroidTest       # instrumented tests (app/src/androidTest), needs a device/emulator
 ```
 
-`./gradlew test` and everything in the `full` flavour need the VITURE AAR in `app/libs/`. For local
-checks without it, use `testPlayDebugUnitTest` and `:app:assemblePlayDebug`.
-
 There is no lint/format step wired into CI beyond the Gradle build itself.
 
-### Flavors: `play` vs `full`
+### One build for GitHub and Google Play
 
-Two product flavors on dimension `distribution` (see `app/build.gradle.kts` and `BUILDING.md`):
-- **`play`** — no VITURE One SDK → 16 KB page-size compliant → Google Play upload.
-- **`full`** — includes VITURE (`app/libs/*.aar`, fetched at CI build time, not committed — no
-  redistribution) for glasses-native 2D/3D switching → GitHub sideload APK.
+There are no product flavors. No vendor SDK is bundled, and every native library is 16 KB-aligned: keep
+it so, Google Play demands it. Glasses are driven by our own code over USB or their network link.
 
-`VitureController` is the real SDK wrapper in `app/src/full/java/.../data/glasses/` and a no-op stub in
-`app/src/play/java/.../data/glasses/`. When touching glasses 2D/3D-mode code, check both variants exist
-and stay in sync.
+`app/google-services.json` (Firebase) is not in the public repository. CI writes it from the secret
+`GOOGLE_SERVICES_JSON_BASE64`. Without it the app is built without Firebase, and `util/Diagnostics` does nothing.
 
 ### FFmpeg audio decoders
 
@@ -98,21 +90,21 @@ external display (the glasses, presented as a secondary `Display`).
 
 - `GlassesController` — USB HID glue: detects/connects to XR glasses (VID/PID list mirrored from
   wheaney/XRLinuxDriver covers most brands). The "set 2D/3D display mode" command exists for XREAL
-  (`GlassesProtocol`, ported from xspace/nrealAirLinuxDriver; not for self-managed models), Rokid, the
-  RayNeo models that have a HID toggle, and VITURE (`full` flavour only). `supportsRemoteSwitch()` is
-  the source of truth.
+  (`GlassesProtocol`, ported from xspace/nrealAirLinuxDriver; the One series over its network link; not
+  for self-managed models), Rokid, RayNeo and VITURE (`VitureProtocol`, not the Luma Ultra).
+  `supportsRemoteSwitch()` is the source of truth. Where the facts on the protocols come from is in
+  `data/glasses/NOTICE.md`.
 - `XrealImuReader` — reads the raw gyro stream off XREAL glasses over USB HID (reverse-engineered
   packet format).
 - `HeadOrientationTracker` — Mahony filter over gyro and accelerometer (quaternion state): pitch and
   roll are corrected toward gravity, yaw can still drift (magnetometer correction is off by default).
   Used for head-locked viewing and the PC Link virtual screen. Not a 6-DoF pose. The head-as-D-pad
   menu navigation in `MainActivity` works from raw gyro rates instead.
-- `VitureController` — VITURE-brand glasses SDK wrapper; real implementation in `full` flavor only, no-op
-  in `play` (see flavors above).
+- `VitureProtocol` — the HID frames of both VITURE generations, checked against VITURE's own library.
 
 ### XREAL One control (`data/glasses/XrealOne*`, `ui/glasses/`)
 
-XREAL One-series glasses (One, One Pro, 1S) appear as a USB network adapter and serve a TCP control
+XREAL One-series glasses (One, One Pro, 1S, 1 Pro+, Aura) appear as a USB network adapter and serve a TCP control
 port at a fixed link-local address; `XrealOneNetwork` binds the socket to that network.
 `XrealOneProtocol` is the wire format (reverse-engineered, not verified on real hardware, so every
 reply is validated), `XrealOneLink` the connection, `XrealOneController` the state shown by the
@@ -166,12 +158,12 @@ the prebuilt `libffmpegJNI.so`.
 
 GitHub Actions builds only on a release tag (Actions time is limited). Do not add branch, pull
 request, schedule or manual triggers. There is no CI on pull requests: before a merge, run
-`./gradlew testPlayDebugUnitTest :app:assemblePlayDebug` and then `./gradlew :app:lintPlayDebug`
+`./gradlew testDebugUnitTest :app:assembleDebug` and then `./gradlew :app:lintDebug`
 locally.
 
-`.github/workflows/android-release.yml` triggers on `v*` tags: downloads the VITURE SDK, runs
-`:app:testFullDebugUnitTest`, builds `:app:assembleFullRelease`, and attaches the APK to the
-GitHub Release. It does not touch the Play Store flavor/build — that's built and uploaded
+`.github/workflows/android-release.yml` triggers on `v*` tags: writes the Firebase config, runs
+`:app:testDebugUnitTest`, builds `:app:assembleRelease`, and attaches the APK to the
+GitHub Release. It does not touch the Play Store build — that's built and uploaded
 locally.
 
 A push whose head commit says `[skip ci]` starts nothing, a tag push included: never tag such a

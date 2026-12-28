@@ -46,12 +46,17 @@ object GlassesProtocol {
     // carries FFALCON/RayNeo's own "FXR" SDK headers). The display 2D/3D toggle is a single 64-byte
     // HID output report with NO checksum: byte0 = magic 0x66, byte1 = command, byte2 = value, rest 0.
     // Sent as a HID SET_REPORT (Output report, id 0) over the glasses' HID interface — see
-    // GlassesController.sendRayneoDisplayMode. Verified only on the Air 3s Pro (0x1bbb:0xaf50), so the
-    // send path is gated to that exact VID/PID and never reaches any other device.
+    // GlassesController.sendRayneoCommand. Others have verified it on the Air 3s Pro (0x1bbb:0xaf50)
+    // and on the GT Max (0x3941:0xaf50, shared with the GT); it is sent to those two ids only.
     const val RAYNEO_FRAME_SIZE = 64
     const val RAYNEO_SEND_MAGIC = 0x66.toByte()     // FXR_HID_SEND_MAGIC
     const val RAYNEO_CMD_DISPLAY_3D = 0x06.toByte() // kCmdDisplay3dMode → 3D SBS on
     const val RAYNEO_CMD_DISPLAY_2D = 0x07.toByte() // kCmdDisplay2dMode → 2D
+    const val RAYNEO_CMD_DEVICE_INFO = 0x00.toByte() // asks for the state, changes nothing
+    private const val RAYNEO_REPLY_MAGIC = 0x99
+    private const val RAYNEO_REPLY_ACK = 0xC8       // 0x65 is a motion report from the same queue
+    private const val RAYNEO_REPLY_COMMAND = 8      // the command that is answered
+    private const val RAYNEO_INFO_DISPLAY = 0x2B    // not 0: 3D
 
     // --- Rokid USB vendor-request protocol ---
     // Unlike RayNeo's guessed HID frame, this is ROKID'S OWN documented vendor command set —
@@ -218,5 +223,17 @@ object GlassesProtocol {
         val dataLen = ((byte(5) or (byte(6) shl 8)) - 17).coerceIn(0, length - 22)
         val from = if (dataLen > 1) 1 else 0
         return (from until dataLen).map { byte(22 + it) }.firstOrNull { it in 0x01..0x0B }
+    }
+
+    /**
+     * Whether RayNeo glasses are in 3D, out of their answer to [RAYNEO_CMD_DEVICE_INFO]. Null when
+     * the packet is something else: motion reports and answers to other commands share the queue.
+     */
+    fun rayneoIs3dFromReply(packet: ByteArray, length: Int): Boolean? {
+        if (length < RAYNEO_FRAME_SIZE || packet.size < RAYNEO_FRAME_SIZE) return null
+        fun byte(i: Int) = packet[i].toInt() and 0xFF
+        if (byte(0) != RAYNEO_REPLY_MAGIC || byte(1) != RAYNEO_REPLY_ACK) return null
+        if (packet[RAYNEO_REPLY_COMMAND] != RAYNEO_CMD_DEVICE_INFO) return null
+        return byte(RAYNEO_INFO_DISPLAY) != 0
     }
 }

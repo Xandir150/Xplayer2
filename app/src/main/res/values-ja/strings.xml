@@ -76,8 +76,9 @@
     <string name="glasses_mode_3d_plain">3D（SBS）</string>
     <string name="glasses_needs_permission">グラスを使うにはUSBの許可が必要です</string>
     <string name="glasses_not_3d_warning">グラスが3Dモードになっていないようです。映像が正しく見えません。グラスを3D（SBS）モードに切り替えてください。</string>
+    <string name="glasses_no_3d_from_phone">このスマートフォンはグラスに3D映像（3840 × 1080）を送れません。グラスを2Dに戻します。</string>
     <string name="glasses_send_failed">グラスのモードを切り替えられませんでした</string>
-    <string name="glasses_brand_unsupported">グラスの表示モードの切り替えには非公開の%1$s SDKが必要ですが、このアプリには含まれていません。グラス本体のメニューでモードを切り替えてください。</string>
+    <string name="glasses_brand_unsupported">XPlayer2はこの%1$sグラスの2Dと3Dを切り替えられません。グラス本体のボタンまたはメニューで切り替えてください。</string>
     <string name="glasses_xbx_title">%1$sで3Dを使う</string>
     <string name="glasses_xbx_dont_show">今後表示しない</string>
     <string name="glasses_xbx_manual">このグラスはXPlayer2から3Dに切り替えられません。グラスのXボタンを使ってください。\n\n1. 3Dにするには、Xを約1秒長押しします。短く押すとグラスのメニューが開きます。グラスはフル幅の3D（3840 × 1080）になり、XPlayer2は3D映画とLazy 3Dをフル解像度で表示します。\n2. 3D中にXを短く押すとハーフ幅になります。XPlayer2はハーフ幅に対応していません（映像が崩れます）。もう一度Xを押すとフル幅に戻ります。\n3. 2Dに戻すには、もう一度Xを長押しします。グラスを抜いても3Dはオフになります。\n4. 手順1のあと画面が真っ暗になる場合、このスマートフォンは3840 × 1080を出力できません。Xを長押しして2Dに戻すか、グラスを抜いてください。\n\n音声: グラスはケーブル経由で音を再生します。スマートフォンから音が出る場合は、スマートフォンの「メディアの出力」（または「音声出力」）を開き、「ディスプレイデバイス」を選んでください。</string>

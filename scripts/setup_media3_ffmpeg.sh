@@ -163,4 +163,4 @@ pushd "${JNI_DIR}" >/dev/null
     "${ENABLED_DECODERS[@]}"
 popd >/dev/null
 
-echo "Done. Now you can build the app: ./gradlew :app:assemblePlayDebug"
+echo "Done. Now you can build the app: ./gradlew :app:assembleDebug"

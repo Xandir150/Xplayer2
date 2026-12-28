@@ -1,0 +1,5 @@
+• 更多眼镜可自动切换到 3D：XREAL One、One Pro、1S、1 Pro+、Aura、Air 2 Ultra，VITURE One、Pro、Pro 2、Luma、Beast，RayNeo GT Max。
+• 修复：在部分手机上影片停留在手机而不显示在眼镜中。
+• 手机屏幕上的 PC Link 可再次随手机旋转。
+• 手机无法输出 3D 时，眼镜不再黑屏。
+• 应用会发送崩溃报告以及眼镜和手机型号，用于排查问题。

@@ -67,4 +67,10 @@ class FilmOrientationTest {
         assertEquals(UPRIGHT, FilmOrientation.of(onPhone = true, soundOnly = true, 0, 0, StereoMode.Off))
         assertEquals(UPRIGHT, FilmOrientation.of(onPhone = true, soundOnly = true, 1920, 1080, StereoMode.Off))
     }
+
+    @Test
+    fun `a desktop on the phone's own screen turns with the phone, and in the glasses it does not`() {
+        assertEquals(FilmOrientation.AS_USER, FilmOrientation.ofDesktop(onPhone = true))
+        assertEquals(UPRIGHT, FilmOrientation.ofDesktop(onPhone = false))
+    }
 }

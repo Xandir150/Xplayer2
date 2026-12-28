@@ -24,9 +24,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Decides whether the connected glasses can be controlled, and applies the settings.
@@ -72,7 +76,7 @@ class XrealOneController private constructor(
     )
     val state: StateFlow<State> = _state.asStateFlow()
 
-    private var session: XrealOneSession? = null
+    @Volatile private var session: XrealOneSession? = null
     private var probeJob: Job? = null
     private var pendingCommands = 0
     private var started = false
@@ -153,6 +157,31 @@ class XrealOneController private constructor(
     fun setDimmer(value: XrealOneDimmer) = apply({ it.setDimmer(value) }) {
         prefs.edit().putInt(KEY_DIMMER, value.value).apply()
         _state.update { s -> s.copy(dimmer = value) }
+    }
+
+    /** Turns side-by-side 3D on or off. Never on the main thread. False when the glasses did not take it. */
+    fun setStereoBlocking(on: Boolean): Boolean = withLinkBlocking { it.setStereoInput(on); true } ?: false
+
+    /** Whether side-by-side 3D is on, or null when the glasses do not say. Never on the main thread. */
+    fun isStereoBlocking(): Boolean? = withLinkBlocking { it.isStereoInput() }
+
+    /**
+     * Runs [work] on the control link. A film may ask before the link is up, so there is a wait for it,
+     * and a link that broke unseen since its last use is opened again once.
+     */
+    private fun <T> withLinkBlocking(work: suspend (XrealOneSession) -> T): T? = runBlocking {
+        repeat(2) {
+            withTimeoutOrNull(LINK_WAIT_MS) { state.first { s -> s.available } } ?: return@runBlocking null
+            val current = session ?: return@runBlocking null
+            try {
+                return@runBlocking work(current)
+            } catch (e: XrealOneError) {
+                Log.w(TAG, "3D command failed: ${e.message}")
+                if (!e.isLinkLoss) return@runBlocking null
+                withContext(Dispatchers.Main) { if (session === current) linkLost() }
+            }
+        }
+        null
     }
 
     fun dismissFailure() = _state.update { it.copy(failure = null) }
@@ -266,6 +295,7 @@ class XrealOneController private constructor(
         private const val PREFS = "xreal_one_prefs"
         private const val KEY_BRIGHTNESS = "brightness"
         private const val KEY_DIMMER = "dimmer"
+        private const val LINK_WAIT_MS = 5_000L
 
         /**
          * Waits before each connection attempt, about 30 s in all. The USB network adapter can

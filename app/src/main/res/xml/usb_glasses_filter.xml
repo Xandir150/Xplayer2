@@ -2,7 +2,7 @@
 <!--
     Supported XR glasses VID/PID list, mirrored from wheaney/XRLinuxDriver.
     Android-side 2D/3D switching is implemented for XREAL (open MCU protocol),
-    VITURE (bundled SDK) and Rokid (open vendor control-transfer protocol) —
+    VITURE (HID) and Rokid (open vendor control-transfer protocol) —
     see GlassesController. Other brands are detected so the UI can show a
     brand-specific message instead of nothing.
 -->
@@ -18,6 +18,10 @@
     <usb-device vendor-id="13080" product-id="1080" />  <!-- 0x0438 One -->
     <usb-device vendor-id="13080" product-id="1086" />  <!-- 0x043e One S -->
     <usb-device vendor-id="13080" product-id="1085" />  <!-- 0x043d One S -->
+    <usb-device vendor-id="13080" product-id="1081" />  <!-- 0x0439 Aura -->
+    <usb-device vendor-id="13080" product-id="1082" />  <!-- 0x043a Aura -->
+    <usb-device vendor-id="13080" product-id="1091" />  <!-- 0x0443 1 Pro+ -->
+    <usb-device vendor-id="13080" product-id="1092" />  <!-- 0x0444 1 Pro+ -->
     <!-- xbx a01 / a01+ (0x0440, 0x0442): intentionally NOT listed. They are detected at runtime
          but never opened (GlassesController.SupportedDevice.selfManaged, issue #15). -->
 
@@ -32,10 +36,11 @@
     <usb-device vendor-id="13770" product-id="4401" />  <!-- 0x1131 Luma -->
     <usb-device vendor-id="13770" product-id="4385" />  <!-- 0x1121 Luma Pro -->
     <usb-device vendor-id="13770" product-id="4417" />  <!-- 0x1141 Luma Pro -->
-    <usb-device vendor-id="13770" product-id="4353" />  <!-- 0x1101 Luma Ultra -->
-    <usb-device vendor-id="13770" product-id="4356" />  <!-- 0x1104 Luma Ultra -->
+    <!-- Luma Ultra (0x1101, 0x1104): not listed, it is detected but never opened. -->
     <usb-device vendor-id="13770" product-id="4433" />  <!-- 0x1151 Luma Cyber -->
     <usb-device vendor-id="13770" product-id="4609" />  <!-- 0x1201 Beast -->
+    <usb-device vendor-id="13770" product-id="4625" />  <!-- 0x1211 Beast -->
+    <usb-device vendor-id="13770" product-id="4865" />  <!-- 0x1301 Pro 2 -->
 
     <!-- Rokid: VID 0x04D2 (decimal 1234) — open vendor control-transfer 2D/3D switch, see
          GlassesController.sendRokidDisplayMode. -->

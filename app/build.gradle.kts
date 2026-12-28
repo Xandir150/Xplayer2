@@ -4,16 +4,32 @@ plugins {
     alias(libs.plugins.android.application)
 }
 
+// Firebase: which glasses people use, and the problems they have, see util/Diagnostics.kt. Its
+// config is not in the public repository (CI writes it from a secret); without it the app is built
+// without Firebase, and Diagnostics does nothing.
+if (file("google-services.json").exists()) {
+    apply(plugin = libs.plugins.google.services.get().pluginId)
+    apply(plugin = libs.plugins.firebase.crashlytics.get().pluginId)
+}
+
 android {
     namespace = "com.teleteh.xplayer2"
     compileSdk = 37
 
     defaultConfig {
         applicationId = "com.teleteh.xplayer2"
+        // Firebase sends only from release builds (see AndroidManifest). `-PdiagnosticsInDebug=true`
+        // turns it on in a debug build, to try it out.
+        // YouTube is invisible (no UI button, no youtube.com manifest filter): it only does anything when
+        // the user pastes or shares a YouTube link, and the Play listing does not advertise it. This flag
+        // is a kill-switch to flip to false if Google ever objects.
+        buildConfigField("boolean", "YOUTUBE_ENABLED_DEFAULT", "true")
+        manifestPlaceholders["diagnostics"] =
+            (providers.gradleProperty("diagnosticsInDebug").orNull == "true").toString()
         minSdk = 29
         targetSdk = 36
-        versionCode = 41
-        versionName = "1.1.4"
+        versionCode = 42
+        versionName = "1.1.5"
 
         ndk {
             // ARM-only by policy: every real target (phones, XReal/RayNeo glasses, the XREAL Beam
@@ -55,26 +71,7 @@ android {
                 "proguard-rules.pro"
             )
             signingConfig = signingConfigs.getByName("release")
-        }
-    }
-
-    // VITURE's prebuilt libsdk.so is 4 KB-aligned and is the ONLY thing blocking Google Play's
-    // 16 KB page-size requirement (our code, ffmpeg and TFLite are already 16 KB-aligned). Split it
-    // by flavor: `play` ships WITHOUT VITURE → fully 16 KB-compliant, for Google Play; `full`
-    // includes VITURE 2D/3D → for GitHub/sideload.
-    flavorDimensions += "distribution"
-    productFlavors {
-        create("play") {
-            dimension = "distribution"   // no VITURE -> 16 KB compliant (Google Play)
-            // YouTube is ON here too: the feature is invisible (no UI button, no youtube.com manifest
-            // filter) — it only does anything when the user pastes/shares a YouTube link — and we
-            // simply don't advertise it in the Play listing. This flag stays as a kill-switch we can
-            // flip to false (rebuild) if Google ever objects.
-            buildConfigField("boolean", "YOUTUBE_ENABLED_DEFAULT", "true")
-        }
-        create("full") {
-            dimension = "distribution"   // + VITURE One SDK (libsdk.so) (GitHub sideload)
-            buildConfigField("boolean", "YOUTUBE_ENABLED_DEFAULT", "true")
+            manifestPlaceholders["diagnostics"] = "true"
         }
     }
 
@@ -91,8 +88,8 @@ android {
     }
     packaging {
         jniLibs {
-            // VITURE SDK ships libsdk.so (arm64-v8a + armeabi-v7a). Legacy packaging extracts it
-            // on install so System.loadLibrary finds it on older boxes (e.g. Amlogic S905Y4 / v7a).
+            // Extracted on install, so System.loadLibrary finds the libraries on older boxes too
+            // (e.g. Amlogic S905Y4 / v7a).
             useLegacyPackaging = true
             // libffmpegJNI.so ships prebuilt in src/main/jniLibs (audio: AC-3/E-AC-3/DTS/…; see
             // BUILDING.md). If a local rebuild also produces one (via the optional jni/ffmpeg
@@ -125,6 +122,9 @@ kotlin {
 dependencies {
 
     implementation(libs.androidx.core.ktx)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.analytics)
+    implementation(libs.firebase.crashlytics)
     implementation(libs.androidx.appcompat)
     implementation(libs.material)
     implementation(libs.androidx.dynamicanimation)
@@ -163,12 +163,6 @@ dependencies {
     implementation(libs.tensorflow.lite)
     implementation(libs.tensorflow.lite.gpu)
     implementation(libs.tensorflow.lite.gpu.api)
-    // VITURE One SDK (ArManager) for VITURE glasses 2D/3D switching. The .aar is NOT committed
-    // (no redistribution): the release workflow downloads it into app/libs, and devs fetch it
-    // locally. The fileTree include is empty-safe if the .aar is absent (build still succeeds).
-    // VITURE One SDK: ONLY in the `full` flavor (its libsdk.so is 4 KB-aligned). The `play` flavor
-    // omits it for 16 KB compliance and uses the no-op VitureController in src/play.
-    "fullImplementation"(fileTree(mapOf("dir" to "libs", "include" to listOf("*.aar"))))
     testImplementation(libs.junit)
     // Real org.json implementation for JVM unit tests: the android.jar used by local unit tests
     // stubs org.json (like the rest of the framework) to throw "not mocked" at runtime, so tests

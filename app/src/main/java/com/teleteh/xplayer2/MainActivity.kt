@@ -975,7 +975,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         // Detected glasses we don't drive: RayNeo self-manages 2D/3D via the temple buttons (tell the
-        // user how); other brands would need a closed-source SDK we don't bundle.
+        // user how); the others have their own button or menu.
         if (glasses.isSelfManaged()) {
             com.teleteh.xplayer2.ui.XbxGuide.show(this, glasses.modelLabel(), offerHide = false)
             return

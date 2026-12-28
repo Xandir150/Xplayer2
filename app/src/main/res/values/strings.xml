@@ -82,8 +82,9 @@
     <string name="glasses_mode_3d_plain">3D (SBS)</string>
     <string name="glasses_needs_permission">USB permission required for glasses</string>
     <string name="glasses_not_3d_warning">Your glasses don\'t seem to be in 3D mode — the picture won\'t look right. Switch the glasses to 3D (SBS) mode.</string>
+    <string name="glasses_no_3d_from_phone">This phone cannot send the glasses a 3D picture (3840 × 1080). They are switched back to 2D.</string>
     <string name="glasses_send_failed">Failed to switch glasses mode</string>
-    <string name="glasses_brand_unsupported">Switching glasses display mode requires the closed-source %1$s SDK, which is not bundled. Please use the glasses\' physical menu to change mode for now.</string>
+    <string name="glasses_brand_unsupported">XPlayer2 cannot switch these %1$s glasses between 2D and 3D. Please use the glasses\' own button or menu.</string>
     <string name="glasses_xbx_title">3D on %1$s</string>
     <string name="glasses_xbx_dont_show">Don\'t show again</string>
     <string name="glasses_xbx_manual">XPlayer2 cannot switch these glasses to 3D. Use the X button on the glasses.\n\n1. To turn on 3D, press and hold X for about 1 second. A short press opens the glasses\' menu instead. The glasses start in full-width 3D (3840 × 1080), and XPlayer2 shows 3D films and Lazy 3D at full resolution.\n2. In 3D, a short press of X switches to half width, which XPlayer2 does not support (the picture looks wrong). Press X once more to return to full width.\n3. To go back to 2D, press and hold X again. 3D also turns off when you unplug the glasses.\n4. If the picture goes black after step 1, this phone cannot send 3840 × 1080. Press and hold X to return to 2D, or unplug the glasses.\n\nSound: the glasses play sound over the cable. If it comes from the phone, open \"Media output\" (or \"Audio output\") on the phone and choose \"Display device\".</string>

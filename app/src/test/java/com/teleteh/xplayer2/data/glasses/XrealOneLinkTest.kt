@@ -149,4 +149,28 @@ class XrealOneLinkTest {
         } catch (_: XrealOneError.Unreachable) {
         }
     }
+
+    @Test
+    fun `3D is set and read as the published notes say`() {
+        fakeGlasses { s ->
+            val input = s.getInputStream()
+            input.readN(12)
+            s.getOutputStream().write(reply(intArrayOf(0x27, 0x29), bytes(0x22, 0x03, 0x12, 0x01, 0x41)))
+            assertArrayEquals(bytes(0x28, 0x22, 0, 0, 0, 8, 0x80, 0, 0, 1, 0x1A, 2, 8, 1), input.readN(14))
+            s.getOutputStream().write(reply(intArrayOf(0x28, 0x22), bytes(0x22, 0x00)))
+            assertArrayEquals(bytes(0x28, 0x21, 0, 0, 0, 6, 0x80, 0, 0, 1, 0x18, 0), input.readN(12))
+            s.getOutputStream().write(reply(intArrayOf(0x28, 0x21), bytes(0x22, 0x02, 0x10, 0x01)))
+            input.readN(12)
+            // 2D is value 0, which protobuf leaves out.
+            s.getOutputStream().write(reply(intArrayOf(0x28, 0x21), bytes(0x22, 0x00)))
+        }
+        val session = XrealOneSession(plain, "127.0.0.1", port)
+        runBlocking {
+            session.open()
+            session.setStereoInput(true)
+            assertTrue(session.isStereoInput())
+            assertEquals(false, session.isStereoInput())
+        }
+        session.close()
+    }
 }

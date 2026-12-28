@@ -1,0 +1,49 @@
+package com.teleteh.xplayer2.util
+
+import com.teleteh.xplayer2.util.Diagnostics.Screen
+import com.teleteh.xplayer2.util.Diagnostics.Setup
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DiagnosticsTest {
+    private val air = Screen("Air 2 Pro", 3840, 1080, "direct", builtIn = false)
+
+    @Test
+    fun `glasses in 2D and in 3D are the same setup`() {
+        val flat = Setup(listOf("XREAL Air 2 Pro 3318:0432"), listOf(air.copy(width = 1920)))
+        val wide = Setup(listOf("XREAL Air 2 Pro 3318:0432"), listOf(air))
+        assertEquals(flat.key, wide.key)
+    }
+
+    @Test
+    fun `the parameters say what is plugged in, and none for what is not`() {
+        val p = Setup(emptyList(), listOf(air)).params()
+        assertEquals("none", p["glasses"])
+        assertEquals("Air 2 Pro", p["screen"])
+        assertEquals("3840x1080", p["screen_size"])
+        assertEquals("direct", p["screen_sink"])
+        assertEquals("external", p["screen_taken"])
+    }
+
+    @Test
+    fun `no value is longer than Analytics takes`() {
+        val long = Setup(listOf("x".repeat(300)), emptyList()).params()
+        assertEquals(100, long.getValue("glasses").length)
+    }
+
+    @Test
+    fun `the same setup is sent once a day`() {
+        val day = 24 * 60 * 60 * 1000L
+        assertTrue(Diagnostics.isDue(0L, 5L))
+        assertFalse(Diagnostics.isDue(1_000L, 1_000L + day - 1))
+        assertTrue(Diagnostics.isDue(1_000L, 1_000L + day))
+        assertTrue(Diagnostics.isDue(1_000L, 500L)) // the clock was set back
+    }
+
+    @Test
+    fun `nothing plugged in is nothing to send`() {
+        assertTrue(Setup(emptyList(), emptyList()).isEmpty)
+    }
+}

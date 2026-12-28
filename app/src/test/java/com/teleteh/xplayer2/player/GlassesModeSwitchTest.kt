@@ -71,4 +71,11 @@ class GlassesModeSwitchTest {
         assertEquals(false, GlassesModeSwitch.hasRates(emptyList()))
         assertEquals(true, GlassesModeSwitch.hasRates(listOf(flat, GlassesProtocol.MCU_DISPLAY_MODE_1920x1080_90, wide)))
     }
+
+    @Test fun `a phone that cannot send 3D is told by the small picture`() {
+        assertEquals(true, GlassesModeSwitch.isFallbackPicture(640, 480))
+        assertEquals("they stayed in 2D", false, GlassesModeSwitch.isFallbackPicture(1920, 1080))
+        assertEquals(false, GlassesModeSwitch.isFallbackPicture(3840, 1080))
+        assertEquals("not known", false, GlassesModeSwitch.isFallbackPicture(0, 0))
+    }
 }

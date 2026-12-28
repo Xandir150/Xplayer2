@@ -39,24 +39,21 @@ jobs:
       - name: Accept licenses
         run: yes | sdkmanager --licenses
 
-      - name: Download and extract VITURE SDK
-        # The VITURE One SDK .aar is fetched at build time (not committed — no redistribution)
-        # and dropped into app/libs, where the fileTree dependency picks it up.
-        # The archive goes into a signed release, so it is pinned: a changed or tampered download
-        # stops the job before anything is extracted. Update the hash together with the URL.
+      - name: Write the Firebase config
+        # Kept out of the public repository; without it the build has no Firebase (see app/build.gradle.kts).
         env:
-          VITURE_SDK_SHA256: 60c1cddf4d7bab8d02199ee29d6efc2c7db2ffcedf7d1b0d399e68913d0fd1cb
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
-          curl -fL -o viture_sdk.tar.xz https://static.viture.dev/external-file/sdk/viture_android_sdk_v1.0.7.tar.xz
-          echo "${VITURE_SDK_SHA256}  viture_sdk.tar.xz" | sha256sum -c -
-          tar -xf viture_sdk.tar.xz aar/VITURE-SDK-1.0.7.aar
-          mkdir -p app/libs
-          cp aar/VITURE-SDK-1.0.7.aar app/libs/
+          if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > app/google-services.json
+          else
+            echo "::warning::GOOGLE_SERVICES_JSON_BASE64 is not set: this build has no Firebase"
+          fi
 
       - name: Unit tests
         # Before the keystore is decoded: a failing test stops the release, and test code never
         # runs while the signing key is on disk.
-        run: ./gradlew :app:testFullDebugUnitTest --no-daemon --stacktrace
+        run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
 
       - name: Decode keystore
         shell: bash
@@ -71,7 +68,7 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: ./gradlew :app:assembleFullRelease --no-daemon --stacktrace
+        run: ./gradlew :app:assembleRelease --no-daemon --stacktrace
 
       - name: Delete keystore
         if: always()
@@ -81,17 +78,17 @@ jobs:
         run: |
           TAG="${GITHUB_REF_NAME}"
           echo "APK_TAG=$TAG" >> "$GITHUB_ENV"
-          mv app/build/outputs/apk/full/release/app-full-release.apk "app/build/outputs/apk/full/release/XPlayer2-${TAG}.apk"
+          mv app/build/outputs/apk/release/app-release.apk "app/build/outputs/apk/release/XPlayer2-${TAG}.apk"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: XPlayer2-${{ env.APK_TAG }}
-          path: app/build/outputs/apk/full/release/XPlayer2-*.apk
+          path: app/build/outputs/apk/release/XPlayer2-*.apk
 
       - name: Attach APK to GitHub Release
         uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3
         with:
-          files: app/build/outputs/apk/full/release/XPlayer2-*.apk
+          files: app/build/outputs/apk/release/XPlayer2-*.apk
           tag_name: ${{ github.ref_name }}
           fail_on_unmatched_files: true
