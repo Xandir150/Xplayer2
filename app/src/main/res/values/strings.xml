@@ -66,6 +66,13 @@
     <!-- Swap-eyes toggle (icon-only): its spoken name in each state. -->
     <string name="swap_eyes_off">Swap left and right eye images (off)</string>
     <string name="swap_eyes_on">Left and right eye images swapped (on)</string>
+    <string name="swap_eyes_title">Left and right eye</string>
+    <string name="swap_eyes_left_eye">Left eye sees</string>
+    <string name="swap_eyes_right_eye">Right eye sees</string>
+    <string name="swap_eyes_left_picture">Left picture</string>
+    <string name="swap_eyes_right_picture">Right picture</string>
+    <string name="swap_eyes_switch">Swap the eyes</string>
+    <string name="swap_eyes_hint">Normally off. Turn it on only if depth in 3D looks inside out: far things seem closer than near ones.</string>
     <string name="remote_lazy3d">2D→3D</string>
     <string name="remote_audio_track">Audio Track</string>
     <string name="remote_stop_playback">Stop Playback</string>

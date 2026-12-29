@@ -7,6 +7,7 @@
         <exclude domain="sharedpref" path="pc_link_pairings.xml" />
         <!-- Of this phone: another one may hand the sensors over differently. -->
         <exclude domain="sharedpref" path="pad_rests.xml" />
+        <exclude domain="sharedpref" path="lazy3d_delegate.xml" />
         <exclude domain="file" path="posters/" />
     </cloud-backup>
     <device-transfer>
@@ -15,6 +16,7 @@
         <exclude domain="sharedpref" path="pc_link_pairings.xml" />
         <!-- Of this phone: another one may hand the sensors over differently. -->
         <exclude domain="sharedpref" path="pad_rests.xml" />
+        <exclude domain="sharedpref" path="lazy3d_delegate.xml" />
         <exclude domain="file" path="posters/" />
     </device-transfer>
 </data-extraction-rules>

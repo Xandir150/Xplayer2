@@ -62,6 +62,13 @@
     <string name="remote_shift">Kaydırma</string>
     <string name="swap_eyes_off">Sol ve sağ göz görüntülerini değiştir (kapalı)</string>
     <string name="swap_eyes_on">Sol ve sağ göz görüntüleri değiştirildi (açık)</string>
+    <string name="swap_eyes_title">Sol ve sağ göz</string>
+    <string name="swap_eyes_left_eye">Sol göz şunu görür</string>
+    <string name="swap_eyes_right_eye">Sağ göz şunu görür</string>
+    <string name="swap_eyes_left_picture">Sol görüntü</string>
+    <string name="swap_eyes_right_picture">Sağ görüntü</string>
+    <string name="swap_eyes_switch">Gözlerin yerini değiştir</string>
+    <string name="swap_eyes_hint">Normalde kapalıdır. Yalnızca 3D derinliği ters görünüyorsa açın: uzaktakiler yakındakilerden daha yakın görünür.</string>
     <string name="remote_lazy3d">2D→3D</string>
     <string name="remote_audio_track">Ses parçası</string>
     <string name="remote_stop_playback">Oynatmayı durdur</string>

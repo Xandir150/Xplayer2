@@ -13,10 +13,11 @@ import android.content.Context
  * nothing is re-prepared and the next frame is simply the other way round.
  *
  * Remembered phone-wide, because a setup that is inverted is inverted for every film, so it is
- * set once: the switch is in the main screen's toolbar, next to the glasses-mode action, and only
- * while that action reads "3D …" — on a 2D panel there are no eyes to swap. It is the *player's*
- * switch — SBS and OU files, and Lazy 3D — and never applies to a PC Link cast: a person who set
- * it for their films must not get a swapped desktop.
+ * set once: [StereoEyeSwapDialog] has the switch and says what it does. Its button is in the main
+ * screen's toolbar, next to the glasses-mode action, and only while that action reads "3D …" — on
+ * a 2D panel there are no eyes to swap. It is the *player's* switch — SBS and OU files, and Lazy
+ * 3D — and never applies to a PC Link cast: a person who set it for their films must not get a
+ * swapped desktop.
  *
  * Pure so it can be argued with in a test; `OuToSbsGlView` is GL all the way down and takes these
  * answers as they are.
@@ -25,7 +26,11 @@ object StereoEyeSwap {
 
     /** The preferences file and key the choice is remembered under. */
     const val PREFS = "display"
-    const val KEY = "swap_eyes"
+    /**
+     * Not "swap_eyes", the key up to 1.1.5: there one tap swapped the eyes without a word, and many
+     * did not know that they had. What is kept under it, or comes back with a backup, is not read.
+     */
+    const val KEY = "eyes_swapped"
 
     fun isEnabled(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY, false)

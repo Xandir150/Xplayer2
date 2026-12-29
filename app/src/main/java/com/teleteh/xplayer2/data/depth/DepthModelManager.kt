@@ -44,7 +44,7 @@ class DepthModelManager(
      * A depth model the app can run.
      *  - [inputSize]  the model's square input (and output) resolution.
      *  - [gpuSafe]    false → never run on the TFLite GPU delegate (e.g. DA-V2's ViT outputs constant
-     *                 garbage on Adreno GPU, TF #93476) — NPU(NNAPI)/CPU only.
+     *                 garbage on Adreno GPU, TF #93476) — CPU only.
      *  - [divergenceScale] multiplier on the base stereo divergence — models whose depth histogram
      *                 is inherently flatter (DA-V2 family: "foreground looks slightly flat", per
      *                 iw3's own README) need a stronger warp for the same perceived 3D.

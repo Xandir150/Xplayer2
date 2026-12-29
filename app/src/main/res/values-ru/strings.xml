@@ -63,6 +63,13 @@
     <string name="remote_shift">Сдвиг</string>
     <string name="swap_eyes_off">Поменять местами изображения для левого и правого глаза (выкл.)</string>
     <string name="swap_eyes_on">Изображения для левого и правого глаза поменяны местами (вкл.)</string>
+    <string name="swap_eyes_title">Левый и правый глаз</string>
+    <string name="swap_eyes_left_eye">Левый глаз видит</string>
+    <string name="swap_eyes_right_eye">Правый глаз видит</string>
+    <string name="swap_eyes_left_picture">Левая картинка</string>
+    <string name="swap_eyes_right_picture">Правая картинка</string>
+    <string name="swap_eyes_switch">Поменять глаза местами</string>
+    <string name="swap_eyes_hint">Обычно выключено. Включайте, только если объём в 3D вывернут: далёкое кажется ближе, чем близкое.</string>
     <string name="remote_lazy3d">2D→3D</string>
     <string name="remote_audio_track">Аудиодорожка</string>
     <string name="remote_stop_playback">Остановить</string>

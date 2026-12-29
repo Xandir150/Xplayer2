@@ -552,7 +552,7 @@ class OuToSbsGlView @JvmOverloads constructor(
     /**
      * Depth-readback pacing override: minimum interval between the source snapshots handed to
      * the depth worker. The thermal governor lengthens this when the device heats up — fewer
-     * readbacks mean fewer NPU/GPU inferences (the worker is latest-only, so nothing queues),
+     * readbacks mean fewer GPU inferences (the worker is latest-only, so nothing queues),
      * while video keeps rendering at full rate with the most recent depth map.
      * [Long.MAX_VALUE] pauses readback entirely (last depth map stays frozen). Clamped so it
      * can never run faster than the default ~30 Hz.

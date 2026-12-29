@@ -116,7 +116,7 @@ Glasses tab (`GlassesControlFragment`). The tab appears only when the glasses an
   cached download → fetch from a GitHub-release URL, validated by size + TFLite magic bytes,
   single-flighted. The `DepthModel` enum can hold several models, but only one (`MIDAS`) is selectable
   now, so the user gets no model choice; `V_MODEL` is kept dormant.
-- `DepthEstimator` — wraps the TFLite interpreter (NNAPI/GPU delegate) for a MiDaS-family monocular
+- `DepthEstimator` — wraps the TFLite interpreter (GPU delegate, else CPU) for a MiDaS-family monocular
   depth model; fixed verified I/O shape, output normalized to inverse-depth 0..1.
 - `DepthFrameWorker` — single-thread worker owning a `DepthEstimator`, fed via a **latest-only slot**
   (never queues stale frames — always processes the newest frame available, skipping ahead if inference

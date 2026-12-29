@@ -1,0 +1,6 @@
+• 2D→3D is faster on many phones: it now runs on the graphics chip.
+• Swapping the eyes has its own window that shows what each eye sees. It is off again for everyone.
+• More glasses switch to 3D by themselves: more XREAL and VITURE models, RayNeo GT Max.
+• Fixed: on some phones the film stayed on the phone and not in the glasses.
+• PC Link on the phone's screen turns with the phone again.
+• The app sends crash reports and the models of glasses and phone, to find problems.

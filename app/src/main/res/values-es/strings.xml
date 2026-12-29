@@ -63,6 +63,13 @@
     <string name="remote_shift">Ajuste</string>
     <string name="swap_eyes_off">Intercambiar las imágenes del ojo izquierdo y el derecho (desactivado)</string>
     <string name="swap_eyes_on">Imágenes del ojo izquierdo y el derecho intercambiadas (activado)</string>
+    <string name="swap_eyes_title">Ojo izquierdo y derecho</string>
+    <string name="swap_eyes_left_eye">El ojo izquierdo ve</string>
+    <string name="swap_eyes_right_eye">El ojo derecho ve</string>
+    <string name="swap_eyes_left_picture">Imagen izquierda</string>
+    <string name="swap_eyes_right_picture">Imagen derecha</string>
+    <string name="swap_eyes_switch">Intercambiar los ojos</string>
+    <string name="swap_eyes_hint">Normalmente desactivado. Actívalo solo si la profundidad en 3D se ve al revés: lo lejano parece más cerca que lo cercano.</string>
     <string name="remote_lazy3d">2D→3D</string>
     <string name="remote_audio_track">Pista de audio</string>
     <string name="remote_stop_playback">Detener</string>

@@ -1,0 +1,6 @@
+• 2D→3D es más rápido en muchos teléfonos: ahora usa el chip gráfico.
+• Intercambiar los ojos tiene su propia ventana, que muestra qué ve cada ojo. Vuelve a estar desactivado para todos.
+• Más gafas pasan solas a 3D: más modelos de XREAL y VITURE, RayNeo GT Max.
+• Corregido: en algunos teléfonos la película se quedaba en el teléfono.
+• PC Link en el teléfono vuelve a girar con él.
+• La app envía informes de fallos y los modelos de gafas y teléfono.

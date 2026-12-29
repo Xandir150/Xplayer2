@@ -3729,7 +3729,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
             if (!ready) {
                 worker.requestStop()
                 android.util.Log.w("XPlayer2", "Lazy 3D: depth model not loaded on this device")
-                // No backend could load the model (NNAPI→GPU→CPU; plain CPU only rejects a
+                // No backend could load the model (GPU→CPU; plain CPU only rejects a
                 // corrupt flatbuffer or OOM). A corrupt cached file would brick Lazy 3D on
                 // every future attempt — it passes the size check, and when its size matches
                 // the remote the update check never replaces it. Delete it so the next enable
@@ -3761,7 +3761,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
             btnSbsRef?.let { applySbsButtonVisual(it) }
             PlayerLink.remote?.syncControls()
             android.util.Log.i("XPlayer2", "Lazy 3D: depth synthesis started on ${estimator.backend} (avg inference will appear in logs)")
-            // No GPU/NNAPI here → depth runs on CPU; warn that it may be heavy on this device.
+            // No GPU here → depth runs on CPU; warn that it may be heavy on this device.
             if (estimator.backend?.startsWith("CPU") == true) {
                 AppNotice.show(this@PlayerActivity, R.string.lazy3d_slow_cpu, Toast.LENGTH_LONG)
             }
@@ -3797,7 +3797,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
                 // Thermal governor → readback pacing. Applied every tick (one volatile store) so
                 // it also lands on whichever glView became active after a display switch. Pacing
                 // is the single throttle knob: fewer readbacks → fewer inferences (the worker is
-                // latest-only) → the NPU/GPU duty cycle drops; at PAUSED the readback stops and
+                // latest-only) → the GPU duty cycle drops; at PAUSED the readback stops and
                 // the warp keeps using the last depth map (frozen 3D beats a thermal kill).
                 val thermal = depthThermal?.tick() ?: DepthThermalGovernor.Level.FULL
                 activeGlView()?.setDepthReadbackIntervalNanos(maxOf(

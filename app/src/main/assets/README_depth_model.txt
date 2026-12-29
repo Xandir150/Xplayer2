@@ -17,15 +17,14 @@ comparison uses the SHA-256 that GitHub states for the release file, so publishi
 model needs no app release. The hash only shows that another file is there. The app does
 not refuse a model because of it. When that hash cannot be read, only the size is
 compared. The old copy stays until the new one is complete and loads. "Loads" is a check
-on the CPU of the file type and of the input and output below. It does not test the GPU
-or NNAPI.
+on the CPU of the file type and of the input and output below. It does not test the GPU.
 
 The address is in DepthModelManager (release tag `models-v1`). The file name is a fixed
 slot and says nothing about the model in it.
 
 Publishing a model
 ------------------
-Test the file on phones first, with GPU and NNAPI. Then replace the file of the same
+Test the file on phones first, on the GPU and the CPU. Then replace the file of the same
 name in the release. To undo, publish the previous file again.
 Released apps up to 1.1.4b1 compare only the size and do not check that a model loads.
 Give each new model a size that no earlier published model had.

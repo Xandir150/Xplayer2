@@ -63,6 +63,13 @@
     <string name="remote_shift">偏移</string>
     <string name="swap_eyes_off">交换左右眼画面（关）</string>
     <string name="swap_eyes_on">左右眼画面已交换（开）</string>
+    <string name="swap_eyes_title">左眼和右眼</string>
+    <string name="swap_eyes_left_eye">左眼看到</string>
+    <string name="swap_eyes_right_eye">右眼看到</string>
+    <string name="swap_eyes_left_picture">左侧画面</string>
+    <string name="swap_eyes_right_picture">右侧画面</string>
+    <string name="swap_eyes_switch">交换左右眼</string>
+    <string name="swap_eyes_hint">通常保持关闭。仅当 3D 的远近颠倒（远处看起来比近处更近）时才开启。</string>
     <string name="remote_lazy3d">2D→3D</string>
     <string name="remote_audio_track">音轨</string>
     <string name="remote_stop_playback">停止播放</string>

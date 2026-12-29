@@ -45,6 +45,7 @@ import com.teleteh.xplayer2.databinding.ActivityMainBinding
 import com.teleteh.xplayer2.player.PlayerActivity
 import com.teleteh.xplayer2.player.PlayerLink
 import com.teleteh.xplayer2.player.StereoEyeSwap
+import com.teleteh.xplayer2.player.StereoEyeSwapDialog
 import com.teleteh.xplayer2.player.StereoEyeSwapIcon
 import com.teleteh.xplayer2.data.RecentEntry
 import com.teleteh.xplayer2.player.MenuMirrorPresentation
@@ -78,6 +79,7 @@ class MainActivity : AppCompatActivity() {
     private var glassesMenuItem: MenuItem? = null
     // The swap-eyes switch just left of it — see updateSwapEyesMenu.
     private var swapEyesMenuItem: MenuItem? = null
+    private var swapEyesDialog: android.app.Dialog? = null
 
     /** Our page on the glasses in 3D mode, see [HeadMenu]. */
     private lateinit var headMenu: HeadMenu
@@ -657,7 +659,7 @@ class MainActivity : AppCompatActivity() {
         // The swap-eyes switch to its left is built the same way: its own action view, tapped
         // directly.
         swapEyesMenuItem = menu.findItem(R.id.menu_swap_eyes)
-        swapEyesMenuItem?.actionView?.setOnClickListener { toggleSwapEyes() }
+        swapEyesMenuItem?.actionView?.setOnClickListener { showSwapEyes() }
         updateGlassesMenu()
         return true
     }
@@ -668,7 +670,7 @@ class MainActivity : AppCompatActivity() {
             true
         }
         R.id.menu_swap_eyes -> {
-            toggleSwapEyes()
+            showSwapEyes()
             true
         }
         else -> super.onOptionsItemSelected(item)
@@ -940,11 +942,18 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun toggleSwapEyes() {
-        StereoEyeSwap.setEnabled(this, !StereoEyeSwap.isEnabled(this))
-        // A film already on the glasses behind this screen: its next frame is the other way round.
-        PlayerLink.player?.applySwapEyesPreference()
-        updateSwapEyesMenu(shown = swapEyesMenuItem?.isVisible == true)
+    override fun onDestroy() {
+        swapEyesDialog?.dismiss()
+        super.onDestroy()
+    }
+
+    private fun showSwapEyes() {
+        if (swapEyesDialog?.isShowing == true) return
+        swapEyesDialog = StereoEyeSwapDialog.show(this) {
+            // A film already on the glasses behind this screen: its next frame is the other way round.
+            PlayerLink.player?.applySwapEyesPreference()
+            updateSwapEyesMenu(shown = swapEyesMenuItem?.isVisible == true)
+        }
     }
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)

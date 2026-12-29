@@ -9,7 +9,7 @@ import android.util.Log
 /**
  * Thermal governor for the Lazy-3D depth pipeline.
  *
- * Continuous depth inference is Lazy 3D's dominant heat source: ~30 Hz on the NPU/GPU for the
+ * Continuous depth inference is Lazy 3D's dominant heat source: ~30 Hz on the GPU for the
  * length of a movie can push a phone into thermal throttling within minutes (beta report: thermal
  * warning at ~5 min, then the OS killed the app). This class watches [PowerManager]'s thermal
  * status (API 29+) plus, where supported (API 30+), the forward-looking

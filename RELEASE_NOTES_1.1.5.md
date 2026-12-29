@@ -2,6 +2,13 @@
 
 This release is about glasses: more models that the app switches to 3D by itself, and fixes for what 1.1.4 broke on some phones.
 
+> **Updated on 29 December: build 43.** It adds the two points under "New in build 43". The version is still 1.1.5; install it over build 42.
+
+## New in build 43
+
+- **2D→3D is faster on many phones.** It now runs on the graphics chip. Before, on phones without a driver for the neural chip, it ran on the main processor without saying so. On a Galaxy S23 Ultra the depth of one picture now takes about 10 ms instead of about 80.
+- **Swapping the eyes has its own window.** The button in the top bar no longer swaps them at once: it shows which picture each eye sees, with a switch. The swap is off again for everyone after the update. If you need it, turn it on once more.
+
 ## Glasses
 
 **New in the list**

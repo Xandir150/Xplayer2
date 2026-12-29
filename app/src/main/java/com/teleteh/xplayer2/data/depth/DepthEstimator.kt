@@ -1,12 +1,15 @@
 package com.teleteh.xplayer2.data.depth
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
+import android.os.Process
 import android.util.Log
+import com.teleteh.xplayer2.util.Diagnostics
 import org.tensorflow.lite.Interpreter
 import org.tensorflow.lite.gpu.CompatibilityList
 import org.tensorflow.lite.gpu.GpuDelegate
-import org.tensorflow.lite.nnapi.NnApiDelegate
 import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -26,14 +29,12 @@ import java.nio.channels.FileChannel
  * Output is min/max-normalised to 0..1 (1 = nearest) so the GL stereo shader can use
  * it as a unit disparity multiplier without knowing model-specific scaling.
  *
- * Inference uses an NPU-first delegate ladder for energy efficiency: NNAPI (the OS routes to the
- * device NPU on ANY vendor — Hexagon / APU / Exynos / Tensor — configured hardware-accelerator-only)
- * → GPU delegate (portable) → multi-thread CPU. See [init].
+ * Inference runs on the GPU, or on the CPU where the GPU cannot be used. See [init].
  */
 class DepthEstimator(
     val inputSize: Int = 256,
     // false → never try the GPU delegate (e.g. DA-V2's ViT returns constant garbage on Adreno GPU,
-    // TF #93476) — NPU(NNAPI)/CPU only. The active model's gpuSafe drives this.
+    // TF #93476) — CPU only. The active model's gpuSafe drives this.
     private val allowGpu: Boolean = true,
     // Per-model depth "mapper" (iw3 terms) applied to normalised inverse depth (1 = nearest)
     // before the stereo warp — e.g. DepthModel.mapDepth. Baked into a LUT once; null = identity.
@@ -43,7 +44,6 @@ class DepthEstimator(
     private val convergencePercentile: Float = 0f,
 ) {
     @Volatile private var interpreter: Interpreter? = null
-    private var nnApiDelegate: NnApiDelegate? = null
     private var gpuDelegate: GpuDelegate? = null
 
     private val inputBuf: ByteBuffer = ByteBuffer
@@ -99,7 +99,7 @@ class DepthEstimator(
     @Volatile var avgInferenceMs: Float = 0f
         private set
 
-    /** Which TFLite backend the interpreter loaded on ("GPU" / "NNAPI" / "CPU x4"), or null. */
+    /** Which TFLite backend the interpreter loaded on ("GPU" / "CPU x4"), or null. */
     @Volatile var backend: String? = null
         private set
 
@@ -114,7 +114,7 @@ class DepthEstimator(
      * Load the model. Tries [assetPath] first (bundled in-APK build, dev workflow), then
      * the cached file managed by [DepthModelManager.cachedFile] (downloaded at runtime).
      * Returns false if neither location has the file or the runtime can't construct an
-     * interpreter (e.g. NNAPI rejected the graph).
+     * interpreter (e.g. a damaged file).
      */
     fun init(context: Context): Boolean = synchronized(INIT_LOCK) { initModel(context) }
 
@@ -126,87 +126,82 @@ class DepthEstimator(
             ?: loadModelFile(mgr.cachedFile)
             ?: return false
 
-        // Delegate ladder, NPU-FIRST for energy efficiency: the device NPU is the most power-
-        // efficient path for per-frame depth, so we try it first, then GPU, then CPU.
-        //
-        // 1) NNAPI — the only VENDOR-AGNOSTIC OS route to the NPU across API 29..36: the OS routes
-        //    to whatever accelerator the device's NNAPI HAL exposes (Qualcomm Hexagon, MediaTek APU,
-        //    Samsung Exynos NPU, Google Tensor TPU). We bundle NO vendor .so for this. Configured to
-        //    use ONLY a hardware accelerator (setUseNnapiCpu(false)) so a device with no usable NPU
-        //    fails fast and falls through to the GPU instead of silently emulating on the CPU.
-        //    NNAPI is deprecated (Android 15) but still functional through Android 16; it stays the
-        //    portable NPU path until LiteRT's per-vendor NPU accelerators cover our API floor.
-        // A Java-level NNAPI failure is already handled (tryInit catches it → we fall through to GPU).
-        // The unguarded case is a NATIVE crash (SIGSEGV) inside the vendor NNAPI HAL during init,
-        // which try/catch CANNOT catch (same hazard as the GPU delegate, which we gate with
-        // CompatibilityList — NNAPI offers no such probe). Guard it with a persisted CANARY that
-        // survives a process crash: arm a flag on disk immediately before the native init and disarm
-        // it immediately after. If a later launch finds the flag still armed, the previous attempt
-        // did not get to the end. That is a crash, or the system killing the app for memory at the
-        // wrong moment, so only the second time in a row bans NNAPI, until the next system update
-        // brings another driver.
-        val prefs = context.getSharedPreferences(DELEGATE_PREFS, Context.MODE_PRIVATE)
-        if (prefs.getBoolean(KEY_NNAPI_BANNED, false)) {
-            when (prefs.getString(KEY_NNAPI_BANNED_ON, null)) {
-                android.os.Build.FINGERPRINT -> Unit
-                // Banned by a version that did not note the system: count from here.
-                null -> prefs.edit().putString(KEY_NNAPI_BANNED_ON, android.os.Build.FINGERPRINT).commit()
-                else -> prefs.edit().remove(KEY_NNAPI_BANNED).remove(KEY_NNAPI_BANNED_ON).commit()
-            }
+        // The GPU first, and four CPU threads where there is none to use. Not NNAPI, which came first
+        // up to 1.1.5: Android 15 deprecates it, and where it has no accelerator it takes no part of
+        // the model and says nothing. The model then ran on the CPU under its name, eight times as
+        // slow as on the GPU of the same phone (Galaxy S23 Ultra).
+        if (allowGpu && initOnGpu(context, buffer)) return true
+        return tryInit(buffer) { o -> o.setNumThreads(4); "CPU x4" }.also {
+            if (it) Diagnostics.problem("depth_on_cpu", "GPU allowed for the model: $allowGpu")
         }
-        val unfinished = if (prefs.getBoolean(KEY_NNAPI_PROBING, false)) prefs.getInt(KEY_NNAPI_UNFINISHED, 0) + 1 else 0
-        if (prefs.getBoolean(KEY_NNAPI_BANNED, false)) {
-            Log.i(TAG, "Lazy 3D: NNAPI banned on this device (prior native crash) — using GPU/CPU")
-        } else if (unfinished >= 2) {
-            prefs.edit().putBoolean(KEY_NNAPI_BANNED, true)
-                .putString(KEY_NNAPI_BANNED_ON, android.os.Build.FINGERPRINT)
-                .remove(KEY_NNAPI_PROBING).remove(KEY_NNAPI_UNFINISHED).commit()
-            Log.w(TAG, "Lazy 3D: NNAPI took the app down twice in a row — banning it on this device")
-        } else {
-            prefs.edit().putBoolean(KEY_NNAPI_PROBING, true)
-                .putInt(KEY_NNAPI_UNFINISHED, unfinished).commit()   // must hit disk BEFORE the native call
-            val ok = tryInit(buffer) { o ->
-                val opts = NnApiDelegate.Options().apply {
-                    // LOW_POWER, deliberately: depth runs continuously for the length of a movie,
-                    // and SUSTAINED_SPEED asks the driver to hold the NPU at high clocks — which
-                    // overheated phones within minutes (thermal warning → OS killed the app).
-                    // LOW_POWER trades some per-inference latency for temperature; the latest-only
-                    // worker absorbs that by just updating depth a little less often. Before/after
-                    // latency is visible as "depth Xms" in the remote's debug overlay.
-                    setExecutionPreference(NnApiDelegate.Options.EXECUTION_PREFERENCE_LOW_POWER)
-                    setAllowFp16(true)
-                    setUseNnapiCpu(false)   // hardware accelerator only — no CPU reference fallback
-                }
-                val d = NnApiDelegate(opts); nnApiDelegate = d; o.addDelegate(d); "NNAPI"
-            }
-            prefs.edit().remove(KEY_NNAPI_PROBING).remove(KEY_NNAPI_UNFINISHED).commit()
-            if (ok) return true
-        }
-        // 2) GPU (Adreno / Mali / Xclipse / PowerVR) — portable fallback, but only for gpu-safe
-        //    models: DA-V2's ViT returns constant garbage on the Adreno GPU delegate (TF #93476),
-        //    so that model skips straight to CPU. Gated by CompatibilityList: on some GPUs/drivers
-        //    constructing the GPU delegate crashes NATIVELY (SIGSEGV), uncatchable by tryInit's
-        //    try/catch, so only attempt it when TFLite says it's safe.
-        if (allowGpu) {
-            val gpuSupported = try {
-                CompatibilityList().use { it.isDelegateSupportedOnThisDevice }
-            } catch (e: Throwable) {
-                Log.w(TAG, "Lazy 3D: GPU compatibility probe failed (${e.message}); skipping GPU")
-                false
-            }
-            if (gpuSupported && tryInit(buffer) { o ->
-                    val d = GpuDelegate(); gpuDelegate = d; o.addDelegate(d); "GPU"
-                }) return true
-        }
-        // 3) Multi-thread CPU — universal last resort.
-        return tryInit(buffer) { o -> o.setNumThreads(4); "CPU x4" }
     }
 
-    private inline fun tryInit(buffer: MappedByteBuffer, configure: (Interpreter.Options) -> String): Boolean {
+    /**
+     * On some drivers the GPU delegate crashes natively, which no try/catch stops. TFLite's own list
+     * of devices is asked first, and [GpuGuard] sees to what that list does not know.
+     */
+    private fun initOnGpu(context: Context, buffer: MappedByteBuffer): Boolean {
+        val supported = try {
+            CompatibilityList().use { it.isDelegateSupportedOnThisDevice }
+        } catch (e: Throwable) {
+            Log.w(TAG, "Lazy 3D: GPU compatibility probe failed (${e.message}); skipping GPU")
+            false
+        }
+        if (!supported) return false
+        val prefs = context.getSharedPreferences(DELEGATE_PREFS, Context.MODE_PRIVATE)
+        val before = GpuGuard(
+            probing = prefs.getBoolean(KEY_GPU_PROBING, false),
+            unfinished = prefs.getInt(KEY_GPU_UNFINISHED, 0),
+            bannedOn = prefs.getString(KEY_GPU_BANNED_ON, null),
+        )
+        val guard = before.next(Build.FINGERPRINT, before.probing && closedByUser(context, prefs.getInt(KEY_GPU_PID, 0)))
+        // Must hit disk BEFORE the native call.
+        prefs.edit().putBoolean(KEY_GPU_PROBING, guard.probing)
+            .putInt(KEY_GPU_UNFINISHED, guard.unfinished)
+            .putString(KEY_GPU_BANNED_ON, guard.bannedOn)
+            .putInt(KEY_GPU_PID, Process.myPid()).commit()
+        if (guard.banned) {
+            Log.w(TAG, "Lazy 3D: the GPU took the app down twice in a row, not used on this system")
+            if (!before.banned) Diagnostics.problem("depth_gpu_banned", "The GPU did not finish loading twice in a row")
+            return false
+        }
+        val ok = tryInit(buffer, tryRun = true) { o ->
+            val d = GpuDelegate(); gpuDelegate = d; o.addDelegate(d); "GPU"
+        }
+        prefs.edit().remove(KEY_GPU_PROBING).remove(KEY_GPU_UNFINISHED).remove(KEY_GPU_PID).commit()
+        return ok
+    }
+
+    /** Whether process [pid] of this app ended because the user closed it. False if unknown. */
+    private fun closedByUser(context: Context, pid: Int): Boolean {
+        if (pid == 0 || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
+        return try {
+            context.getSystemService(ActivityManager::class.java)
+                ?.getHistoricalProcessExitReasons(context.packageName, pid, 1)
+                ?.firstOrNull()?.reason == ApplicationExitInfo.REASON_USER_REQUESTED
+        } catch (e: Exception) {
+            Log.w(TAG, "Lazy 3D: no exit reason (${e.message})")
+            false
+        }
+    }
+
+    /** [tryRun] also runs one empty picture: a driver can load a model and then fail to run it. */
+    private inline fun tryInit(
+        buffer: MappedByteBuffer, tryRun: Boolean = false, configure: (Interpreter.Options) -> String
+    ): Boolean {
         return try {
             val options = Interpreter.Options()
             val label = configure(options)
-            interpreter = Interpreter(buffer, options)
+            val loaded = Interpreter(buffer, options)
+            if (tryRun) try {
+                inputBuf.rewind()
+                outputBuf.rewind()
+                loaded.run(inputBuf, outputBuf)
+            } catch (e: Throwable) {
+                loaded.close()
+                throw e
+            }
+            interpreter = loaded
             backend = label
             Log.i(TAG, "Lazy 3D: depth model loaded on $label (inputSize=${inputSize}x$inputSize)")
             true
@@ -216,8 +211,7 @@ class DepthEstimator(
             try { interpreter?.close() } catch (_: Throwable) {}
             interpreter = null
             try { gpuDelegate?.close() } catch (_: Throwable) {}
-            try { nnApiDelegate?.close() } catch (_: Throwable) {}
-            gpuDelegate = null; nnApiDelegate = null
+            gpuDelegate = null
             false
         }
     }
@@ -378,10 +372,8 @@ class DepthEstimator(
 
     fun close() {
         try { interpreter?.close() } catch (_: Throwable) { }
-        try { nnApiDelegate?.close() } catch (_: Throwable) { }
         try { gpuDelegate?.close() } catch (_: Throwable) { }
         interpreter = null
-        nnApiDelegate = null
         gpuDelegate = null
         resetTemporal()
     }
@@ -424,12 +416,12 @@ class DepthEstimator(
         // A quick off/on can overlap workers while a native init finishes. Serialize probes so
         // the second startup cannot mistake the first startup's active canary for a prior crash.
         private val INIT_LOCK = Any()
-        // Canary prefs guarding the (uncatchable) native NNAPI-init crash — see init().
+        // See [GpuGuard]. Up to 1.1.5 the file also held "nnapi_…", which is not read any more.
         private const val DELEGATE_PREFS = "lazy3d_delegate"
-        private const val KEY_NNAPI_PROBING = "nnapi_probing"
-        private const val KEY_NNAPI_BANNED = "nnapi_banned"
-        private const val KEY_NNAPI_BANNED_ON = "nnapi_banned_on"
-        private const val KEY_NNAPI_UNFINISHED = "nnapi_unfinished"
+        private const val KEY_GPU_PROBING = "gpu_probing"
+        private const val KEY_GPU_UNFINISHED = "gpu_unfinished"
+        private const val KEY_GPU_BANNED_ON = "gpu_banned_on"
+        private const val KEY_GPU_PID = "gpu_pid"
         // Robust-normalisation parameters (see estimate/percentileRange).
         private const val HIST_BINS = 256
         private const val PCT_CLIP = 0.02f   // clip 2% at each end of the depth histogram

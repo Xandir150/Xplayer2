@@ -61,6 +61,13 @@
     <string name="remote_shift">位置補正</string>
     <string name="swap_eyes_off">左右の映像を入れ替える（オフ）</string>
     <string name="swap_eyes_on">左右の映像を入れ替え中（オン）</string>
+    <string name="swap_eyes_title">左目と右目</string>
+    <string name="swap_eyes_left_eye">左目に見える映像</string>
+    <string name="swap_eyes_right_eye">右目に見える映像</string>
+    <string name="swap_eyes_left_picture">左の映像</string>
+    <string name="swap_eyes_right_picture">右の映像</string>
+    <string name="swap_eyes_switch">左右の目を入れ替える</string>
+    <string name="swap_eyes_hint">通常はオフです。3D の奥行きが逆（遠くのものが近くのものより手前）に見える場合だけオンにしてください。</string>
     <string name="remote_lazy3d">2D→3D</string>
     <string name="remote_audio_track">音声トラック</string>
     <string name="remote_stop_playback">再生を停止</string>

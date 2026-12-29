@@ -28,7 +28,7 @@ android {
             (providers.gradleProperty("diagnosticsInDebug").orNull == "true").toString()
         minSdk = 29
         targetSdk = 36
-        versionCode = 42
+        versionCode = 43
         versionName = "1.1.5"
 
         ndk {
@@ -159,7 +159,7 @@ dependencies {
     implementation(files("../external/prebuilt/media3-decoder-ffmpeg-${libs.versions.media3.get()}.aar"))
     implementation(libs.androidx.media3.decoder)
     // TensorFlow Lite for the Lazy-3D depth estimator (Depth-Anything-V2-Small).
-    // NNAPI (NPU) delegate is built into the core runtime; GPU delegate is split out.
+    // The GPU delegate is split out of the core runtime.
     implementation(libs.tensorflow.lite)
     implementation(libs.tensorflow.lite.gpu)
     implementation(libs.tensorflow.lite.gpu.api)
