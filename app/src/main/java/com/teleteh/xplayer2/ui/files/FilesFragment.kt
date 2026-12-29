@@ -160,11 +160,13 @@ internal fun Fragment.registerVideoPicker(): (View) -> Unit {
         DisplayUtils.startOnBestDisplay(requireActivity(), intent)
     }
 
-    return { button ->
+    return click@{ button ->
+        // A click can arrive after the page has left the screen.
+        val ctx = context ?: return@click
         buttonId = button.id
-        if (!hasDocumentPicker(requireContext()) || !tryOpenVideo { picker.launch(it) }) {
+        if (!hasDocumentPicker(ctx) || !tryOpenVideo { picker.launch(it) }) {
             var switched = false
-            Sbs3dDialog.builder(requireContext())
+            Sbs3dDialog.builder(ctx)
                 .setMessage(R.string.file_picker_unavailable)
                 .setPositiveButton(R.string.tab_network) { _, _ ->
                     activity?.findViewById<ViewPager2>(R.id.viewPager)?.let {

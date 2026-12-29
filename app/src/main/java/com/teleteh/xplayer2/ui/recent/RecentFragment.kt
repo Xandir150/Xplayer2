@@ -46,7 +46,7 @@ class RecentFragment : Fragment(R.layout.fragment_recent) {
         }
         view.findViewById<View>(R.id.btnRecentOpen).setOnClickListener { openVideo(it) }
         view.findViewById<View>(R.id.btnRecentNetwork).setOnClickListener {
-            requireActivity().findViewById<ViewPager2>(R.id.viewPager)?.setCurrentItem(MainPages.NETWORK, false)
+            activity?.findViewById<ViewPager2>(R.id.viewPager)?.setCurrentItem(MainPages.NETWORK, false)
         }
         adapter = RecentAdapter(
             onClick = ::openRecent,

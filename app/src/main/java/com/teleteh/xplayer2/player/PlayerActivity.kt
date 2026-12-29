@@ -1459,6 +1459,11 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
             android.util.Log.w("XPlayer2", "Player already initialized, skipping")
             return
         }
+        // RTSP and SmoothStreaming are not built in, and media3 throws when handed such a link.
+        if (Util.inferContentType(uri) !in DefaultMediaSourceFactory(this).supportedTypes) {
+            setPlaybackFailure(PendingPlaybackFailure(PlaybackFailure.FORMAT, resumePositionMs, false))
+            return
+        }
         val selector = RenditionTrackSelector(this)
         trackSelector = selector
         selector.show(videoOutput())

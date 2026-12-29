@@ -144,13 +144,18 @@
 
                 <data android:mimeType="application/vnd.apple.mpegurl" />
             </intent-filter>
-            <!-- Links to a file by its extension, without a MIME type. The suffix is known from
-                 Android 12; the patterns before it allow for up to two other dots in the path. -->
-            <intent-filter>
+            <!-- Links to a file by its extension, without a MIME type, as an app passes them on. The
+                 suffix is known from Android 12; the patterns before it allow for up to two other
+                 dots in the path.
+                 Deliberately not BROWSABLE: that would make it a link to a site, and Play checks
+                 that the site is ours, which "any host" never is (WebLinkFilterTest). Android 12
+                 and newer give an untyped web link to the browser whatever this filter says. The
+                 price, for a link without a type only: on Android 10 and 11 a browser no longer
+                 offers us, and an intent:// link that names our package no longer opens us. -->
+            <intent-filter tools:ignore="AppLinkUrlError">
                 <action android:name="android.intent.action.VIEW" />
 
                 <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
 
                 <data android:scheme="http" />
                 <data android:scheme="https" />

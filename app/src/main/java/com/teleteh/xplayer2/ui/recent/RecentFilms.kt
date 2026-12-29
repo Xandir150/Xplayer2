@@ -32,7 +32,9 @@ import java.util.concurrent.TimeUnit
 
 /** Play a film of the history from where it was left. */
 internal fun Fragment.openRecent(entry: RecentEntry) {
-    val ctx = requireContext()
+    // A click can arrive after the page has left the screen.
+    val ctx = context ?: return
+    val host = activity ?: return
     val uri = entry.uriObj()
 
     // Check if we still have permission to access this URI
@@ -61,12 +63,12 @@ internal fun Fragment.openRecent(entry: RecentEntry) {
     intent.putExtra(PlayerActivity.EXTRA_TITLE, entry.title)
     intent.putExtra(PlayerActivity.EXTRA_FROM_HISTORY, true)
     intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    DisplayUtils.startOnBestDisplay(requireActivity(), intent)
+    DisplayUtils.startOnBestDisplay(host, intent)
 }
 
 /** Long press, by touch or on the OK key: a question first, for it is easy to do by accident. */
 internal fun Fragment.confirmRemoveFilm(entry: RecentEntry, remove: () -> Unit) {
-    Sbs3dDialog.builder(requireContext())
+    Sbs3dDialog.builder(context ?: return)
         .setTitle(R.string.recent_delete_confirm)
         .setMessage(entry.title)
         .setPositiveButton(R.string.delete) { _, _ -> remove() }
@@ -92,7 +94,7 @@ internal fun Fragment.removeFilm(
     above: View? = null,
     emptyPage: ScrollView? = null,
 ) {
-    val activity = requireActivity()
+    val activity = activity ?: return
     val app = activity.applicationContext
     RecentStore(app).delete(entry.uri)
     reload {}
