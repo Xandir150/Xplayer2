@@ -105,9 +105,9 @@ class GlassesBench(private val first: String? = FLAT) : ExternalResource() {
     }
 
     /** A short film from the tests' own files, opened as another screen of the app does. */
-    fun openFilm(title: String) {
-        val file = File(context.cacheDir, "player-regression.mp4")
-        instrumentation.context.assets.open("player-regression.mp4").use { input ->
+    fun openFilm(title: String, asset: String = "player-regression.mp4") {
+        val file = File(context.cacheDir, asset)
+        instrumentation.context.assets.open(asset).use { input ->
             file.outputStream().use { input.copyTo(it) }
         }
         context.startActivity(InternalLaunch.mark(Intent(context, PlayerActivity::class.java)).apply {
