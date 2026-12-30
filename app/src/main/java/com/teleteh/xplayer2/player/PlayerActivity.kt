@@ -88,6 +88,7 @@ import com.google.android.material.button.MaterialButton
 import com.teleteh.xplayer2.MainActivity
 import com.teleteh.xplayer2.R
 import com.teleteh.xplayer2.data.glasses.isXrealHost
+import com.teleteh.xplayer2.data.FrameCaptureOwner
 import com.teleteh.xplayer2.data.FramePolicy
 import com.teleteh.xplayer2.data.OpenedFilm
 import com.teleteh.xplayer2.data.PlaybackProgress
@@ -275,6 +276,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
      * is "there is no longer a film here", which `onStop` deliberately does not mean.
      */
     private fun stopLocalPlayback() {
+        pictureCaptures.retire()
         // The position is worth keeping even when the film is being taken away rather than closed.
         saveProgress()
         reportStopped()
@@ -622,6 +624,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         val text: TrackChoice?,
     )
     private var sourceGeneration = 0L
+    private val pictureCaptures = FrameCaptureOwner()
     /** This source got as far as a picture or sound. */
     private var sourceOpened = false
     /** The [sourceGeneration] whose start went to Analytics. */
@@ -995,6 +998,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
                 return
             }
         }
+        pictureCaptures.retire()
         // launchMode="singleTop": a second ACTION_VIEW (e.g. from Recent, Files, or notification)
         // routes through onNewIntent instead of spinning up a second PlayerActivity. Tear the
         // previous playback down completely before re-using this instance — leaving the prior
@@ -1525,6 +1529,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
     }
 
     private fun releaseFailedPlayer() {
+        pictureCaptures.retire()
         releaseLoudnessEnhancer()
         playerView.player = null
         presentation?.setPlayer(null)
@@ -1714,6 +1719,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
             setPlaybackFailure(PendingPlaybackFailure(PlaybackFailure.FORMAT, resumePositionMs, false))
             return
         }
+        pictureCaptures.retire()
         // A worker may have survived onStop, but the new decoder has its own timeline.
         val producer = depthTimeline.newProducer()
         val selector = RenditionTrackSelector(this, producer::discontinuity)
@@ -2280,6 +2286,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         if (isPcLinkMode && !(presentation != null || isOnExternalDisplay())) pcLink.disconnect()
         // If external Presentation is active or activity is on external display, keep the player alive to continue playback on the secondary display
         if (!(presentation != null || isOnExternalDisplay())) {
+            pictureCaptures.retire()
             player?.let {
                 // A finished film rewinds to the start for the next viewing, but must not start
                 // playing on its own when the phone is unlocked: ExoPlayer keeps playWhenReady
@@ -2393,6 +2400,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
     }
 
     override fun onDestroy() {
+        pictureCaptures.retire()
         super.onDestroy()
         gamepads.stop()
         menuSheet?.dismiss()
@@ -3062,9 +3070,12 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
     /** [ownColors]: an HDR frame is asked for as the film has it, and made SDR by our own table. */
     private fun capturePicture(key: String, first: Boolean, known: Boolean, ownColors: Boolean = true) {
         val app = applicationContext
+        val capture = pictureCaptures.capture()
         val gl = activeGlView()
         if (gl != null && drawnByGl()) {
-            gl.requestStill(PICTURE_LONG_SIDE) { produce -> PosterStore.offerFrame(app, key, first, known, produce) }
+            gl.requestStill(PICTURE_LONG_SIDE) { produce ->
+                if (capture.isCurrent()) PosterStore.offerFrame(app, key, first, known, capture, produce = produce)
+            }
             return
         }
         val surfaceView = playerView.videoSurfaceView as? SurfaceView ?: return
@@ -3091,12 +3102,31 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         val full = namedFullPair()
         runCatching {
             PixelCopy.request(surfaceView, bitmap, { result ->
-                if (key != pictureKey()) return@request
-                if (result == PixelCopy.SUCCESS) PosterStore.offerFrame(app, key, first, known) {
-                    oneEye(if (space != null) toSdr(bitmap, colors) else bitmap, named, full)
-                } else if (space != null) capturePicture(key, first, known, ownColors = false)
+                if (!capture.isCurrent() || key != pictureKey()) {
+                    bitmap.recycle()
+                    return@request
+                }
+                if (result == PixelCopy.SUCCESS) PosterStore.offerFrame(
+                    app, key, first, known, capture, discardBeforeProduce = bitmap::recycle
+                ) {
+                    // The producer owns the copy until it returns the bitmap to PosterStore.
+                    var converted: Bitmap? = null
+                    var still: Bitmap? = null
+                    try {
+                        val picture = if (space != null) toSdr(bitmap, colors) else bitmap
+                        converted = picture
+                        still = oneEye(picture, named, full)
+                        still
+                    } finally {
+                        converted?.takeIf { it !== bitmap && it !== still }?.recycle()
+                        if (bitmap !== still) bitmap.recycle()
+                    }
+                } else {
+                    bitmap.recycle()
+                    if (space != null) capturePicture(key, first, known, ownColors = false)
+                }
             }, uiHandler)
-        }
+        }.onFailure { bitmap.recycle() }
     }
 
     private fun toSdr(frame: Bitmap, colors: HdrToneMap.Source): Bitmap {

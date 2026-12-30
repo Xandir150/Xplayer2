@@ -86,16 +86,47 @@ object PosterStore {
      * black, almost black or plain one is refused. The [first] one only fills in until a better.
      * [known] says that it was clear whether the film is a pair, so that this is one eye of it.
      */
-    fun offerFrame(context: Context, key: String, first: Boolean, known: Boolean, produce: () -> Bitmap?) {
+    internal fun offerFrame(
+        context: Context,
+        key: String,
+        first: Boolean,
+        known: Boolean,
+        capture: FrameCaptureOwner.Capture,
+        discardBeforeProduce: () -> Unit = {},
+        produce: () -> Bitmap?,
+    ) {
         val files = files(context.applicationContext)
         io.execute {
-            if (first && files.kept(key).let { it == Kept.FRAME || it == Kept.POSTER }) return@execute
+            if (!capture.isCurrent() ||
+                (first && files.kept(key).let { it == Kept.FRAME || it == Kept.POSTER })) {
+                discardBeforeProduce()
+                return@execute
+            }
+            // Both callers hand over an independently owned still, not a displayed bitmap.
             val bitmap = runCatching(produce).getOrNull() ?: return@execute
-            if (saysNothing(bitmap)) return@execute
-            if (!known) files.markUnsure(key, true)
-            if (!write(files, if (first) files.firstFrame(key) else files.frame(key), withoutBars(bitmap))) return@execute
-            if (known) files.markUnsure(key, false)
-            if (!first) files.firstFrame(key).delete()
+            var prepared: Bitmap? = null
+            try {
+                if (!capture.isCurrent() || saysNothing(bitmap)) return@execute
+                val still = withoutBars(bitmap)
+                prepared = still
+                if (!capture.isCurrent()) return@execute
+                val target = if (first) files.firstFrame(key) else files.frame(key)
+                // Make an unknown frame's marker visible before the picture can become visible.
+                // If this attempt never commits, don't leave its doubt on the preceding frame.
+                val newDoubt = !known && files.markUnsure(key, true)
+                var written = false
+                try {
+                    if (capture.isCurrent()) written = write(files, target, still, capture)
+                } finally {
+                    if (!written && newDoubt) files.markUnsure(key, false)
+                }
+                if (!written) return@execute
+                if (known) files.markUnsure(key, false)
+                if (!first) files.firstFrame(key).delete()
+            } finally {
+                prepared?.takeIf { it !== bitmap }?.recycle()
+                bitmap.recycle()
+            }
         }
     }
 
@@ -171,9 +202,16 @@ object PosterStore {
         return if (bar == 0) bitmap else Bitmap.createBitmap(bitmap, 0, bar, width, height - 2 * bar)
     }
 
-    private fun write(files: PosterFiles, target: File, bitmap: Bitmap): Boolean {
-        val written = files.write(target) { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }
-        if (written) changes.value++ else Log.w(TAG, "Picture not saved")
+    private fun write(
+        files: PosterFiles,
+        target: File,
+        bitmap: Bitmap,
+        capture: FrameCaptureOwner.Capture? = null,
+    ): Boolean {
+        val written = files.write(target, publish = { rename -> capture?.publish(rename) ?: rename() }) {
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it)
+        }
+        if (written) changes.value++ else if (capture?.isCurrent() != false) Log.w(TAG, "Picture not saved")
         return written
     }
 
