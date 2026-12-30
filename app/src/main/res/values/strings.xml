@@ -457,4 +457,19 @@
     <string name="subtitle_open_failed">No subtitles found in this file</string>
     <string name="player_previous_film">Previous video</string>
     <string name="player_next_film">Next video</string>
+
+    <!-- Jellyfin, Emby and Plex servers -->
+    <string name="media_server_sign_in">Sign in</string>
+    <string name="media_server_wrong_password">Wrong user name or password</string>
+    <string name="media_server_signed_out">Sign in to the server again on the Network tab</string>
+    <string name="media_server_plex_allow">Allow XPlayer2 on the Plex page</string>
+    <string name="media_server_plex_code">Open plex.tv/link and enter %1$s</string>
+    <string name="media_server_plex_no_access">Your Plex account has no access to this server</string>
+    <string name="media_server_sign_in_failed">Could not sign in</string>
+    <string name="media_server_sign_out">Sign out</string>
+    <string name="media_server_sign_out_name">Sign out of %1$s</string>
+    <string name="media_server_signed_out_done">Signed out</string>
+    <string name="media_continue_watching">Continue watching</string>
+    <string name="media_next_up">Next up</string>
+    <string name="media_libraries">Libraries</string>
 </resources>

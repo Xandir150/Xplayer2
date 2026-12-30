@@ -431,4 +431,19 @@
     <string name="subtitle_open_failed">Este archivo no contiene subtítulos</string>
     <string name="player_previous_film">Vídeo anterior</string>
     <string name="player_next_film">Vídeo siguiente</string>
+
+    <!-- Jellyfin, Emby and Plex servers -->
+    <string name="media_server_sign_in">Iniciar sesión</string>
+    <string name="media_server_wrong_password">Usuario o contraseña incorrectos</string>
+    <string name="media_server_signed_out">Vuelve a iniciar sesión en el servidor en la pestaña Red</string>
+    <string name="media_server_plex_allow">Permite XPlayer2 en la página de Plex</string>
+    <string name="media_server_plex_code">Abre plex.tv/link e introduce %1$s</string>
+    <string name="media_server_plex_no_access">Tu cuenta de Plex no tiene acceso a este servidor</string>
+    <string name="media_server_sign_in_failed">No se pudo iniciar sesión</string>
+    <string name="media_server_sign_out">Cerrar sesión</string>
+    <string name="media_server_sign_out_name">Cerrar sesión en %1$s</string>
+    <string name="media_server_signed_out_done">Sesión cerrada</string>
+    <string name="media_continue_watching">Seguir viendo</string>
+    <string name="media_next_up">A continuación</string>
+    <string name="media_libraries">Bibliotecas</string>
 </resources>

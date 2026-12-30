@@ -409,4 +409,19 @@
     <string name="subtitle_open_failed">このファイルに字幕がありません</string>
     <string name="player_previous_film">前の動画</string>
     <string name="player_next_film">次の動画</string>
+
+    <!-- Jellyfin, Emby and Plex servers -->
+    <string name="media_server_sign_in">ログイン</string>
+    <string name="media_server_wrong_password">ユーザー名かパスワードが違います</string>
+    <string name="media_server_signed_out">「ネットワーク」タブでサーバーにもう一度ログインしてください</string>
+    <string name="media_server_plex_allow">Plex のページで XPlayer2 を許可してください</string>
+    <string name="media_server_plex_code">plex.tv/link を開いて %1$s を入力してください</string>
+    <string name="media_server_plex_no_access">お使いの Plex アカウントにはこのサーバーへのアクセス権がありません</string>
+    <string name="media_server_sign_in_failed">ログインできませんでした</string>
+    <string name="media_server_sign_out">ログアウト</string>
+    <string name="media_server_sign_out_name">%1$s からログアウト</string>
+    <string name="media_server_signed_out_done">ログアウトしました</string>
+    <string name="media_continue_watching">続きを見る</string>
+    <string name="media_next_up">次に見る</string>
+    <string name="media_libraries">ライブラリ</string>
 </resources>

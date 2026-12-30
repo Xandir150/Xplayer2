@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Jellyfin icon, paths and colors unchanged, from
+     https://github.com/jellyfin/jellyfin-ux (logos/SVG/jellyfin-icon- -color-on-dark.svg), CC BY-SA 4.0.
+     It marks a Jellyfin server found or signed in to. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="40dp"
+    android:height="40dp"
+    android:viewportWidth="72"
+    android:viewportHeight="72">
+    <path android:pathData="M24.2116,49.1581C22.6599,46.0424 32.8378,27.5879 35.9999,27.5879C39.1666,27.5895 49.3228,46.0764 47.7882,49.1581C46.2536,52.2398 25.7632,52.2738 24.2116,49.1581Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endColor="#00A4DC"
+                android:endX="71.9989"
+                android:endY="63.0024"
+                android:startColor="#AA5CC3"
+                android:startX="11.9999"
+                android:startY="30.0006"
+                android:type="linear" />
+        </aapt:attr>
+    </path>
+    <path
+        android:fillType="evenOdd"
+        android:pathData="M0.481861,64.9951C-4.19479,55.6047 26.4765,0 36,0C45.5328,0 76.153,55.713 71.5274,64.9951C66.9018,74.2773 5.15852,74.3856 0.481861,64.9951ZM12.7358,56.847C15.8005,62.9995 56.2536,62.9314 59.2843,56.847C62.3149,50.761 42.2515,14.2605 36.0093,14.2605C29.767,14.2605 9.67118,50.6944 12.7358,56.847Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endColor="#00A4DC"
+                android:endX="71.999"
+                android:endY="63.001"
+                android:startColor="#AA5CC3"
+                android:startX="12"
+                android:startY="29.9992"
+                android:type="linear" />
+        </aapt:attr>
+    </path>
+</vector>

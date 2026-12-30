@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import com.teleteh.xplayer2.data.network.ServerFolder
@@ -26,9 +27,11 @@ internal class ExternalSubtitles(private val app: Context) {
      */
     fun preferred(tracks: List<String?>): Int {
         val locales = app.resources.configuration.locales
+        // Files and servers name a language in several ways: "ger", "deu" and "de" are one.
+        fun bare(code: String) = Util.normalizeLanguageCode(code).substringBefore('-')
         for (i in 0 until locales.size()) {
-            val own = java.util.Locale(locales[i].language).isO3Language
-            val at = tracks.indexOfFirst { it != null && runCatching { java.util.Locale.forLanguageTag(it).isO3Language }.getOrNull() == own }
+            val own = bare(locales[i].language)
+            val at = tracks.indexOfFirst { it != null && bare(it) == own }
             if (at >= 0) return at
         }
         return 0

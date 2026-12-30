@@ -416,4 +416,19 @@
     <string name="subtitle_open_failed">Bu dosyada altyazı bulunamadı</string>
     <string name="player_previous_film">Önceki video</string>
     <string name="player_next_film">Sonraki video</string>
+
+    <!-- Jellyfin, Emby and Plex servers -->
+    <string name="media_server_sign_in">Giriş yap</string>
+    <string name="media_server_wrong_password">Kullanıcı adı veya parola yanlış</string>
+    <string name="media_server_signed_out">Ağ sekmesinden sunucuda yeniden oturum açın</string>
+    <string name="media_server_plex_allow">Plex sayfasında XPlayer2’ye izin verin</string>
+    <string name="media_server_plex_code">plex.tv/link adresini açıp %1$s girin</string>
+    <string name="media_server_plex_no_access">Plex hesabınızın bu sunucuya erişimi yok</string>
+    <string name="media_server_sign_in_failed">Giriş yapılamadı</string>
+    <string name="media_server_sign_out">Çıkış yap</string>
+    <string name="media_server_sign_out_name">%1$s sunucusundan çıkış yap</string>
+    <string name="media_server_signed_out_done">Çıkış yapıldı</string>
+    <string name="media_continue_watching">İzlemeye devam et</string>
+    <string name="media_next_up">Sıradaki</string>
+    <string name="media_libraries">Kitaplıklar</string>
 </resources>

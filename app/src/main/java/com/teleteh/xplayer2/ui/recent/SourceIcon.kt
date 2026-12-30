@@ -16,6 +16,7 @@ internal enum class SourceIcon(@param:DrawableRes val picture: Int, @param:Strin
     MAILRU(R.drawable.ic_source_mailru, R.string.source_mailru, isLogo = true),
     YOUTUBE(R.drawable.ic_source_youtube, R.string.source_youtube),
     NETWORK(R.drawable.ic_source_network, R.string.tab_network),
+    MEDIA_SERVER(R.drawable.ic_media_server_24, R.string.network_media_server),
     LOCAL(R.drawable.ic_source_local, R.string.tab_files),
     UNKNOWN(R.drawable.ic_source_unknown, R.string.source_type);
 
@@ -28,6 +29,7 @@ internal enum class SourceIcon(@param:DrawableRes val picture: Int, @param:Strin
             SourceType.YOUTUBE -> YOUTUBE
             SourceType.NETWORK, SourceType.DROPBOX, SourceType.PCLOUD, SourceType.PEERTUBE,
             SourceType.NEXTCLOUD -> NETWORK
+            SourceType.MEDIA_SERVER -> MEDIA_SERVER
             SourceType.LOCAL -> LOCAL
             SourceType.UNKNOWN -> UNKNOWN
         }

@@ -19,6 +19,7 @@ import com.teleteh.xplayer2.R
 import com.teleteh.xplayer2.data.network.FtpAddress
 import com.teleteh.xplayer2.data.network.NetworkItem
 import com.teleteh.xplayer2.data.network.WebSourceType
+import com.teleteh.xplayer2.ui.mediaserver.serverIcon
 import com.teleteh.xplayer2.ui.util.CardPosition
 import com.teleteh.xplayer2.ui.util.CardRow
 
@@ -36,6 +37,7 @@ internal class NetworkAdapter(
         fun isDeletable(item: NetworkItem): Boolean = when (item) {
             is NetworkItem.SmbShare, is NetworkItem.WebSource -> true
             is NetworkItem.SmbServer -> item.hasLogin
+            is NetworkItem.MediaServer -> item.signedIn
             else -> false
         }
 
@@ -61,6 +63,8 @@ internal class NetworkAdapter(
             oldItem is NetworkItem.SmbShare && newItem is NetworkItem.SmbShare -> oldItem.name == newItem.name
             oldItem is NetworkItem.SmbServer && newItem is NetworkItem.SmbServer ->
                 oldItem.host == newItem.host && oldItem.network == newItem.network
+            oldItem is NetworkItem.MediaServer && newItem is NetworkItem.MediaServer ->
+                oldItem.server.id == newItem.server.id && oldItem.signedIn == newItem.signedIn
             oldItem is NetworkItem.DlnaDevice && newItem is NetworkItem.DlnaDevice ->
                 oldItem.usn == newItem.usn && oldItem.location == newItem.location
             oldItem is NetworkItem.DlnaContainer && newItem is NetworkItem.DlnaContainer ->
@@ -204,11 +208,15 @@ internal class NetworkAdapter(
             row.retry.visibility = if (failed) View.VISIBLE else View.GONE
             row.remove.visibility = if (removable) View.VISIBLE else View.GONE
             // A found server stays where it is: only its saved login goes, so no trash for it.
-            val logOut = item is NetworkItem.SmbServer
+            val logOut = item is NetworkItem.SmbServer || item is NetworkItem.MediaServer
             row.remove.setImageResource(if (logOut) R.drawable.ic_logout_24 else R.drawable.ic_delete_24)
             row.remove.imageTintList = row.tintList(if (logOut) R.color.rc_secondary else R.color.rc_danger)
             row.remove.contentDescription = itemView.context.getString(
-                if (logOut) R.string.smb_login_remove_name else R.string.source_remove_name,
+                when {
+                    item is NetworkItem.MediaServer -> R.string.media_server_sign_out_name
+                    logOut -> R.string.smb_login_remove_name
+                    else -> R.string.source_remove_name
+                },
                 row.title.text
             )
         }
@@ -237,6 +245,14 @@ internal class NetworkAdapter(
                     row.title.text = item.name
                     row.subtitle.text = context.getString(R.string.smb_server_subtitle, smbPlace(item.uri))
                     server(R.drawable.ic_server_24)
+                }
+
+                is NetworkItem.MediaServer -> {
+                    row.title.text = item.server.name
+                    row.subtitle.text = listOf(item.server.kind.title, item.userName)
+                        .filter { it.isNotEmpty() }.joinToString(" · ")
+                    // The server's own mark keeps its colors; a failure is told by the line under the name.
+                    row.serverIcon(item.server.kind)
                 }
 
                 is NetworkItem.DlnaDevice -> {

@@ -339,6 +339,13 @@
             android:exported="false"
             android:theme="@style/Theme.XPlayer2" />
         <activity
+            android:name=".ui.mediaserver.MediaServerActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:windowSoftInputMode="adjustResize"
+            android:screenOrientation="nosensor"
+            android:exported="false"
+            android:theme="@style/Theme.XPlayer2" />
+        <activity
             android:name=".ui.network.PcConnectActivity"
             android:screenOrientation="nosensor"
             android:configChanges="keyboard|navigation|orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"

@@ -1,6 +1,7 @@
 package com.teleteh.xplayer2.data
 
 import android.net.Uri
+import com.teleteh.xplayer2.data.mediaserver.MediaLink
 import com.teleteh.xplayer2.util.DropboxLink
 import com.teleteh.xplayer2.util.NextcloudLink
 import com.teleteh.xplayer2.util.PCloudLink
@@ -22,6 +23,7 @@ enum class SourceType {
     PCLOUD,     // A shared file of pCloud
     PEERTUBE,   // A video of a PeerTube server
     NEXTCLOUD,  // A shared file of a Nextcloud or ownCloud server
+    MEDIA_SERVER, // A film on a signed-in Jellyfin, Emby or Plex server
     UNKNOWN
 }
 
@@ -66,6 +68,7 @@ data class RecentEntry(
             fun isAt(domain: String) = host == domain || host.endsWith(".$domain")
             
             return when {
+                scheme == MediaLink.SCHEME -> SourceType.MEDIA_SERVER
                 // VK video
                 isAt("vk.com") || isAt("vk.ru") || isAt("vkvideo.ru") -> SourceType.VK
                 // OK.ru

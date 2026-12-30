@@ -3,6 +3,9 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="smb_credentials.xml" />
+        <!-- Sign-in tokens of media servers, and the id this phone signs in under. -->
+        <exclude domain="sharedpref" path="media_servers.xml" />
+        <exclude domain="sharedpref" path="media_client.xml" />
         <exclude domain="sharedpref" path="pc_link_identity.xml" />
         <exclude domain="sharedpref" path="pc_link_pairings.xml" />
         <!-- Of this phone: another one may hand the sensors over differently. -->
@@ -12,6 +15,9 @@
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="smb_credentials.xml" />
+        <!-- Sign-in tokens of media servers, and the id this phone signs in under. -->
+        <exclude domain="sharedpref" path="media_servers.xml" />
+        <exclude domain="sharedpref" path="media_client.xml" />
         <exclude domain="sharedpref" path="pc_link_identity.xml" />
         <exclude domain="sharedpref" path="pc_link_pairings.xml" />
         <!-- Of this phone: another one may hand the sensors over differently. -->

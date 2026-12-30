@@ -94,6 +94,10 @@ import com.teleteh.xplayer2.data.PlaybackProgress
 import com.teleteh.xplayer2.data.PosterStore
 import com.teleteh.xplayer2.data.RecentEntry
 import com.teleteh.xplayer2.data.RecentStore
+import com.teleteh.xplayer2.data.mediaserver.MediaLink
+import com.teleteh.xplayer2.data.mediaserver.MediaServers
+import com.teleteh.xplayer2.data.mediaserver.MediaSubtitle
+import com.teleteh.xplayer2.data.mediaserver.PlaybackReports
 import com.teleteh.xplayer2.data.TrackChoice
 import com.teleteh.xplayer2.data.TitleProbe
 import com.teleteh.xplayer2.data.displayName
@@ -273,6 +277,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
     private fun stopLocalPlayback() {
         // The position is worth keeping even when the film is being taken away rather than closed.
         saveProgress()
+        reportStopped()
         stopLazy3d()
         // Same order and the same reason as onNewIntent's teardown: the LoudnessEnhancer goes
         // first, because the system has been seen leaving the effect alive after its audio session
@@ -994,6 +999,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         menuSheet?.dismiss()
         PlayerLink.remote?.closeSheet()
         saveProgress()
+        reportStopped()
         sourceOpened = false
         // A frame asked for and not yet read belongs to the film that is going.
         activeGlView()?.forgetStill()
@@ -1304,14 +1310,16 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
             updateCenterTitle()
             updateQualityButtonVisibility()
             PlayerLink.remote?.syncControls()
-        } else if (refreshLink || VideoStreamExtractor.isSupported(uri, isYouTubeEnabled())) {
+        } else if (refreshLink || MediaLink.isOurs(uri) || VideoStreamExtractor.isSupported(uri, isYouTubeEnabled())) {
             titleCenterView?.text = getString(R.string.loading_stream)
             android.util.Log.i("XPlayer2", "Starting stream extraction for: ${redactUrl(uri)}")
             isExtractingStream = true
             val generation = sourceGeneration
             extractionJob = lifecycleScope.launch {
                 try {
-                    val extracted = if (refreshLink) {
+                    val extracted = if (MediaLink.isOurs(uri)) {
+                        mediaServerStream(uri)
+                    } else if (refreshLink) {
                         resolvePlaybackLink(uri, isYouTubeEnabled(), streamVariants.isNotEmpty())
                     } else VideoStreamExtractor.extract(uri, isYouTubeEnabled())
                     if (generation != sourceGeneration || isDestroyed || isFinishing) return@launch
@@ -1335,7 +1343,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
                         }
                         // The name we were given comes first: a page may only know its author.
                         if (!extracted.title.isNullOrBlank() &&
-                            needsDisplayName(intent?.getStringExtra(EXTRA_TITLE), sourceUri?.lastPathSegment)
+                            (MediaLink.isOurs(uri) ||
+                                needsDisplayName(intent?.getStringExtra(EXTRA_TITLE), sourceUri?.lastPathSegment))
                         ) {
                             currentResolvedTitle = extracted.title
                         }
@@ -1358,7 +1367,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
                     if (generation != sourceGeneration || isDestroyed || isFinishing) return@launch
                     isExtractingStream = false
                     android.util.Log.e("XPlayer2", "Stream extraction failed for ${redactUrl(uri)} (${e.javaClass.simpleName})")
-                    setPlaybackFailure(PendingPlaybackFailure(PlaybackFailure.EXTRACTION, resumePositionMs, false))
+                    val cause = if (MediaLink.isOurs(uri)) PlaybackFailure.ofMediaServer(e) else PlaybackFailure.EXTRACTION
+                    setPlaybackFailure(PendingPlaybackFailure(cause, resumePositionMs, false))
                 }
             }
         } else {
@@ -1367,6 +1377,63 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
             updateCenterTitle()
             tryProbeTitleFromRetriever()
         }
+    }
+
+    /**
+     * The address of a film on a signed-in media server, and where to go on with it: the server
+     * knows of what was watched on other devices.
+     */
+    private suspend fun mediaServerStream(link: Uri): VideoStreamExtractor.ExtractedStream {
+        val film = MediaServers(applicationContext).resolve(link)
+        takeServerSubtitles(film.subtitles, filmKey() ?: link.toString())
+        val kept = RecentStore(this).find(link.toString())
+        // A position restored with the screen is the freshest of all. A server keeps no place near a
+        // film's start, so its zero says something only of a film seen to the end.
+        // Seen stays seen while a film is watched again, so the phone's place near the start wins.
+        val serverKnows = film.resumeMs > 0L ||
+            film.played && (kept == null || kept.lastPositionMs > film.durationMs / 20)
+        if (serverKnows && resumePositionMs == null && (film.playedAtMs ?: 0L) > (kept?.lastPlayedAt ?: 0L)) {
+            intent?.putExtra(EXTRA_START_POSITION_MS, film.resumeMs)
+        } else if (kept == null && film.resumeMs > 0L) {
+            intent?.putExtra(EXTRA_START_POSITION_MS, film.resumeMs)
+        }
+        return VideoStreamExtractor.ExtractedStream(
+            url = film.url, title = film.title, headers = film.headers, posterUrl = film.posterUrl
+        )
+    }
+
+    /**
+     * The subtitle files that lie beside the film on its media server. They have to be there when
+     * the player is built; a server that does not answer in time is not waited for.
+     */
+    private suspend fun takeServerSubtitles(found: List<MediaSubtitle>, key: String) {
+        if (found.isEmpty()) return
+        val subtitles = subtitleFiles
+        // Only a few files of many are read: the phone's language must be among them.
+        val own = found[subtitles.preferred(found.map { it.language })]
+        val links = (listOf(own) + (found - own))
+            .map { ExternalSubtitles.Link(it.url, it.name, it.language.ifEmpty { null }) }
+        val generation = sourceGeneration
+        // Not a child of the caller: a read that hangs must not hold the film.
+        val search = lifecycleScope.async(Dispatchers.IO) {
+            val wanted = { isActive }
+            runCatching { subtitles.linked(key, links, wanted) }.getOrNull()
+        }
+        try {
+            val files = withTimeoutOrNull(LOOK_AROUND_MS) { search.await() } ?: return
+            if (generation == sourceGeneration) {
+                externalSubtitles = externalSubtitles.take(pickedSubtitleFiles) + files
+            }
+        } finally {
+            search.cancel()
+        }
+    }
+
+    /** Tells the media server where its film was closed. Called while the player is still there. */
+    private fun reportStopped() {
+        val link = recentKeyUri ?: sourceUri ?: return
+        val exo = player ?: return
+        if (sourceOpened && MediaLink.isOurs(link)) PlaybackReports.stopped(link.toString(), exo.currentPosition)
     }
 
     /** Once for a film, however often its player is set up. */
@@ -1414,6 +1481,15 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         }
 
         val original = sourceUri ?: return
+        if (MediaLink.isOurs(original)) {
+            // The server may have moved and the sign-in changed: ask all of it again.
+            resumePositionMs = failure.positionMs
+            resumePlayWhenReady = true
+            releaseFailedPlayer()
+            resolvedStreamUri = null
+            openPlaybackUri(original, intent = intent)
+            return
+        }
         val share = recentKeyUri?.takeIf {
             val kind = WebSourceClassifier.classify(it.toString())
             kind is WebSourceClassifier.Kind.YaDisk || kind is WebSourceClassifier.Kind.MailCloud
@@ -2205,6 +2281,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
             // effect alive after the session is torn down — which on some devices (notably
             // XREAL Air via USB audio) locks the output device and starves every other app's
             // audio until the process is killed.
+            reportStopped()
             releaseLoudnessEnhancer()
             player?.clearVideoSurface()
             player?.release()
@@ -2314,6 +2391,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         GlassesStage.unregister(this)
         PcLinkSession.unregister(pcLink)
         saveProgress()
+        reportStopped()
         pcLink.exit()
         glasses.close()
         getSystemService(android.media.AudioManager::class.java)
@@ -3081,6 +3159,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
             textTrack = pickedText,
         )
         RecentStore(this).upsert(entry)
+        if (MediaLink.isOurs(keyUri)) {
+            PlaybackReports.progress(keyUri.toString(), exo.currentPosition, paused = !exo.isPlaying)
+        }
     }
 
     private fun resolveStereoMode(): StereoMode? {
