@@ -124,7 +124,8 @@ internal class PcLinkCast(
     private var pcVideoHeight = 0
     // The PC's system audio, when the server negotiated any. Null the whole time `config.audio`
     // is absent, which is exactly the pre-audio behaviour. Read from the network reader thread.
-    @Volatile private var pcAudio: PcAudioPlayer? = null
+    private val audioOwner = PcLinkAudioOwner<PcAudioPlayer> { it.release() }
+    private val pcAudio: PcAudioPlayer? get() = audioOwner.current
     /** The user's mute choice, kept across reconnects and format changes within one session. */
     private var pcAudioMuted = false
     /**
@@ -399,8 +400,7 @@ internal class PcLinkCast(
         pcDecoder = null
         // The audio path is session-scoped like the decoder: the next `config` rebuilds it, and a
         // phone in a pocket must not hold a live AudioTrack (or the glasses' audio route) open.
-        pcAudio?.release()
-        pcAudio = null
+        audioOwner.replace(null)
         avSkew.reset()
         updateAudioButton()
     }
@@ -629,10 +629,7 @@ internal class PcLinkCast(
         )
         val current = pcAudio
         if (format == null) {
-            if (current != null) {
-                current.release()
-                pcAudio = null
-            }
+            audioOwner.replace(null)
             updateAudioButton()
             return
         }
@@ -640,21 +637,21 @@ internal class PcLinkCast(
             updateAudioButton()
             return
         }
-        current?.release()
-        val player = PcAudioPlayer(format) { message ->
+        audioOwner.replace(null)
+        // PcAudioPlayer only reports errors after start(), when its identity is installed.
+        lateinit var player: PcAudioPlayer
+        player = PcAudioPlayer(format) { message ->
             activity.runOnUiThread {
-                if (!isActive) return@runOnUiThread
+                if (!isActive || !audioOwner.releaseIfCurrent(player)) return@runOnUiThread
                 android.util.Log.w("XPlayer2", "PC Link audio: $message")
-                pcAudio?.release()
-                pcAudio = null
                 failAudio()
             }
         }
-        pcAudio = player
+        audioOwner.replace(player)
         player.setMuted(pcAudioMuted || screen.panelAway)
-        if (!player.start()) {
-            player.release()
-            pcAudio = null
+        // start() can both report the error synchronously and return false. The owner gate
+        // ensures either path handles it once, without touching a later replacement.
+        if (!player.start() && audioOwner.releaseIfCurrent(player)) {
             failAudio()
         }
         updateAudioButton()
