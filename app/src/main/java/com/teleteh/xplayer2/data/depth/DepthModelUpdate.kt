@@ -26,9 +26,10 @@ internal class DepthModelUpdate(
     /** "hash length" of the published file that did not load, so it is not fetched on every start. */
     private val rejected: () -> String?,
     private val reject: (String) -> Unit,
-    /** "announced-hash file-hash" of the last file that was not the announced one. */
+    /** "announced-hash file-hash time" of the last file that was not the announced one. */
     private val fetched: () -> String?,
     private val remember: (String) -> Unit,
+    private val now: () -> Long = System::currentTimeMillis,
 ) {
     enum class Result {
         UpToDate,
@@ -44,13 +45,26 @@ internal class DepthModelUpdate(
         Unreachable,
     }
 
+    private companion object {
+        const val ASK_AGAIN_MS = 24L * 60 * 60 * 1000
+    }
+
     fun run(): Result {
         val published = publishedSha256()
         var cached: String? = null
+        // The cached file has been taken for this announced hash before.
+        var mixedUp = false
         if (published != null) {
             if (target.exists()) {
                 cached = sha256(target)
-                if (published == cached || fetched() == "$published $cached") return Result.UpToDate
+                if (published == cached) return Result.UpToDate
+                val memory = fetched()?.split(' ')
+                if (memory != null && memory.take(2) == listOf(published, cached)) {
+                    mixedUp = true
+                    // The server may have caught up since: asked again a day later, not for good.
+                    val age = memory.getOrNull(2)?.toLongOrNull()?.let { now() - it }
+                    if (age != null && age in 0 until ASK_AGAIN_MS) return Result.UpToDate
+                }
             }
             if (rejected()?.startsWith("$published ") == true) return Result.Rejected
         } else {
@@ -68,18 +82,26 @@ internal class DepthModelUpdate(
             if (!download(tmp)) return Result.Failed
             val downloaded = sha256(tmp)
             val announced = published == null || published == downloaded
+            // After a mix-up the server is asked once a day, whatever it hands out that is no use.
+            val waitAnotherDay = { if (mixedUp) remember("$published $cached ${now()}") }
             // The server still hands out the old file: nothing to take over, ask again later.
-            if (!announced && downloaded == cached) return Result.Failed
+            if (!announced && downloaded == cached) {
+                waitAnotherDay()
+                return Result.Failed
+            }
             if (!loads(tmp)) {
                 // Another file than the announced one may be the server's mix-up: ask again later.
-                if (!announced) return Result.Failed
+                if (!announced) {
+                    waitAnotherDay()
+                    return Result.Failed
+                }
                 reject("$downloaded ${tmp.length()}")
                 return Result.Rejected
             }
             // One step over the old file: there is no moment without a model.
             if (!tmp.renameTo(target)) return Result.Failed
-            // It is used all the same, and not fetched again while the announced hash stays.
-            if (!announced) remember("$published $downloaded")
+            // It is used all the same, and not fetched again for a day.
+            if (!announced) remember("$published $downloaded ${now()}")
             return Result.Updated
         } finally {
             tmp.delete()
