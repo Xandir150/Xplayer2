@@ -8,13 +8,15 @@ import com.teleteh.xplayer2.data.depth.DepthFrameWorker.Generation
  * ExoPlayer's playback thread, in order. The application thread's speculative SEEK event and
  * possibly later SEEK_ADJUSTMENT cannot establish that order.
  */
-internal class DepthTimeline {
+internal class DepthTimeline(private val nanoTime: () -> Long = System::nanoTime) {
     // Separate from the pacing queue, which drops entries before depth sees the latched image.
     private val stamps = LongArray(64)
     private val epochs = LongArray(stamps.size)
     private var next = 0
     private var evictedThrough = 0L
     private var released = false
+    private var sought = false
+    private var soughtAt = 0L
     private var producer: Producer? = null
     @Volatile var oneEyeGeneration: Generation? = null
         private set
@@ -63,7 +65,19 @@ internal class DepthTimeline {
         return next
     }
 
+    private fun noteSeek() {
+        sought = true
+        soughtAt = nanoTime()
+    }
+
+    /**
+     * False just after a seek. While one follows another, as in a drag along the time bar, no map
+     * goes on the screen, so that 3D does not come and go with each picture passed.
+     */
+    @Synchronized fun settled() = !sought || nanoTime() - soughtAt >= SEEK_SETTLE_NANOS
+
     private fun advance(): DepthRenderGate? {
+        noteSeek()
         released = false
         epoch++
         return target?.also { it.worker.invalidate() }
@@ -83,8 +97,13 @@ internal class DepthTimeline {
 
         fun discontinuity() {
             val view = synchronized(this@DepthTimeline) {
-                // Several selections/periods may report one reset. No picture between them.
-                if (producer !== this || !released) return
+                if (producer !== this) return
+                // Several selections/periods may report one reset. No picture between them, so
+                // nothing to retire; a later seek still starts the wait again.
+                if (!released) {
+                    noteSeek()
+                    return
+                }
                 advance()
             }
             view?.redraw?.invoke()
@@ -97,8 +116,12 @@ internal class DepthTimeline {
      * A scheduled release can be later than the next seek's immediate frame. Neither a
      * clock threshold nor the film PTS (which repeats on replay) identifies that frame.
      */
-    @Synchronized fun identifies(stamp: Long, expected: Long): Boolean {
-        if (expected != epoch || stamp <= evictedThrough) return false
+    @Synchronized fun identifies(stamp: Long, expected: Long): Boolean =
+        expected == epoch && releasedOnlyIn(stamp, expected)
+
+    /** Whether the player sent [stamp] to the screen in [expected], the current epoch or an earlier one. */
+    @Synchronized fun releasedOnlyIn(stamp: Long, expected: Long): Boolean {
+        if (stamp <= evictedThrough) return false
         var found = false
         for (i in stamps.indices) {
             if (stamps[i] != stamp) continue
@@ -108,6 +131,9 @@ internal class DepthTimeline {
         return found
     }
 }
+
+/** A little more than the time between two seeks of a drag on the remote (250 ms). */
+internal const val SEEK_SETTLE_NANOS = 350_000_000L
 
 /** One binding to one GL view. */
 internal class DepthRenderGate(
@@ -120,6 +146,7 @@ internal class DepthRenderGate(
 
     fun takeForUpload(): DepthFrameWorker.Result? {
         val map = worker.latest ?: return null
+        if (!film.settled()) return null
         if (sent === map || !isCurrent(map.generation)) return null
         sent = map
         return map
@@ -132,11 +159,19 @@ internal class DepthRenderGate(
     private var texture: Generation? = null
     private var guide: Generation? = null
     private var refinedTexture: Generation? = null
+    // What was last drawn in 3D: the map, the picture under it and its epoch.
+    private var shown: Generation? = null
+    private var shownStamp = 0L
+    private var shownEpoch = 0L
+    // A map refused only because the seeking has not stopped yet: see [wake].
+    @Volatile private var owed = false
 
     fun wantsPair(pair: Boolean, frozen: Boolean, latchChanged: Boolean): Boolean {
         // Only the same uninterrupted latch on this surface can keep a frozen pair.
         // Losing proof on the first one-eye draw or the first stereo draw counts too.
         val paused = film.oneEyeGeneration != null
+        // One picture for both eyes in between: what was drawn in 3D is not on the screen any more.
+        if (!pair) shown = null
         if (pair && !paused) return true
         if (latchChanged) verified = 0L
         if (pair || !paused) film.changePair(this, pair, keepFrozen = frozen && verified == film.epoch)
@@ -150,6 +185,7 @@ internal class DepthRenderGate(
         texture = null
         guide = null
         refinedTexture = null
+        shown = null
     }
 
     fun isCurrent(generation: Generation) =
@@ -178,12 +214,27 @@ internal class DepthRenderGate(
         // Stopped for the heat (Long.MAX_VALUE): no stream of maps, but a seek has retired the last
         // one and the film would stay flat until the phone cools. One map for where it landed.
         val stopped = interval == Long.MAX_VALUE
-        if (stopped && !(first && film.soughtSinceMapped())) return false
+        if (stopped) {
+            if (!(first && film.soughtSinceMapped())) return false
+            // A drag along the time bar lands many times; only where it ends is worth a map.
+            if (!film.settled()) {
+                owed = true
+                return false
+            }
+        }
         if (first) pacing.reset()
         if (!pacing.shouldCapture(first || fresh, now, if (stopped) 0L else interval)) return false
         captured = generation
         film.mapped(verified)
+        owed = false
         return true
+    }
+
+    /** Main tick: a paused film draws nothing by itself once the seeking has stopped. */
+    fun wake() {
+        if (!owed || !film.settled()) return
+        owed = false
+        redraw()
     }
 
     // The guide FBO exists before it contains any valid picture after EGL recreation.
@@ -200,5 +251,23 @@ internal class DepthRenderGate(
 
     fun usesRefinedTexture(): Boolean = texture != null && refinedTexture === texture
 
-    fun canDraw(): Boolean = texture?.let { verified == film.epoch && isCurrent(it) } == true
+    /**
+     * Whether the picture latched as [stamp] is drawn with the map in the texture. A seek retires
+     * that map before the first picture from the new place is there, and until then the picture on
+     * the screen keeps it: the film must not go flat while it only waits.
+     */
+    fun canDraw(stamp: Long): Boolean {
+        val map = texture ?: return false
+        if (verified == film.epoch && isCurrent(map)) {
+            shown = map
+            shownStamp = stamp
+            shownEpoch = verified
+            return true
+        }
+        if (shown !== map || film.target !== this || shownEpoch == film.epoch) return false
+        // The same picture, or one the player had already sent to the screen before the seek.
+        if (stamp == shownStamp || film.releasedOnlyIn(stamp, shownEpoch)) return true
+        shown = null
+        return false
+    }
 }
