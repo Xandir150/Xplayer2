@@ -15,7 +15,7 @@ internal fun needsDisplayName(title: String?, lastSegment: String?): Boolean =
  * called it; a link often ends in "24.mkv", but may carry a real name too.
  */
 internal fun needsTagTitle(scheme: String?, lastSegment: String?): Boolean = when (scheme?.lowercase()) {
-    "smb", "file" -> false
+    "smb", "ftp", "file" -> false
     else -> lastSegment.orEmpty().substringBeforeLast('.').split(Regex("[^\\p{L}]+")).count { it.length >= 3 } < 2
 }
 

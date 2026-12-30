@@ -16,6 +16,7 @@ import coil3.load
 import coil3.request.crossfade
 import com.google.android.material.button.MaterialButton
 import com.teleteh.xplayer2.R
+import com.teleteh.xplayer2.data.network.FtpAddress
 import com.teleteh.xplayer2.data.network.NetworkItem
 import com.teleteh.xplayer2.data.network.WebSourceType
 import com.teleteh.xplayer2.ui.util.CardPosition
@@ -313,7 +314,13 @@ internal class NetworkAdapter(
             }
         }
 
-        private fun smbPlace(address: String): String = try {
+        private fun smbPlace(address: String): String = FtpAddress.parse(address)?.let { ftp ->
+            val port = if (ftp.port != FtpAddress.PORT) ":${ftp.port}" else ""
+            val folder = ftp.path.firstOrNull()
+                ?.let { "/" + FtpAddress.display(it, java.util.Locale.getDefault().toLanguageTag()) }
+                .orEmpty()
+            "FTP · ${ftp.host}$port$folder"
+        } ?: try {
             val u = Uri.parse(address)
             val host = u.host ?: address
             val port = if (u.port != -1) ":${u.port}" else ""

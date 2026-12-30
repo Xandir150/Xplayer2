@@ -40,6 +40,12 @@ internal interface PlayerControls {
     fun stepLazy3dStrength(steps: Int)
     fun applySwapEyesPreference()
 
+    // The films around it
+    fun canPlayPrevious(): Boolean
+    fun canPlayNext(): Boolean
+    fun playPrevious()
+    fun playNext()
+
     // Sound, subtitles, quality
     fun getAudioTracks(): List<Pair<String, Int>>
     fun getSelectedAudioTrackIndex(): Int
@@ -54,6 +60,10 @@ internal interface PlayerControls {
     fun getSubtitleTracks(): List<Pair<String, Int>>
     fun getSelectedSubtitleTrackIndex(): Int
     fun selectSubtitleTrack(index: Int)
+    fun canOpenSubtitles(): Boolean
+    /** A picker of subtitle files opens now: what it brings belongs to the film open now. */
+    fun pickingSubtitles()
+    fun addSubtitleFile(file: android.net.Uri?)
     fun hasMultipleQualities(): Boolean
     fun getQualityVariants(): List<String>
     fun getSelectedQualityIndex(): Int

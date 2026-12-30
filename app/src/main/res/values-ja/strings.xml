@@ -394,7 +394,7 @@
     <string name="smb_guest">ゲスト</string>
     <string name="smb_with_password">パスワードあり</string>
     <string name="smb_username">ユーザー名</string>
-    <string name="smb_address_error">smb://server/share の形式で入力してください</string>
+    <string name="smb_address_error">smb://server/share または ftp://server/folder の形式で入力してください</string>
     <string name="smb_username_error">ユーザー名を入力してください</string>
     <string name="pclink_online">オンライン</string>
     <string name="pclink_looking">検索中…</string>
@@ -405,4 +405,8 @@
     <string name="source_removed">削除しました</string>
     <string name="pclink_last_connected">前回の接続: %s</string>
     <string name="pclink_just_now">たった今</string>
+    <string name="subtitle_open_file">ファイルを開く…</string>
+    <string name="subtitle_open_failed">このファイルに字幕がありません</string>
+    <string name="player_previous_film">前の動画</string>
+    <string name="player_next_film">次の動画</string>
 </resources>

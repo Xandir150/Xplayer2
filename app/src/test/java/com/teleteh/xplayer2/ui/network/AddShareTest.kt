@@ -48,4 +48,13 @@ class AddShareTest {
         // The same folder again keeps its name.
         assertEquals("films", shareName("", "smb://nas/films", saved))
     }
+
+    @Test
+    fun anFtpAddressIsKeptWithoutItsLogin() {
+        assertEquals("ftp://nas/films", smbAddress(" ftp://ann:secret@nas/films "))
+        assertEquals("ftp://nas:2121/", smbAddress("FTP://nas:2121"))
+        assertNull(smbAddress("ftp://"))
+        assertEquals("films", shareName("", "ftp://nas/films", emptyList()))
+        assertEquals("nas", shareName("", "ftp://nas/", emptyList()))
+    }
 }

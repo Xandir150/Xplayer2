@@ -16,6 +16,7 @@ import com.google.android.material.appbar.MaterialToolbar
 import com.teleteh.xplayer2.R
 import com.teleteh.xplayer2.data.network.WebSourceStore
 import com.teleteh.xplayer2.player.InternalLaunch
+import com.teleteh.xplayer2.player.PlayQueue
 import com.teleteh.xplayer2.player.PlayerActivity
 import com.teleteh.xplayer2.ui.glasses.HeadMenu
 import com.teleteh.xplayer2.ui.glasses.VideoListPage
@@ -106,6 +107,7 @@ class CloudFolderActivity : AppCompatActivity() {
             WebSourceStore(this).addOrUpdate(place.service.source, folder.name ?: getString(place.service.title), it)
         }
         progress.visibility = View.GONE
+        videos = folder.items.filterIsInstance<CloudItem.Video>().map { it.video }
         adapter.submit(folder.items)
         if (folder.truncated) {
             HeadMenu.tell(this, R.string.list_incomplete)
@@ -115,6 +117,9 @@ class CloudFolderActivity : AppCompatActivity() {
                 canRetry = folder.truncated)
         }
     }
+
+    /** The videos of the folder on the screen, in its order. */
+    private var videos: List<CloudVideo> = emptyList()
 
     private fun onItem(item: CloudItem) {
         when (item) {
@@ -140,12 +145,25 @@ class CloudFolderActivity : AppCompatActivity() {
                 if (finishAfter) finish()
                 return@launch
             }
-            startActivity(Intent(this@CloudFolderActivity, PlayerActivity::class.java).apply {
+            val intent = playerIntent(this@CloudFolderActivity, video, address, fromList = !finishAfter)
+            // The videos of the folder are the player's previous and next.
+            PlayQueue.around(videos, video, { it.title.orEmpty() }) { context, other ->
+                other.address()?.let { playerIntent(context, other, it, fromList = true) }
+            }?.let { PlayQueue.attach(intent, it) }
+            startActivity(intent)
+            if (finishAfter) finish()
+        }
+    }
+
+    companion object {
+        /** Not of this screen: the queue keeps it after the screen is gone. */
+        private fun playerIntent(context: Context, video: CloudVideo, address: CloudAddress, fromList: Boolean) =
+            Intent(context, PlayerActivity::class.java).apply {
                 InternalLaunch.mark(this)   // the player takes the recents key only from us
                 action = Intent.ACTION_VIEW
                 data = Uri.parse(address.url)
                 putExtra(PlayerActivity.EXTRA_TITLE, video.title)
-                putExtra(PlayerActivity.EXTRA_FROM_LIST, !finishAfter)
+                putExtra(PlayerActivity.EXTRA_FROM_LIST, fromList)
                 video.poster?.let { putExtra(PlayerActivity.EXTRA_POSTER_URL, it) }
                 // Durable identity so this lands in Recents and replays/resumes.
                 if (!video.recentUri.isNullOrBlank()) putExtra(PlayerActivity.EXTRA_RECENT_URI, video.recentUri)
@@ -154,12 +172,8 @@ class CloudFolderActivity : AppCompatActivity() {
                     putExtra(PlayerActivity.EXTRA_STREAM_LABELS, address.streams.map { it.label }.toTypedArray())
                     putExtra(PlayerActivity.EXTRA_STREAM_URLS, address.streams.map { it.url }.toTypedArray())
                 }
-            })
-            if (finishAfter) finish()
-        }
-    }
+            }
 
-    companion object {
         private const val EXTRA_SERVICE = "cloud_service"
         private const val EXTRA_LINK = "cloud_link"
         private const val EXTRA_PATH = "cloud_path"

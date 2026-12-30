@@ -56,4 +56,9 @@ class TrackChoiceTest {
         }
         assertNull(TrackChoice.fromJson(null))
     }
+
+    @Test fun offIsAPickThatMeansNoTrack() {
+        assertNull(TrackChoice.OFF.findIn(film))
+        assertEquals(TrackChoice.OFF, TrackChoice.fromJson(JSONObject(TrackChoice.OFF.toJson().toString())))
+    }
 }

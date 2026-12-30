@@ -125,10 +125,19 @@ import com.teleteh.xplayer2.util.SharedMediaUrl
 import com.teleteh.xplayer2.util.WebSourceClassifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.withStarted
 import com.teleteh.xplayer2.ui.util.FilmPad
 import com.teleteh.xplayer2.ui.util.GamePad
 import java.nio.IntBuffer
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withTimeoutOrNull
+import androidx.activity.result.contract.ActivityResultContracts
+import com.teleteh.xplayer2.data.NaturalOrder
+import com.teleteh.xplayer2.data.network.ServerFolder
+import com.teleteh.xplayer2.data.network.SmbClient
+import com.teleteh.xplayer2.data.subtitles.SubtitleStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -145,6 +154,12 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         private const val RESIZE_MODES = 7
         /** The controls leave a playing film after this long without a touch or a key. */
         private const val CONTROLS_TIMEOUT_MS = 3000
+        /** For the folder of a film and its subtitle files. */
+        private const val LOOK_AROUND_MS = 6_000L
+        /** Subtitle files at links, from a screen of this app: see [ExternalSubtitles.Link]. */
+        const val EXTRA_SUBTITLE_URLS = "com.teleteh.xplayer2.extra.SUBTITLE_URLS"
+        const val EXTRA_SUBTITLE_NAMES = "com.teleteh.xplayer2.extra.SUBTITLE_NAMES"
+        const val EXTRA_SUBTITLE_LANGUAGES = "com.teleteh.xplayer2.extra.SUBTITLE_LANGUAGES"
         private val VOLUME_BOOST_STEPS_MB = intArrayOf(0, 600, 1200, 1800, 2400)
 
         // What the viewer chose about the sound.
@@ -559,7 +574,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
             serviceBound = true
             // Start foreground if we have a player and presentation
             if (presentation != null) {
-                player?.let { playbackService?.startForegroundPlayback(it, currentResolvedTitle) }
+                player?.let { playbackService?.startForegroundPlayback(asShown(it), currentResolvedTitle) }
             }
         }
         override fun onServiceDisconnected(name: ComponentName?) {
@@ -578,6 +593,28 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
     // Flag to prevent premature player initialization during stream extraction
     private var isExtractingStream: Boolean = false
     private var extractionJob: Job? = null
+    /** The films around the open one: of the list it was picked from, or of its folder on a server. */
+    private var queue: PlayQueue? = null
+    private var queueJob: Job? = null
+    /** What was set for the film before this one in the queue, for one that has nothing of its own. */
+    private var inherited: Inherited? = null
+    /** On its way there: set only while the queue opens its next film. */
+    private var handingOn: Inherited? = null
+    /** Subtitle files of this film: the one the user picked first, then those that came with it. */
+    private var externalSubtitles: List<SubtitleStore.Stored> = emptyList()
+    private var pickedSubtitleFiles = 0
+    /** The film a subtitle file is being picked for. */
+    private var pickingFor: String? = null
+    private val subtitleFiles by lazy { ExternalSubtitles(applicationContext) }
+
+    private class Inherited(
+        val stereo: StereoChoice?,
+        val sbsShift: Boolean,
+        val resizeMode: Int,
+        val volumeBoostMb: Int,
+        val audio: TrackChoice?,
+        val text: TrackChoice?,
+    )
     private var sourceGeneration = 0L
     /** This source got as far as a picture or sound. */
     private var sourceOpened = false
@@ -967,6 +1004,12 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         extractionJob?.cancel()
         extractionJob = null
         isExtractingStream = false
+        queueJob?.cancel()
+        queue = null
+        inherited = handingOn
+        handingOn = null
+        externalSubtitles = emptyList()
+        pickedSubtitleFiles = 0
         setIntent(intent)
         intentReplaced = true
         setPlaybackFailure(null)
@@ -1160,10 +1203,91 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
             ?: restoredRecentKey)
             ?.let { runCatching { Uri.parse(it) }.getOrNull() }
         android.util.Log.i("XPlayer2", "Source: ${redactUrl(uri)}, isSupported=${VideoStreamExtractor.isSupported(uri, isYouTubeEnabled())}")
+        queue = PlayQueue.of(intent)
+        externalSubtitles = subtitleFiles.pickedFor(filmKey() ?: uri.toString())
+        pickedSubtitleFiles = externalSubtitles.size
         openPlaybackUri(uri, intent)
     }
 
-    private fun openPlaybackUri(uri: Uri, intent: Intent?, refreshLink: Boolean = false) {
+    private fun filmKey(): String? = (recentKeyUri ?: sourceUri)?.toString()
+
+    /** The videos, or for a sound file the sounds, of its folder, in their order. */
+    private fun folderQueue(folder: ServerFolder): PlayQueue? {
+        val video = ExternalSubtitles.isVideoName(folder.film)
+        val films = folder.names
+            .filter { SmbClient.isMedia(it) && ExternalSubtitles.isVideoName(it) == video }
+            .sortedWith(compareBy(NaturalOrder) { folder.title(it) })
+        return PlayQueue.around(films, folder.film, folder::title) { context, name ->
+            InternalLaunch.mark(
+                Intent(context, PlayerActivity::class.java)
+                    .setData(Uri.parse(folder.address(name)))
+                    .putExtra(EXTRA_TITLE, folder.title(name))
+            )
+        }
+    }
+
+    private fun subtitleLinks(intent: Intent?): List<ExternalSubtitles.Link> {
+        // Ours only: from outside it would make the app fetch whatever another names.
+        val own = intent?.takeIf { InternalLaunch.isInternal(it) } ?: return emptyList()
+        val urls = own.getStringArrayExtra(EXTRA_SUBTITLE_URLS) ?: return emptyList()
+        val names = own.getStringArrayExtra(EXTRA_SUBTITLE_NAMES) ?: return emptyList()
+        val languages = own.getStringArrayExtra(EXTRA_SUBTITLE_LANGUAGES)
+        return urls.indices.filter { it < names.size }.map {
+            ExternalSubtitles.Link(urls[it], names[it], languages?.getOrNull(it)?.ifEmpty { null })
+        }
+    }
+
+    /**
+     * Before a film starts: what lies beside it on a file server, and the subtitles it came with
+     * as links. Both have to be there when the player is built. A server that does not answer in
+     * time is not waited for: the film then goes without what has not arrived.
+     */
+    private fun lookAround(uri: Uri, intent: Intent?) {
+        titleCenterView?.text = getString(R.string.loading_stream)
+        isExtractingStream = true
+        val generation = sourceGeneration
+        val links = subtitleLinks(intent)
+        val key = filmKey() ?: uri.toString()
+        val listed = queue != null
+        val app = applicationContext
+        val subtitles = subtitleFiles
+        extractionJob = lifecycleScope.launch {
+            // The list apart from the subtitle files: slow ones must not take the neighbours too.
+            val listing = async(Dispatchers.IO) {
+                runCatching {
+                    ServerFolder.of(app, uri)?.let { it to if (listed) null else folderQueue(it) }
+                }.getOrNull()
+            }
+            val search = async(Dispatchers.IO) {
+                val wanted = { isActive }
+                runCatching {
+                    if (links.isNotEmpty()) subtitles.linked(key, links, wanted)
+                    else listing.await()?.let { subtitles.beside(key, it.first, wanted) }
+                }.getOrNull()
+            }
+            val (files, neighbours) = withTimeoutOrNull(LOOK_AROUND_MS) { search.await() to listing.await() }
+                ?.let { it.first to it.second?.second }
+                ?: (null to if (listing.isCompleted) listing.await()?.second else null)
+            search.cancel()
+            listing.cancel()
+            // A film with only the phone to show it must not start behind another app.
+            if (presentation == null && !isOnExternalDisplay()) lifecycle.withStarted {}
+            if (generation != sourceGeneration || isDestroyed || isFinishing) return@launch
+            isExtractingStream = false
+            files?.let { externalSubtitles = externalSubtitles.take(pickedSubtitleFiles) + it }
+            if (queue == null) queue = neighbours
+            openPlaybackUri(uri, intent, lookedAround = true)
+            PlayerLink.remote?.syncControls()
+        }
+    }
+
+    private fun openPlaybackUri(
+        uri: Uri, intent: Intent?, refreshLink: Boolean = false, lookedAround: Boolean = false,
+    ) {
+        if (!lookedAround && !refreshLink && (ServerFolder.has(uri) || subtitleLinks(intent).isNotEmpty())) {
+            lookAround(uri, intent)
+            return
+        }
         val injectedLabels = intent?.getStringArrayExtra(EXTRA_STREAM_LABELS)
         val injectedUrls = intent?.getStringArrayExtra(EXTRA_STREAM_URLS)
         if (injectedUrls != null && injectedLabels != null &&
@@ -1463,8 +1587,11 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
             KeyEvent.KEYCODE_MEDIA_PLAY -> { player?.let { Util.handlePlayButtonAction(it) }; true }
             KeyEvent.KEYCODE_MEDIA_PAUSE -> { glasses.playsWhenBack = false; player?.pause(); true }
             KeyEvent.KEYCODE_MEDIA_STOP -> { finishAndClose(); true }
-            KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { seekRelative(-10000L); true }
-            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_NEXT -> { seekRelative(10000L); true }
+            KeyEvent.KEYCODE_MEDIA_REWIND -> { seekRelative(-10000L); true }
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { seekRelative(10000L); true }
+            // Without a list around the film these two wind, as they always have.
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { if (canPlayPrevious()) playPrevious() else seekRelative(-10000L); true }
+            KeyEvent.KEYCODE_MEDIA_NEXT -> { if (canPlayNext()) playNext() else seekRelative(10000L); true }
             KeyEvent.KEYCODE_CAPTIONS -> { showSubtitleMenu(); true }
             else -> super.onKeyDown(keyCode, event)
         }
@@ -1625,7 +1752,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
                     .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                     .build()
                 // Bind player to UI controls (PlayerView), but video output will be our GL surface
-                playerView.player = exo
+                playerView.player = asShown(exo)
                 val exoAttrs = AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
                     .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
@@ -1646,6 +1773,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
                 val mediaItem = MediaItem.Builder()
                     .setUri(uri)
                     .setVariant(variant)
+                    .setSubtitleConfigurations(ExternalSubtitles.configurations(externalSubtitles))
                     .apply { meta?.let { setMediaMetadata(it) } }
                     .build()
                 val audioUri = resolvedAudioUri
@@ -1706,11 +1834,14 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
                 // What was set for this film by hand. The boost is applied once the audio session is
                 // ready (see rebindLoudnessEnhancer); one never seen gets the default for its source.
                 takeSaved(recent, sourceUri ?: uri)
+                val before = inherited
+                inherited = null
+                if (recent == null && before != null) takeInherited(before)
                 applySbsShiftIfNeeded()
                 applyResizeMode()
                 if (!picksKnown || recentIsNewer) {
-                    pickedAudio = recent?.audioTrack
-                    pickedText = recent?.textTrack
+                    pickedAudio = recent?.audioTrack ?: before?.audio
+                    pickedText = recent?.textTrack ?: before?.text
                 }
                 picksKnown = true
                 tracksDue = true
@@ -1818,7 +1949,11 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
                             variantPlayed = true
                             if (playbackFailure != null) setPlaybackFailure(null)
                         }
-                        if (player === exo && playbackState == Player.STATE_ENDED) saveProgress()
+                        if (player === exo && playbackState == Player.STATE_ENDED) {
+                            saveProgress()
+                            // Posted: the next film releases this player, which is still calling.
+                            uiHandler.post { followOn(exo) }
+                        }
                     }
                     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                         // From a key, the notification or a retry: without a panel it only says what
@@ -2351,7 +2486,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
     private fun startPlaybackService() {
         if (serviceBound) {
             // Already bound, just start foreground
-            player?.let { playbackService?.startForegroundPlayback(it, currentResolvedTitle) }
+            player?.let { playbackService?.startForegroundPlayback(asShown(it), currentResolvedTitle) }
             return
         }
         val intent = Intent(this, PlaybackService::class.java)
@@ -2475,6 +2610,14 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
                 }
                 addChoice(item.label, isSelected) { applyTrackSelection(item, trackType) }
             }
+            if (!audio && canOpenSubtitles()) {
+                addGroup()
+                addAction(getString(R.string.subtitle_open_file), key = "file") {
+                    sheet.dismiss()
+                    pickSubtitles()
+                    getString(R.string.subtitle_open_file)
+                }
+            }
             // Under the tracks: they are what the sheet is opened for.
             if (audio) {
                 addGroup()
@@ -2506,6 +2649,20 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         menuSheet = sheet
         sheet.setOnDismissListener { if (menuSheet === sheet) menuSheet = null }
         sheet.show()
+    }
+
+    private val subtitlePicker =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { file -> addSubtitleFile(file) }
+
+    private fun pickSubtitles() {
+        pickingSubtitles()
+        try {
+            // Android knows no type for most of these files: all are offered, and the content decides.
+            subtitlePicker.launch(arrayOf("*/*"))
+        } catch (_: android.content.ActivityNotFoundException) {
+            pickingFor = null
+            AppNotice.show(this, R.string.subtitle_open_failed, Toast.LENGTH_LONG)
+        }
     }
 
     private fun showAudioMenu() = showTrackMenu(C.TRACK_TYPE_AUDIO)
@@ -2557,6 +2714,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         val item = MediaItem.Builder()
             .setUri(url)
             .setVariant(variant)
+            .setSubtitleConfigurations(ExternalSubtitles.configurations(externalSubtitles))
             .apply { exo.currentMediaItem?.mediaMetadata?.let { setMediaMetadata(it) } }
             .build()
         // With the position, not seekTo afterwards: the swap reports "not playing" at once, and
@@ -2590,7 +2748,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
                     .putString(AUDIO_LANGUAGE_KEY, choice?.language).apply()
             }
         } else {
-            pickedText = choice
+            pickedText = if (item.isOff) TrackChoice.OFF else choice
         }
         selectTrack(item, trackType)
         saveProgress()
@@ -2618,6 +2776,25 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
             val at = picked?.findIn(choices.map { it.second }) ?: continue
             selectTrack(choices[at].first, type)
         }
+        showExternalSubtitles()
+    }
+
+    /**
+     * A subtitle file that lies by the film, or that the user picked for it, is there to be read:
+     * it is shown unless the user turned subtitles off, or chose one of the film's own that is here.
+     */
+    private fun showExternalSubtitles() {
+        if (externalSubtitles.isEmpty() || pickedText == TrackChoice.OFF) return
+        val choices = choicesOf(C.TRACK_TYPE_TEXT)
+        if (pickedText?.findIn(choices.map { it.second }) != null) return
+        val own = choices.map { it.first }.filter { item ->
+            item.group!!.getTrackFormat(item.trackIndexInGroup!!).id?.contains(ExternalSubtitles.ID) == true
+        }
+        if (own.isEmpty()) return
+        val formats = own.map { it.group!!.getTrackFormat(it.trackIndexInGroup!!) }
+        val first = if (pickedSubtitleFiles > 0) formats.indexOfFirst { it.id?.endsWith("${ExternalSubtitles.ID}0") == true }
+        else subtitleFiles.preferred(formats.map { it.language })
+        selectTrack(own[first.coerceAtLeast(0)], C.TRACK_TYPE_TEXT)
     }
 
     /** The address of a page, or one with an identity of its own, does not go to another film. */
@@ -2847,6 +3024,21 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         return Bitmap.createScaledBitmap(eye, cut.shownWidth, cut.height, true)
     }
 
+    /**
+     * A film that ended goes on by itself to the next part of its series, but not while a subtitle
+     * file is being picked for it.
+     */
+    private fun followOn(exo: ExoPlayer) {
+        if (player !== exo || exo.playbackState != Player.STATE_ENDED || !exo.playWhenReady) return
+        if (queue?.sameSeries(1) != true || endedShort(exo)) return
+        if (pickingFor != null && pickingFor == filmKey()) return
+        playQueued(1)
+    }
+
+    /** A film cut short ends early, and that is not its end. */
+    private fun endedShort(exo: ExoPlayer): Boolean =
+        !canSeek() && exo.currentPosition < exo.duration.coerceAtLeast(0) * 95 / 100
+
     private fun saveProgress() {
         val uri = sourceUri ?: return
         // Recents are keyed by the durable identity when one was provided (e.g. Yandex Disk's
@@ -2857,10 +3049,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         // its place.
         if (!sourceOpened) return
         val duration = exo.duration.takeIf { it > 0 } ?: 0L
-        // A film cut short ends early, and that is not its end.
-        val cut = !canSeek() && exo.currentPosition < duration * 95 / 100
         val progress = PlaybackProgress.from(
-            exo.currentPosition, exo.duration, exo.playbackState == Player.STATE_ENDED && !cut
+            exo.currentPosition, exo.duration, exo.playbackState == Player.STATE_ENDED && !endedShort(exo)
         )
         // Prefer Media3 metadata title if available; fallback to display name/lastPath
         val title = bestTitleForCurrent()
@@ -3227,7 +3417,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
                 // Disconnect from GL surface, then rebind PlayerView so it grabs its own surface back.
                 exo.clearVideoSurface()
                 playerView.player = null
-                playerView.player = exo
+                playerView.player = asShown(exo)
                 android.util.Log.i("XPlayer2", "Pipeline: DIRECT (no GL pass)")
             }
         }
@@ -3565,6 +3755,114 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         if (!canSeek()) return
         player?.seekTo(positionMs.coerceAtLeast(0))
         flashGlassesOsd()
+    }
+
+    override fun canPlayPrevious(): Boolean = queue?.hasPrevious == true
+    override fun canPlayNext(): Boolean = queue?.hasNext == true
+    override fun playPrevious() = playQueued(-1)
+    override fun playNext() = playQueued(1)
+
+    private fun asShown(exo: ExoPlayer): Player =
+        queue?.let { QueuePlayer(exo, it) { step -> playQueued(step) } } ?: exo
+
+    /** Opens the film [step] places on in the queue, in this player and on the same screens. */
+    private fun playQueued(step: Int) {
+        val next = queue?.moved(step) ?: return
+        if (queueJob?.isActive == true) return
+        val generation = sourceGeneration
+        queueJob = lifecycleScope.launch {
+            val opening = try {
+                next.intent(applicationContext)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("XPlayer2", "Cannot open the next film (${e.javaClass.simpleName})")
+                null
+            }
+            if (generation != sourceGeneration || isDestroyed || isFinishing) return@launch
+            // A film with only the phone to show it must not start behind another app.
+            if (presentation == null && !isOnExternalDisplay()) lifecycle.withStarted {}
+            if (generation != sourceGeneration || isDestroyed || isFinishing) return@launch
+            if (opening == null) {
+                AppNotice.show(this@PlayerActivity, R.string.playback_server_unavailable, Toast.LENGTH_LONG)
+                return@launch
+            }
+            PlayQueue.attach(opening, next)
+            opening.putExtra(EXTRA_FROM_LIST, openedFromList)
+            val stereo = if (queue?.sameSeries(step) == true) {
+                StereoChoice.current(manualStereoMode, lazy3dEnabled)
+            } else null
+            handingOn = Inherited(stereo, sbsShiftEnabled, resizeMode, volumeBoostMb, pickedAudio, pickedText)
+            // This job ends with the film it was started from.
+            queueJob = null
+            onNewIntent(opening)
+            // The notification still holds the player that is gone.
+            updatePlaybackService()
+        }
+    }
+
+    private fun takeInherited(before: Inherited) {
+        before.stereo?.let { choice ->
+            manualStereoMode = choice.manual
+            resolvedStereoMode = choice.manual
+            // Once the player is built.
+            val generation = sourceGeneration
+            if (choice.depth) uiHandler.post {
+                if (generation == sourceGeneration && !isDestroyed) applyStereoChoice(choice)
+            }
+        }
+        sbsShiftEnabled = before.sbsShift
+        btnShiftRef?.isChecked = before.sbsShift
+        resizeMode = before.resizeMode
+        volumeBoostMb = before.volumeBoostMb
+        loudnessLevel?.surroundBoostDb = volumeBoostMb / 100.0
+    }
+
+    override fun canOpenSubtitles(): Boolean = !isPcLinkMode && sourceUri != null && resolvedAudioUri == null
+
+    override fun pickingSubtitles() {
+        pickingFor = filmKey()
+    }
+
+    /** A subtitle file the user picked, or null when the picker was closed without one. */
+    override fun addSubtitleFile(file: Uri?) {
+        val picking = pickingFor
+        pickingFor = null
+        val current = filmKey() ?: return
+        val key = picking ?: current
+        if (file == null) {
+            // It may have ended while the picker was open.
+            player?.let(::followOn)
+            return
+        }
+        if (!canOpenSubtitles()) return
+        val generation = sourceGeneration
+        val subtitles = subtitleFiles
+        lifecycleScope.launch {
+            val name = contentResolver.displayName(file) ?: file.lastPathSegment.orEmpty()
+            val taken = withContext(Dispatchers.IO) { subtitles.take(key, file, name) }
+            // Picked for a film that is gone: kept for it, and nothing changes on the screen.
+            if (generation != sourceGeneration || key != current || isDestroyed || isFinishing) return@launch
+            if (taken.isEmpty()) {
+                AppNotice.show(this@PlayerActivity, R.string.subtitle_open_failed, Toast.LENGTH_LONG)
+                return@launch
+            }
+            externalSubtitles = taken + externalSubtitles.drop(pickedSubtitleFiles)
+            pickedSubtitleFiles = taken.size
+            pickedText = null
+            val exo = player ?: return@launch
+            val item = exo.currentMediaItem ?: return@launch
+            // The track chosen before goes with the old item.
+            trackSelector?.let {
+                it.parameters = it.buildUponParameters().clearOverridesOfType(C.TRACK_TYPE_TEXT).build()
+            }
+            tracksDue = true
+            exo.setMediaItem(
+                item.buildUpon().setSubtitleConfigurations(ExternalSubtitles.configurations(externalSubtitles)).build(),
+                exo.currentPosition
+            )
+            exo.prepare()
+        }
     }
 
     override fun seekRelative(deltaMs: Long) {

@@ -20,6 +20,7 @@ import android.widget.ImageView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.ViewFlipper
+import androidx.activity.result.contract.ActivityResultContracts
 import kotlin.math.abs
 import androidx.activity.addCallback
 import androidx.appcompat.app.AppCompatActivity
@@ -67,6 +68,8 @@ class RemoteControlActivity : AppCompatActivity(), PlayerRemote {
     private lateinit var tvDuration: TextView
     private lateinit var seekBar: SeekBar
     private lateinit var btnPlayPause: ImageButton
+    private lateinit var btnPrevious: ImageButton
+    private lateinit var btnNext: ImageButton
     private lateinit var btnFormat: MaterialButton
     private var pocketHint: androidx.appcompat.app.AlertDialog? = null
     private lateinit var btnAudio: MaterialButton
@@ -222,6 +225,17 @@ class RemoteControlActivity : AppCompatActivity(), PlayerRemote {
         findViewById<ImageButton>(R.id.btnForward).setOnClickListener {
             hapticSeekForward()
             PlayerLink.player?.seekRelative(10000)
+        }
+
+        btnPrevious = findViewById(R.id.btnPrevious)
+        btnPrevious.setOnClickListener {
+            hapticClick()
+            PlayerLink.player?.playPrevious()
+        }
+        btnNext = findViewById(R.id.btnNext)
+        btnNext.setOnClickListener {
+            hapticClick()
+            PlayerLink.player?.playNext()
         }
 
         // SeekBar. This listener only matters for D-pad/TV key events now — finger input is fully
@@ -940,7 +954,23 @@ class RemoteControlActivity : AppCompatActivity(), PlayerRemote {
         updatePlayPauseButton()
     }
 
+    /** Both stand while the film has neighbours; the one that leads nowhere is dimmed. */
+    private fun updateQueueButtons() {
+        val player = PlayerLink.player ?: return
+        val previous = player.canPlayPrevious()
+        val next = player.canPlayNext()
+        // While the next film loads its folder is not read yet: the buttons keep their places.
+        if (!previous && !next && player.getDuration() <= 0L) return
+        val visibility = if (previous || next) View.VISIBLE else View.GONE
+        for ((button, can) in listOf(btnPrevious to previous, btnNext to next)) {
+            button.visibility = visibility
+            button.isEnabled = can
+            button.alpha = if (can) 1f else 0.38f
+        }
+    }
+
     private fun updatePlayPauseButton() {
+        updateQueueButtons()
         val isPlaying = PlayerLink.player?.isPlaying() ?: false
         btnPlayPause.setImageResource(
             if (isPlaying) R.drawable.ic_pause_24
@@ -1183,15 +1213,40 @@ class RemoteControlActivity : AppCompatActivity(), PlayerRemote {
         // The list always has "Off"; alone it offers nothing to choose.
         if (tracks.size <= 1) {
             addNote(getString(R.string.subtitle_none))
-            return@showSheet
-        }
-        val selected = player.getSelectedSubtitleTrackIndex()
-        val checked = tracks.indexOfFirst { it.second == selected }.coerceAtLeast(0)
-        tracks.forEachIndexed { i, (label, trackIndex) ->
-            addChoice(label, i == checked) {
-                hapticClick()
-                player.selectSubtitleTrack(trackIndex)
+        } else {
+            val selected = player.getSelectedSubtitleTrackIndex()
+            val checked = tracks.indexOfFirst { it.second == selected }.coerceAtLeast(0)
+            tracks.forEachIndexed { i, (label, trackIndex) ->
+                addChoice(label, i == checked) {
+                    hapticClick()
+                    player.selectSubtitleTrack(trackIndex)
+                }
             }
+        }
+        if (player.canOpenSubtitles()) {
+            addGroup()
+            addAction(getString(R.string.subtitle_open_file), key = "file") {
+                hapticClick()
+                sheet?.dismiss()
+                pickSubtitles()
+                getString(R.string.subtitle_open_file)
+            }
+        }
+    }
+
+    private val subtitlePicker =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { file ->
+            PlayerLink.player?.addSubtitleFile(file)
+        }
+
+    private fun pickSubtitles() {
+        PlayerLink.player?.pickingSubtitles()
+        try {
+            // Android knows no type for most of these files: all are offered, and the content decides.
+            subtitlePicker.launch(arrayOf("*/*"))
+        } catch (_: android.content.ActivityNotFoundException) {
+            PlayerLink.player?.addSubtitleFile(null)
+            com.teleteh.xplayer2.ui.util.AppNotice.show(this, R.string.subtitle_open_failed, android.widget.Toast.LENGTH_LONG)
         }
     }
 

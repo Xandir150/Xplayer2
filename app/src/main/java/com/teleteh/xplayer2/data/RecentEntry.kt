@@ -84,7 +84,7 @@ data class RecentEntry(
                 // Local files
                 scheme == "content" || scheme == "file" -> SourceType.LOCAL
                 // Network sources
-                scheme == "smb" || scheme == "http" || scheme == "https" -> SourceType.NETWORK
+                scheme in setOf("smb", "ftp", "http", "https") -> SourceType.NETWORK
                 else -> SourceType.UNKNOWN
             }
         }

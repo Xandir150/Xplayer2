@@ -98,10 +98,18 @@
   1080p, on a 4K television at 4K. A 3D film with both pictures in one frame still takes 4K. A
   quality picked by hand is played as picked.
 - YouTube videos longer than about 18 minutes follow the link too.
+- A paused film is clean: the controls leave after a few seconds and come back at a touch.
+- Next and previous video: in a network drive, FTP, DLNA, cloud or VK list, with the buttons of
+  the player and of the phone remote and with the media keys. The next part of a series starts by
+  itself.
+- Subtitle files that lie by a film on a network drive or an FTP server are shown with it, and a
+  subtitle file can be opened by hand. SMI (SAMI) files work, and old files in other encodings are
+  read correctly.
 - 4K films from OK open in 4K again: the player took the 1440p file and called it 2160p.
 
 ## Network
 
+- FTP: add an `ftp://` folder or paste a link, and browse and play it like a network drive.
 - Away from home, or with the server switched off, a film from the history says within seconds that
   the server is not available. Its place, tracks and picture stay for the next time.
 - Old network drives are found again. Logins for network sources are saved.

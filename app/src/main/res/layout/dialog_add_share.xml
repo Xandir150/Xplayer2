@@ -10,7 +10,7 @@
         android:id="@+id/etShareAddress"
         style="@style/Widget.XPlayer.FormField"
         android:layout_marginTop="0dp"
-        android:hint="smb://server/share"
+        android:hint="smb://server/share, ftp://server"
         android:importantForAutofill="no"
         android:inputType="textUri" />
 

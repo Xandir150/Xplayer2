@@ -2,6 +2,7 @@ package com.teleteh.xplayer2.ui.network
 
 import androidx.annotation.StringRes
 import com.teleteh.xplayer2.R
+import com.teleteh.xplayer2.data.network.FtpAddress
 import com.teleteh.xplayer2.data.network.NetworkItem
 import com.teleteh.xplayer2.data.network.ServerUnreachableException
 import com.teleteh.xplayer2.ui.util.CardPosition
@@ -73,6 +74,10 @@ internal fun folderRows(
 
 /** The name of the folder at [address], as the "up" row of a network drive shows it. */
 internal fun folderName(address: String): String {
+    FtpAddress.parse(address)?.let { ftp ->
+        return ftp.path.lastOrNull()?.let { FtpAddress.display(it, java.util.Locale.getDefault().toLanguageTag()) }
+            ?: ftp.host
+    }
     val path = address.substringAfter("://").trimEnd('/')
     // With no folder in it, what is left is the server, which may carry a login before its name.
     return if ('/' in path) path.substringAfterLast('/') else path.substringAfterLast('@')

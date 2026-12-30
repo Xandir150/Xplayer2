@@ -80,6 +80,7 @@ object Diagnostics {
         SourceType.LOCAL -> "file"
         SourceType.NETWORK -> when {
             scheme.equals("smb", ignoreCase = true) -> "smb"
+            scheme.equals("ftp", ignoreCase = true) -> "ftp"
             atHome -> "home_network"
             else -> "web"
         }
