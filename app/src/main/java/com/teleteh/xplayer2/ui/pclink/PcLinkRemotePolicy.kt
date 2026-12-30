@@ -18,15 +18,15 @@ import kotlin.math.abs
  */
 object PcLinkRemotePolicy {
 
-    /** What a link-state reading has to do to the dim timer. */
+    /** What a picture-readiness reading has to do to the dim timer. */
     enum class Dim {
         /** Nothing changed — leave the timer exactly as it is. */
         LEAVE_ALONE,
 
-        /** Frames are arriving again: arm the idle timer so the phone can go dark. */
+        /** This wire has a renderable picture: arm the idle timer so the phone can go dark. */
         ARM,
 
-        /** Frames have stopped: disarm the timer and light the screen back up. */
+        /** This wire has no ready picture: disarm the timer and light the screen back up. */
         DISARM_AND_WAKE
     }
 
@@ -43,14 +43,15 @@ object PcLinkRemotePolicy {
      * second, and re-arming on every tick would restart the 5 s timer forever — the screen would
      * then never dim at all, which is the same defect wearing the opposite mask.
      *
-     * @param link the reading just taken.
-     * @param lastLink the reading this policy last acted on, or null on the first one.
+     * Audio and control can be healthy before a picture is ready. Conversely, a static desktop
+     * remains ready without fresh frames. The wire's sticky picture readiness is the distinction.
      */
-    fun dimAction(link: PcLinkSession.Link, lastLink: PcLinkSession.Link?): Dim = when {
-        link == lastLink -> Dim.LEAVE_ALONE
-        link == PcLinkSession.Link.STREAMING -> Dim.ARM
-        // Mid-reconnect, or with the link down, the user is looking at this screen to find out what
-        // happened — so a timer armed while streaming must not be allowed to black it out.
+    fun mayDim(link: PcLinkSession.Link, pictureReady: Boolean): Boolean =
+        link == PcLinkSession.Link.STREAMING && pictureReady
+
+    fun dimAction(ready: Boolean, lastReady: Boolean?): Dim = when {
+        ready == lastReady -> Dim.LEAVE_ALONE
+        ready -> Dim.ARM
         else -> Dim.DISARM_AND_WAKE
     }
 

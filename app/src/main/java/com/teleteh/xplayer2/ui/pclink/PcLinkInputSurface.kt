@@ -65,8 +65,7 @@ class PcLinkInputSurface(
         set(value) {
             if (field == value) return
             field = value
-            cancelLongPress()
-            resetGesture()
+            abandonGesture()
         }
 
     /** Whether a tap points at the desktop (absolute) instead of clicking where the cursor is. */
@@ -96,15 +95,27 @@ class PcLinkInputSurface(
     private var maxPointers = 0
     private var holdingLeft = false
 
-    private val longPress = Runnable {
-        tapRule.rejectTap()
-        val s = sender() ?: return@Runnable
-        // A long press starts a drag rather than clicking: press and hold, and the release comes
-        // with the finger lifting. This is the one gesture that leaves a button down between
-        // events, which is exactly why the sender tracks what it is holding.
-        holdingLeft = true
-        s.button(PcLinkInputProtocol.BUTTON_LEFT, true)
-        onDragStart()
+    // The sender belongs to the DOWN, not the next event (or delayed callback). A new wire
+    // can become ready while the old gesture is still in the Android event queue.
+    private var gestureSender: PcLinkInputSender? = null
+    private var gestureConsumed = false
+    private var pendingLongPress: Runnable? = null
+
+    private fun scheduleLongPress(origin: PcLinkInputSender) {
+        val callback = object : Runnable {
+            override fun run() {
+                if (pendingLongPress !== this) return
+                pendingLongPress = null
+                if (!enabled || gestureSender !== origin || sender() !== origin) return
+                tapRule.rejectTap()
+                // A long press starts a drag rather than clicking; release goes to this origin.
+                holdingLeft = true
+                origin.button(PcLinkInputProtocol.BUTTON_LEFT, true)
+                onDragStart()
+            }
+        }
+        pendingLongPress = callback
+        surface.postDelayed(callback, longPressTimeoutMs)
     }
 
     // ---------------------------------------------------------------------------------------
@@ -114,8 +125,31 @@ class PcLinkInputSurface(
     /** Returns true when the gesture was consumed as PC input, false to leave it to the remote. */
     fun onTouch(event: MotionEvent): Boolean {
         if (!enabled) return false
-        val s = sender() ?: return false
-        when (event.actionMasked) {
+        val action = event.actionMasked
+        val terminal = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL
+        val live = sender()
+        // Even if the readiness gate now returns null, a terminal event must finish the DOWN
+        // that this surface consumed. Never route the remainder of that gesture to another PC.
+        if (action == MotionEvent.ACTION_DOWN) {
+            if (gestureConsumed) abandonGesture()
+            if (live == null) return false
+            gestureSender = live
+            gestureConsumed = true
+        } else {
+            if (!gestureConsumed) return false
+            if (gestureSender == null || gestureSender !== live) {
+                if (gestureSender != null) {
+                    cancelLongPress()
+                    gestureSender?.let(::releaseHeldLeft)
+                    gestureSender = null
+                    resetGesture()
+                }
+                if (terminal) gestureConsumed = false
+                return true
+            }
+        }
+        val s = checkNotNull(gestureSender)
+        when (action) {
             MotionEvent.ACTION_DOWN -> {
                 downAtMs = event.eventTime
                 downX = event.x
@@ -124,15 +158,11 @@ class PcLinkInputSurface(
                 lastY = event.y
                 movedBeyondSlop = false
                 maxPointers = 1
-                // The last gesture's UP may never have reached us, and forgetting the button here
-                // would leave it down on the PC.
-                cancelLongPress()
-                releaseHeldLeft(s)
                 tapRule.down()
                 tapRule.anchor(event.x, event.y)
                 touchScaler.reset()
                 touchWheel.reset()
-                surface.postDelayed(longPress, longPressTimeoutMs)
+                scheduleLongPress(s)
             }
 
             MotionEvent.ACTION_POINTER_DOWN -> {
@@ -190,13 +220,11 @@ class PcLinkInputSurface(
                 } else if (tapRule.isTap(maxPointers, event.eventTime - downAtMs)) {
                     tap(s, if (maxPointers >= 2) PcLinkInputProtocol.BUTTON_RIGHT else PcLinkInputProtocol.BUTTON_LEFT)
                 }
-                resetGesture()
+                abandonGesture()
             }
 
             MotionEvent.ACTION_CANCEL -> {
-                cancelLongPress()
-                releaseHeldLeft(s)
-                resetGesture()
+                abandonGesture()
             }
         }
         return true
@@ -334,9 +362,7 @@ class PcLinkInputSurface(
      * turns their every later keystroke into a shortcut.
      */
     fun releaseHeld() {
-        cancelLongPress()
-        holdingLeft = false
-        resetGesture()
+        abandonGesture()
         sender()?.releaseAll()
     }
 
@@ -347,7 +373,16 @@ class PcLinkInputSurface(
     }
 
     private fun cancelLongPress() {
-        surface.removeCallbacks(longPress)
+        pendingLongPress?.let { surface.removeCallbacks(it) }
+        pendingLongPress = null
+    }
+
+    private fun abandonGesture() {
+        cancelLongPress()
+        gestureSender?.let(::releaseHeldLeft)
+        gestureSender = null
+        gestureConsumed = false
+        resetGesture()
     }
 
     private fun resetGesture() {

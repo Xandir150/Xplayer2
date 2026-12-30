@@ -32,75 +32,66 @@ class PcLinkRemotePolicyTest {
     // --- the dimmer -----------------------------------------------------------------------------
 
     @Test
-    fun `the first frames arriving are what arms the timer`() {
-        // The whole defect in one line: the remote is created while the link is still connecting,
-        // so the only schedule() it ever got was spent on a "no" and the phone never went dark.
-        assertEquals(
-            PcLinkRemotePolicy.Dim.ARM,
-            PcLinkRemotePolicy.dimAction(streaming, connecting)
-        )
+    fun `audio-only transport does not arm before the first picture`() {
+        assertFalse(PcLinkRemotePolicy.mayDim(streaming, false))
+        assertEquals(PcLinkRemotePolicy.Dim.DISARM_AND_WAKE, PcLinkRemotePolicy.dimAction(false, null))
+        assertEquals(PcLinkRemotePolicy.Dim.LEAVE_ALONE, PcLinkRemotePolicy.dimAction(false, false))
     }
 
     @Test
-    fun `a streaming reading while already streaming leaves the timer alone`() {
-        // Load-bearing, not tidiness: this is asked once a second, and re-arming every tick would
-        // restart the 5 s timer forever — the screen would never dim at all.
-        assertEquals(
-            PcLinkRemotePolicy.Dim.LEAVE_ALONE,
-            PcLinkRemotePolicy.dimAction(streaming, streaming)
-        )
+    fun `the first picture arms although transport link stays streaming`() {
+        assertTrue(PcLinkRemotePolicy.mayDim(streaming, true))
+        assertEquals(PcLinkRemotePolicy.Dim.ARM, PcLinkRemotePolicy.dimAction(true, false))
+    }
+
+    @Test
+    fun `static desktop leaves its timer alone`() {
+        // Polling the same sticky readiness must not restart the idle timeout.
+        assertEquals(PcLinkRemotePolicy.Dim.LEAVE_ALONE, PcLinkRemotePolicy.dimAction(true, true))
     }
 
     @Test
     fun `losing the link lights the screen back up and disarms`() {
         for (down in listOf(connecting, reconnecting, failed)) {
+            assertFalse(PcLinkRemotePolicy.mayDim(down, true))
             assertEquals(
-                "a drop to $down must not leave the phone fading to black",
                 PcLinkRemotePolicy.Dim.DISARM_AND_WAKE,
-                PcLinkRemotePolicy.dimAction(down, streaming)
+                PcLinkRemotePolicy.dimAction(PcLinkRemotePolicy.mayDim(down, true), true)
             )
         }
     }
 
     @Test
-    fun `a link that is down and stays down is not woken every second`() {
-        assertEquals(
-            PcLinkRemotePolicy.Dim.LEAVE_ALONE,
-            PcLinkRemotePolicy.dimAction(reconnecting, reconnecting)
-        )
-    }
-
-    @Test
     fun `the first reading of all decides from scratch`() {
-        // onPause forgets the last state, so coming back never acts against a state from before the
-        // gap — the screen re-decides on the first tick either way.
-        assertEquals(PcLinkRemotePolicy.Dim.ARM, PcLinkRemotePolicy.dimAction(streaming, null))
-        assertEquals(
-            PcLinkRemotePolicy.Dim.DISARM_AND_WAKE,
-            PcLinkRemotePolicy.dimAction(connecting, null)
-        )
+        assertEquals(PcLinkRemotePolicy.Dim.ARM, PcLinkRemotePolicy.dimAction(true, null))
+        assertEquals(PcLinkRemotePolicy.Dim.DISARM_AND_WAKE, PcLinkRemotePolicy.dimAction(false, null))
     }
 
     @Test
-    fun `a reconnect that recovers arms again`() {
-        // The deterministic half of the defect: a touch made mid-reconnect disarmed the timer for
-        // good, because schedule() drops the pending callback before it asks the policy.
-        var last: PcLinkSession.Link? = null
-        val seen = mutableListOf<PcLinkRemotePolicy.Dim>()
-        for (link in listOf(connecting, streaming, streaming, reconnecting, streaming)) {
-            seen += PcLinkRemotePolicy.dimAction(link, last)
-            last = link
+    fun `reconnect waits for its own picture before arming again`() {
+        var last: Boolean? = null
+        val readings = listOf(
+            connecting to false, streaming to false, streaming to true, streaming to true,
+            reconnecting to false, streaming to false, streaming to true
+        )
+        val seen = readings.map { (link, pictureReady) ->
+            val ready = PcLinkRemotePolicy.mayDim(link, pictureReady)
+            PcLinkRemotePolicy.dimAction(ready, last).also { last = ready }
         }
         assertEquals(
             listOf(
                 PcLinkRemotePolicy.Dim.DISARM_AND_WAKE,
+                PcLinkRemotePolicy.Dim.LEAVE_ALONE,
                 PcLinkRemotePolicy.Dim.ARM,
                 PcLinkRemotePolicy.Dim.LEAVE_ALONE,
                 PcLinkRemotePolicy.Dim.DISARM_AND_WAKE,
+                PcLinkRemotePolicy.Dim.LEAVE_ALONE,
                 PcLinkRemotePolicy.Dim.ARM
             ),
             seen
         )
+        // A reconnect/start can be missed between polls. A new audio-only wire still wakes us.
+        assertEquals(PcLinkRemotePolicy.Dim.DISARM_AND_WAKE, PcLinkRemotePolicy.dimAction(false, true))
     }
 
     // --- the eyes-free volume drag --------------------------------------------------------------

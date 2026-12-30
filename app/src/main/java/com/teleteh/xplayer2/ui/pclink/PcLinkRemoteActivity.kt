@@ -159,10 +159,10 @@ class PcLinkRemoteActivity : AppCompatActivity() {
     private var leaving = false
 
     /**
-     * The link state the dim policy last acted on — see [PcLinkRemotePolicy.dimAction]. Only a
+     * The picture readiness the dim policy last acted on — see [PcLinkRemotePolicy.dimAction]. Only a
      * transition may touch the timer, exactly as on the film remote's play/pause.
      */
-    private var lastLink: PcLinkSession.Link? = null
+    private var lastDimReady: Boolean? = null
 
     private val glassesSheet by lazy {
         GlassesModeSheet(
@@ -246,12 +246,12 @@ class PcLinkRemoteActivity : AppCompatActivity() {
 
         audioManager = getSystemService(AudioManager::class.java)
         haptics = RemoteHaptics(this)
-        // Only go dark while frames are actually arriving: mid-reconnect, or with the link down,
+        // Only go dark once this wire has a renderable picture: mid-reconnect, or with the link down,
         // the user is looking at this screen to find out what happened. And never while control is
         // on: every touch re-arms the timer, and a dark screen swallows the gesture (see [setControl]).
         dim = RemoteScreenDim(this, handler) {
             !controlOn && !glassesSheet.isShown &&
-                PcLinkSession.stats()?.link == PcLinkSession.Link.STREAMING
+                PcLinkSession.stats()?.let { PcLinkRemotePolicy.mayDim(it.link, it.pictureReady) } == true
         }
         dim.attach()
         setupSurface()
@@ -1074,7 +1074,7 @@ class PcLinkRemoteActivity : AppCompatActivity() {
         history.reset()
         // Same reasoning for the dim policy: onResume arms from live state, and the first tick back
         // re-decides from scratch rather than against a state remembered from before the gap.
-        lastLink = null
+        lastDimReady = null
         dim.onPause()
     }
 
@@ -1109,7 +1109,8 @@ class PcLinkRemoteActivity : AppCompatActivity() {
         // The dim policy is only consulted when the timer is armed, and every arming point on this
         // screen is a user action or onResume — which lands while the link is still CONNECTING. So
         // the tick that already runs once a second is what tells the timer the answer changed.
-        when (PcLinkRemotePolicy.dimAction(stats.link, lastLink)) {
+        val dimReady = PcLinkRemotePolicy.mayDim(stats.link, stats.pictureReady)
+        when (PcLinkRemotePolicy.dimAction(dimReady, lastDimReady)) {
             PcLinkRemotePolicy.Dim.LEAVE_ALONE -> Unit
             PcLinkRemotePolicy.Dim.ARM -> dim.schedule()
             PcLinkRemotePolicy.Dim.DISARM_AND_WAKE -> {
@@ -1117,7 +1118,7 @@ class PcLinkRemoteActivity : AppCompatActivity() {
                 dim.wake()
             }
         }
-        lastLink = stats.link
+        lastDimReady = dimReady
         // A dash until the second reading: one counter is not a rate, and a made-up zero in the
         // first second of a session would be the one lie this screen exists to avoid.
         val fps = history.fps.latest()
