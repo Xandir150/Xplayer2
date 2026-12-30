@@ -3,10 +3,13 @@
 package com.teleteh.xplayer2.player
 
 import android.content.Context
+import androidx.media3.common.C
 import androidx.media3.common.ColorInfo
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.trackselection.ExoTrackSelection
+import androidx.media3.exoplayer.trackselection.ForwardingTrackSelection
 import androidx.media3.exoplayer.trackselection.MappingTrackSelector
 import com.teleteh.xplayer2.util.AutoQuality
 
@@ -15,7 +18,8 @@ import com.teleteh.xplayer2.util.AutoQuality
  * those of [RenditionRule]. The narrowing is made as the choice is made, so the first load already
  * keeps to it. A choice by hand (a track override) is not touched.
  */
-class RenditionTrackSelector(context: Context) : DefaultTrackSelector(context) {
+class RenditionTrackSelector(context: Context, onVideoReset: () -> Unit = {}) :
+    DefaultTrackSelector(context, videoResets(onVideoReset)) {
 
     /** Written on the main thread, read where the player chooses tracks. */
     @Volatile
@@ -56,5 +60,34 @@ class RenditionTrackSelector(context: Context) : DefaultTrackSelector(context) {
         return android.util.Pair.create(
             ExoTrackSelection.Definition(definition.group, tracks, definition.type), chosen.second
         )
+    }
+}
+
+/**
+ * ExoPlayerImplInternal.resetRendererPosition notifies the selections on the playback thread,
+ * before the renderer can release another frame. This covers the time bar and MediaSession too.
+ * Keep Media3's default fixed/adaptive selections and forward their own reset as usual.
+ */
+private fun videoResets(reset: () -> Unit): ExoTrackSelection.Factory {
+    val factory = AdaptiveTrackSelection.Factory()
+    return ExoTrackSelection.Factory { definitions, bandwidth, period, timeline ->
+        val selections = factory.createTrackSelections(definitions, bandwidth, period, timeline)
+        for (i in selections.indices) {
+            val selection = selections[i] ?: continue
+            if (selection.trackGroup.type == C.TRACK_TYPE_VIDEO) {
+                selections[i] = VideoSelection(selection, reset)
+            }
+        }
+        selections
+    }
+}
+
+internal class VideoSelection(
+    selection: ExoTrackSelection,
+    private val reset: () -> Unit,
+) : ForwardingTrackSelection(selection) {
+    override fun onDiscontinuity() {
+        super.onDiscontinuity()
+        reset()
     }
 }

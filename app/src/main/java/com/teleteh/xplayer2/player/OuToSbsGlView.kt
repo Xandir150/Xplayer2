@@ -22,6 +22,7 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import com.teleteh.xplayer2.data.depth.DepthFrameWorker
 import com.teleteh.xplayer2.data.depth.DepthRect
 import com.teleteh.xplayer2.data.depth.PictureBars
 import com.teleteh.xplayer2.data.glasses.isXrealBeam
@@ -278,7 +279,7 @@ class OuToSbsGlView @JvmOverloads constructor(
             return
         }
         val key = "${width}x$height hdr=${renderer.colorSource != HdrToneMap.Source.SDR} " +
-            "depth=${renderer.lazy3dStereoEnabled.get()}"
+            "depth=${renderer.depthGate != null}"
         if (load != null && key == loadKey) return
         loadKey = key
         load = PictureLoad(
@@ -469,50 +470,25 @@ class OuToSbsGlView @JvmOverloads constructor(
 
     private class StillRequest(val longSide: Int, val ready: (() -> Bitmap?) -> Unit)
 
-    /**
-     * Toggle the depth-based stereo synthesis path. When enabled and a depth map has been
-     * pushed via [setDepthMap], the renderer draws the source twice (one per eye) with a
-     * per-pixel UV shift derived from depth — synthesising a stereo pair from a flat
-     * 2D source. Inspired by nagadomi/nunif (iw3) backward-warp.
-     */
-    fun setLazy3dStereoEnabled(enabled: Boolean) {
-        renderer.lazy3dStereoEnabled.set(enabled)
-        if (!enabled) queueEvent { renderer.resetDepthSession() }
+    internal fun setDepthRenderer(gate: DepthRenderGate?) {
+        renderer.depthGate = gate
+        if (gate == null) renderer.pendingDepth.set(null)
         post(::chooseLoad)
         requestRender()
     }
 
-    /**
-     * Tune the depth-to-disparity mapping.
-     * @param divergence overall 3D strength as fraction of frame width (0..0.05 typical)
-     * @param convergence screen-plane position in depth (0..1), pixels with d > convergence
-     * appear in front of the screen, d < convergence behind it. 0.5 default.
-     */
-    fun setStereoParams(divergence: Float, convergence: Float) {
+    fun setStereoDivergence(divergence: Float) {
         renderer.stereoDivergence = divergence.coerceIn(0f, 0.1f)
-        renderer.stereoConvergence = convergence.coerceIn(0f, 1f)
     }
 
-    /**
-     * Push a normalised depth map for the upcoming frames. [depthBytes] must be
-     * width*height bytes, top row first, each in 0..255 (0 = farthest, 255 = nearest). Upload happens on
-     * the GL thread; safe to call from any thread. [rect] is the part of the frame it belongs to.
-     */
-    fun setDepthMap(depthBytes: ByteArray, width: Int, height: Int, rect: DepthRect) {
-        renderer.queueDepthUpdate(depthBytes, width, height, rect)
+    /** Keep the screen plane and generation with their map through the GL handoff. */
+    internal fun setDepthMap(bytes: ByteArray, size: Int, result: DepthFrameWorker.Result) {
+        if (renderer.depthGate?.isCurrent(result.generation) != true) return
+        renderer.pendingDepth.set(PendingDepth(bytes, size, result.rect, result.convergence, result.generation))
         requestRender()
     }
 
-    /**
-     * Register a callback that fires when the renderer has decoded a fresh source frame
-     * and made a downsampled RGBA snapshot available for depth inference. Invocations are
-     * paced internally (default ~30 Hz) to keep glReadPixels off the GL critical path.
-     *
-     * For the depth conversion it is the picture inside the film's black bars, and the last
-     * argument says where in the frame that is. Otherwise it is the whole frame.
-     *
-     * Callback fires on the GL thread.
-     */
+    /** Whole-frame snapshots for stereo detection when depth is off. Called on GL. */
     fun setOnFrameReadbackListener(listener: ((IntArray, Int, Int, Long, DepthRect) -> Unit)?) {
         renderer.frameReadbackListener = listener
     }
@@ -539,15 +515,13 @@ class OuToSbsGlView @JvmOverloads constructor(
     /** The same for a PC's desktop, whose pictures name no moment. */
     fun pictureSteps(): String = renderer.shown.report()
 
-    private class PendingDepth(val bytes: ByteArray, val width: Int, val height: Int, val rect: DepthRect)
+    private class PendingDepth(
+        val bytes: ByteArray, val size: Int, val rect: DepthRect, val convergence: Float,
+        val generation: DepthFrameWorker.Generation,
+    )
 
     private class FrameMoment(val nanos: Long, val step: Long)
     private val steps = FrameSteps()
-
-    /** Fires on the GL thread when depth is asked for again after both eyes had one picture. */
-    fun setOnDepthResumedListener(listener: (() -> Unit)?) {
-        renderer.onDepthResumed = listener
-    }
 
     /**
      * Depth-readback pacing override: minimum interval between the source snapshots handed to
@@ -558,7 +532,9 @@ class OuToSbsGlView @JvmOverloads constructor(
      * can never run faster than the default ~30 Hz.
      */
     fun setDepthReadbackIntervalNanos(nanos: Long) {
+        val wasFrozen = renderer.readbackIntervalNanos == Long.MAX_VALUE
         renderer.readbackIntervalNanos = nanos.coerceAtLeast(READBACK_INTERVAL_NANOS)
+        if (wasFrozen && nanos != Long.MAX_VALUE) requestRender()
     }
 
     private inner class OuToSbsRenderer : Renderer, SurfaceTexture.OnFrameAvailableListener {
@@ -567,6 +543,7 @@ class OuToSbsGlView @JvmOverloads constructor(
         /** GL thread. */
         var stillRequest: StillRequest? = null
         var hasFrame = false
+        private var latchedStamp = 0L
         @Volatile var surface: Surface? = null
             private set
 
@@ -576,9 +553,9 @@ class OuToSbsGlView @JvmOverloads constructor(
         val swapEyes = AtomicBoolean(false)
         val duplicateMonoToSbs = AtomicBoolean(false)
         val oneEyeOnly = AtomicBoolean(false)
-        val lazy3dStereoEnabled = AtomicBoolean(false)
+        @Volatile var depthGate: DepthRenderGate? = null
         @Volatile var stereoDivergence: Float = 0.013f   // fallback; PlayerActivity sets LAZY3D_DIVERGENCE
-        @Volatile var stereoConvergence: Float = 0.5f
+        private var stereoConvergence: Float = 0.5f
         @Volatile var frameReadbackListener: ((IntArray, Int, Int, Long, DepthRect) -> Unit)? = null
         // Current depth-readback pacing; the thermal governor raises it (up to MAX_VALUE =
         // paused) to cool the device. Written from the main thread, read on the GL thread.
@@ -652,14 +629,9 @@ class OuToSbsGlView @JvmOverloads constructor(
 
         // Single-channel depth texture (re-uploaded each new inference, default 256x256).
         private var depthTextureId: Int = 0
-        private var depthReady = false
-        /** 2D→3D is on, but both eyes get one picture and no depth is asked for. GL thread. */
-        private var depthPaused = false
-        /** Fires once when depth inference resumes after [depthPaused]. GL thread. */
-        @Volatile var onDepthResumed: (() -> Unit)? = null
         private var depthTexWidth: Int = 0
         private var depthTexHeight: Int = 0
-        private val pendingDepth = AtomicReference<PendingDepth?>()
+        val pendingDepth = AtomicReference<PendingDepth?>()
         /** The part of the frame the map in [depthTextureId] belongs to. */
         private var depthRect = DepthRect.FULL
 
@@ -762,7 +734,7 @@ class OuToSbsGlView @JvmOverloads constructor(
             // invalid. Programs/textures below are rebuilt explicitly; zero the LAZILY-created depth
             // ids so they get reallocated on next use instead of a stale id surviving a pause/resume
             // (which would make the size-unchanged fast-paths render to dead handles).
-            depthReady = false
+            depthGate?.newSurface()
             depthTextureId = 0; depthTexWidth = 0; depthTexHeight = 0
             procDepthTex = 0; procDepthFbo = 0; procW = 0; procH = 0
 
@@ -821,6 +793,7 @@ class OuToSbsGlView @JvmOverloads constructor(
             moments.clear()
             depthReadbackGate.reset()
             hasFrame = false
+            latchedStamp = 0L
             textureId = createOesTexture()
             // A new EGL context means the previous texture is gone, so the old pair is dead; free
             // its BufferQueue instead of waiting for GC (this runs on every pause/resume).
@@ -936,29 +909,14 @@ class OuToSbsGlView @JvmOverloads constructor(
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
         }
 
-        /**
-         * Queue a depth-map upload from any thread; the GL thread picks it up on the
-         * next [onDrawFrame] before the lazy3d draw call. We don't allocate / bind GL
-         * objects here because there's no guarantee we're on the GL thread.
-         */
-        fun queueDepthUpdate(bytes: ByteArray, w: Int, h: Int, rect: DepthRect) {
-            pendingDepth.set(PendingDepth(bytes, w, h, rect))
-        }
-
-        /** GL thread. Keep the texture allocation, but never draw the previous film's map. */
-        fun resetDepthSession() {
-            pendingDepth.set(null)
-            depthReady = false
-            depthReadbackGate.reset()
-        }
-
-        /** Uploads any pending depth map to [depthTextureId]; returns true iff a new map was uploaded. */
-        private fun consumePendingDepth(): Boolean {
-            val pending = pendingDepth.getAndSet(null) ?: return false
+        private fun consumePendingDepth(gate: DepthRenderGate) {
+            val pending = pendingDepth.get() ?: return
+            if (gate !== depthGate || !pendingDepth.compareAndSet(pending, null)) return
+            if (!gate.isCurrent(pending.generation)) return
             val bytes = pending.bytes
-            val w = pending.width
-            val h = pending.height
-            if (w <= 0 || h <= 0 || bytes.size < w * h) return false
+            val w = pending.size
+            val h = pending.size
+            if (w <= 0 || bytes.size < w * h) return
             depthRect = pending.rect
             val pixels = ByteBuffer.wrap(ReadbackPixels.flipRows(bytes, w, h))
 
@@ -987,7 +945,9 @@ class OuToSbsGlView @JvmOverloads constructor(
                     GLES20.GL_LUMINANCE, GLES20.GL_UNSIGNED_BYTE, pixels
                 )
             }
-            return true
+            val refined = gate.canRefine(pending.generation) && refineDepth()
+            stereoConvergence = pending.convergence.coerceIn(0f, 1f)
+            gate.uploaded(pending.generation, refined)
         }
 
         /** (Re)allocate the depth-refine FBO + its RGBA8 colour texture at [w]x[h]. */
@@ -1029,11 +989,11 @@ class OuToSbsGlView @JvmOverloads constructor(
          * guided by the low-res source snapshot. Run only when a new depth map arrived. Self-contained:
          * binds its own FBO/program/textures and restores the viewport + default texture unit after.
          */
-        private fun refineDepth() {
-            if (bilateralProgram == 0 || depthTextureId == 0 || readbackTextureId == 0) return
-            if (depthTexWidth <= 0 || depthTexHeight <= 0) return
+        private fun refineDepth(): Boolean {
+            if (bilateralProgram == 0 || depthTextureId == 0 || readbackTextureId == 0) return false
+            if (depthTexWidth <= 0 || depthTexHeight <= 0) return false
             ensureProcDepth(depthTexWidth, depthTexHeight)
-            if (procDepthFbo == 0) return
+            if (procDepthFbo == 0) return false
 
             val savedViewport = IntArray(4)
             GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, savedViewport, 0)
@@ -1067,6 +1027,7 @@ class OuToSbsGlView @JvmOverloads constructor(
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
             GLES20.glViewport(savedViewport[0], savedViewport[1], savedViewport[2], savedViewport[3])
             GLES20.glUseProgram(savedProgram[0])
+            return true
         }
 
         /**
@@ -1077,10 +1038,18 @@ class OuToSbsGlView @JvmOverloads constructor(
          * visible draw, so it never delays a real frame more than the readback itself
          * takes (~1 ms at 256x256).
          */
-        private fun maybeReadbackFrame(newDecoderFrame: Boolean) {
-            val listener = frameReadbackListener ?: return
+        private fun maybeReadbackFrame(newDecoderFrame: Boolean, gate: DepthRenderGate?) {
+            val listener = frameReadbackListener
+            if (gate == null && listener == null) return
             val now = System.nanoTime()
-            if (!depthReadbackGate.shouldCapture(newDecoderFrame, now, readbackIntervalNanos)) return
+            val generation = if (gate != null) {
+                val picture = gate.picture(latchedStamp, hasFrame) ?: return
+                if (!gate.shouldCapture(picture, newDecoderFrame, depthReadbackGate, now, readbackIntervalNanos)) return
+                picture
+            } else {
+                if (!depthReadbackGate.shouldCapture(newDecoderFrame, now, readbackIntervalNanos)) return
+                null
+            }
 
             // Save the on-screen viewport: rendering into the readback FBO changes the (global)
             // GL viewport to 256×256, and if we don't put it back the following on-screen draw
@@ -1090,7 +1059,7 @@ class OuToSbsGlView @JvmOverloads constructor(
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, readbackFbo)
             GLES20.glViewport(0, 0, READBACK_SIZE, READBACK_SIZE)
             var rect = DepthRect.FULL
-            if (lazy3dStereoEnabled.get() && depthInputReady()) {
+            if (gate != null && depthInputReady()) {
                 val bars = pictureBars
                 rect = bars.rect
                 val looked = barsGate.shouldCapture(true, now, PictureBars.INTERVAL_NANOS)
@@ -1119,7 +1088,14 @@ class OuToSbsGlView @JvmOverloads constructor(
 
             // Defensive copy so the worker can hold this snapshot while the next readback
             // overwrites our own internal `readbackPixels`.
-            listener.invoke(readbackPixels.copyOf(), READBACK_SIZE, READBACK_SIZE, now, rect)
+            if (gate != null && generation != null) {
+                if (gate.isCurrent(generation)) {
+                    gate.guideCaptured(generation)
+                    gate.worker.submit(readbackPixels.copyOf(), READBACK_SIZE, READBACK_SIZE, now, rect, generation)
+                }
+            } else {
+                listener?.invoke(readbackPixels.copyOf(), READBACK_SIZE, READBACK_SIZE, now, rect)
+            }
         }
 
         private fun readBack() {
@@ -1283,9 +1259,9 @@ class OuToSbsGlView @JvmOverloads constructor(
         /**
          * Stereo from depth: split the viewport, draw each eye via the lazy3d shader, which
          * shifts source UVs by `(depth - convergence) * divergence * eyeSign`. The depth
-         * texture must have been uploaded via [queueDepthUpdate] at least once.
+         * texture must have been uploaded via [consumePendingDepth] at least once.
          */
-        private fun drawStereoFromDepth() {
+        private fun drawStereoFromDepth(gate: DepthRenderGate) {
             val viewport = IntArray(4)
             GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, viewport, 0)
             val eyeW = viewport[2] / 2
@@ -1305,7 +1281,7 @@ class OuToSbsGlView @JvmOverloads constructor(
             GLES20.glUniform1i(l3dSourceLoc, 0)
             GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
             // Prefer the joint-bilateral-refined depth; fall back to the raw upload until it exists.
-            val depthTex = if (procDepthTex != 0) procDepthTex else depthTextureId
+            val depthTex = if (procDepthTex != 0 && gate.usesRefinedTexture()) procDepthTex else depthTextureId
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, depthTex)
             GLES20.glUniform1i(l3dDepthLoc, 1)
             GLES20.glUniformMatrix4fv(l3dTexMatrixLoc, 1, false, texMatrix, 0)
@@ -1370,7 +1346,8 @@ class OuToSbsGlView @JvmOverloads constructor(
                 // its newest frame is always the one to show.
                 do {
                     it.updateTexImage()
-                    while ((moments.peek()?.nanos ?: Long.MAX_VALUE) <= it.timestamp) moments.poll()
+                    latchedStamp = it.timestamp
+                    while ((moments.peek()?.nanos ?: Long.MAX_VALUE) <= latchedStamp) moments.poll()
                 } while (framesWaiting.decrementAndGet() > 0 &&
                     !FrameTiming.isAhead(moments.peek()?.nanos ?: 0L, System.nanoTime()))
                 it.getTransformMatrix(texMatrix)
@@ -1378,9 +1355,9 @@ class OuToSbsGlView @JvmOverloads constructor(
                 shown.mark()
                 if (next != null) {
                     drawn++
-                    if (it.timestamp < System.nanoTime()) late++
+                    if (latchedStamp < System.nanoTime()) late++
                     if (redrawn) {
-                        val ahead = it.timestamp - refreshNanos
+                        val ahead = latchedStamp - refreshNanos
                         if (kotlin.math.abs(ahead - lastAhead) > refreshPeriod / 2) uneven++
                         lastAhead = ahead
                     }
@@ -1395,31 +1372,16 @@ class OuToSbsGlView @JvmOverloads constructor(
             // Pick up any new depth map pushed from the depth worker since the last frame,
             // and snapshot the current decoded frame into the readback FBO so the worker
             // can run depth on it. Both are no-ops when Lazy 3D is off.
-            val lazy3d = lazy3dStereoEnabled.get()
-            // The search for a stereo pair looks at the same snapshots (see StereoFrameDetector).
-            if (!lazy3d) maybeReadbackFrame(newDecoderFrame)
-            if (lazy3d) {
-                // Capture the source guide (frame N) first, then upload + refine the latest available
-                // depth (computed from ~frame N-1 — async, never blocking on inference). The bilateral
-                // edge-snap thus uses the freshest pixels; on fast motion the ~1-frame guide/depth
-                // offset can slightly mis-snap edges — an accepted real-time trade-off (conservative
-                // disparity + the forgiving luma-range weight keep it minor).
-                // One picture for both eyes needs no depth. Back to a pair, the last map is of
-                // another scene, and a paused film has no new frame to ask for one.
-                val pair = !oneEyeOnly.get()
-                val pairAgain = pair && depthPaused
-                depthPaused = !pair
-                if (pairAgain) {
-                    pendingDepth.set(null)
-                    depthReady = false
-                    depthReadbackGate.reset()
-                    onDepthResumed?.invoke()
+            val gate = depthGate
+            val oneEye = oneEyeOnly.get()
+            if (gate == null) {
+                maybeReadbackFrame(newDecoderFrame, null)
+            } else {
+                // Capture the current guide before refining the latest asynchronous depth.
+                if (gate.wantsPair(!oneEye, readbackIntervalNanos == Long.MAX_VALUE, newDecoderFrame || !hasFrame)) {
+                    maybeReadbackFrame(newDecoderFrame, gate)
                 }
-                if (pair) maybeReadbackFrame(newDecoderFrame || pairAgain)
-                if (consumePendingDepth()) {
-                    refineDepth()
-                    depthReady = true
-                }
+                consumePendingDepth(gate)
             }
 
             // Always (re)assert the full on-screen viewport before the visible draw. The depth
@@ -1472,10 +1434,8 @@ class OuToSbsGlView @JvmOverloads constructor(
                 null
             }
             screenPose = frameView?.let { v ->
-                // One eye's viewport: half the panel whenever the picture is drawn per eye. Lazy 3D
-                // draws per eye only once a depth map exists; before that it draws full screen.
-                val perEye = (lazy3d && depthReady && depthTextureId != 0 && !oneEyeOnly.get()) ||
-                    (sbsEnabled.get() && !oneEyeOnly.get()) || duplicateMonoToSbs.get()
+                val perEye = if (gate != null) !oneEye
+                    else (sbsEnabled.get() && !oneEye) || duplicateMonoToSbs.get()
                 val eyeW = if (perEye) surfaceWidth / 2 else surfaceWidth
                 if (eyeW <= 0 || surfaceHeight <= 0 || pose == null) null
                 else HeadLockMath.screenCentreNdc(v, eyeW, surfaceHeight, pixelAspectFor(eyeW))
@@ -1496,12 +1456,14 @@ class OuToSbsGlView @JvmOverloads constructor(
             GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, textureId)
             GLES20.glUniform1i(uTexLoc, 0)
 
-            // Lazy 3D depth path takes priority over OU/SBS/duplicate — when on AND a depth
-            // map has actually arrived, draw synthesised stereo. Until the first depth map
-            // is available we fall through to the normal path so the picture is never blank.
-            if (lazy3d && depthReady && depthTextureId != 0 && !oneEyeOnly.get()) {
-                drawStereoFromDepth()
-            } else if (sbsEnabled.get() && oneEyeOnly.get()) {
+            // Check again after GL work. The seek can race even an upload already in progress.
+            if (gate != null) {
+                when {
+                    oneEye -> drawFullScreen()
+                    gate.canDraw() && depthTextureId != 0 -> drawStereoFromDepth(gate)
+                    else -> drawMonoToSbs()
+                }
+            } else if (sbsEnabled.get() && oneEye) {
                 drawOneEye()
             } else if (sbsEnabled.get()) {
                 if (sourceIsSbs.get()) {
@@ -1522,10 +1484,9 @@ class OuToSbsGlView @JvmOverloads constructor(
             GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
 
             // A screen that is redrawn with the head is not held back, or the head runs ahead of it.
-            val stamp = surfaceTexture?.timestamp ?: 0L
             EGLExt.eglPresentationTimeANDROID(
                 EGL14.eglGetCurrentDisplay(), EGL14.eglGetCurrentSurface(EGL14.EGL_DRAW),
-                FrameTiming.presentAt(newDecoderFrame && frameView == null, stamp, System.nanoTime())
+                FrameTiming.presentAt(newDecoderFrame && frameView == null, latchedStamp, System.nanoTime())
             )
             if (framesWaiting.get() > 0 && !redrawn) requestRender()
         }
