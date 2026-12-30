@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.view.Surface
 import com.teleteh.xplayer2.data.network.PcVideoFrame
+import com.teleteh.xplayer2.data.network.PcLinkWire
 import java.util.ArrayDeque
 import java.util.concurrent.locks.LockSupport
 
@@ -235,16 +236,16 @@ class PcStreamDecoder(private val listener: Listener) {
 
     interface Listener {
         /** Ask the server for a sync frame (dropped a GOP, reset the codec, took a new surface). */
-        fun onRequestIdr()
+        fun onRequestIdr(wire: PcLinkWire)
 
         /** Fatal-ish decoder trouble that survived a recreate attempt; for the status overlay. */
-        fun onDecoderError(message: String)
+        fun onDecoderError(message: String, wire: PcLinkWire)
 
         /** A frame was released to the surface. Called on the codec callback thread. */
-        fun onFrameRendered(ptsUs: Long)
+        fun onFrameRendered(ptsUs: Long, wire: PcLinkWire)
 
         /** The decoder's output size became known/changed (main thread not guaranteed). */
-        fun onVideoSize(width: Int, height: Int)
+        fun onVideoSize(width: Int, height: Int, wire: PcLinkWire)
     }
 
     private val lock = Any()
@@ -254,6 +255,7 @@ class PcStreamDecoder(private val listener: Listener) {
     private var codec: MediaCodec? = null
     private var codecStarted = false
     private var released = false
+    private var wire: PcLinkWire? = null
 
     private var mime: String? = null
     private var width = 0
@@ -294,12 +296,27 @@ class PcStreamDecoder(private val listener: Listener) {
     /** For scripts/check_smoothness.sh: how evenly the pictures come, and come out of the codec. */
     fun pictureSteps(): List<String> = listOf(arrived.report(), decoded.report())
 
+    /** The new wire has its own parameter sets/IDR, even when its advertised format is unchanged. */
+    fun beginWire(next: PcLinkWire) {
+        synchronized(lock) {
+            if (released || next.retired || wire === next) return
+            wire = next
+            csd = null
+            resetRecoveryLocked()
+            releaseCodecLocked()
+            queue.reset(requireIdr = true)
+            lastIdrNudgeNs = 0
+            overflowIdrOwed = false
+            lastCreateRetryNs = 0
+        }
+    }
+
     /**
      * Points the decoder at a stream format (the server's `config`). A format change tears the
      * codec down; the server always follows `config` with a codec-config frame, which rebuilds it.
      */
     fun configure(mime: String, width: Int, height: Int) {
-        synchronized(lock) {
+        val attempt = synchronized(lock) {
             if (released) return
             if (this.mime == mime && this.width == width && this.height == height) return
             this.mime = mime
@@ -309,8 +326,9 @@ class PcStreamDecoder(private val listener: Listener) {
             resetRecoveryLocked()
             releaseCodecLocked()
             queue.reset(requireIdr = true)
+            wire
         }
-        listener.onRequestIdr()
+        attempt?.let(listener::onRequestIdr)
     }
 
     /**
@@ -321,7 +339,7 @@ class PcStreamDecoder(private val listener: Listener) {
      */
     fun setSurface(surface: Surface?) {
         var needIdr = false
-        synchronized(lock) {
+        val attempt = synchronized(lock) {
             if (released) return
             if (this.surface === surface) return
             this.surface = surface
@@ -331,19 +349,20 @@ class PcStreamDecoder(private val listener: Listener) {
             if (surface != null && csd != null) {
                 needIdr = createCodecLocked()
             }
+            wire
         }
-        if (needIdr || surface != null) listener.onRequestIdr()
+        if (needIdr || surface != null) attempt?.let(listener::onRequestIdr)
     }
 
     /**
      * Feeds one access unit. Safe to call from any thread; returns immediately (the codec is in
      * async mode, so this only enqueues and opportunistically fills a free input buffer).
      */
-    fun submit(frame: PcVideoFrame) {
-        arrived.mark()
+    fun submit(frame: PcVideoFrame, expected: PcLinkWire) {
         var requestIdr = false
         synchronized(lock) {
-            if (released) return
+            if (released || expected.retired || wire !== expected) return
+            arrived.mark()
             if (frame.hasCodecConfig && csd == null) {
                 val m = mime
                 if (m != null) {
@@ -398,7 +417,7 @@ class PcStreamDecoder(private val listener: Listener) {
                 if (requestIdr) overflowIdrOwed = false
             }
         }
-        if (requestIdr) listener.onRequestIdr()
+        if (requestIdr) listener.onRequestIdr(expected)
     }
 
     /** Stops everything. The instance is not reusable. */
@@ -407,6 +426,7 @@ class PcStreamDecoder(private val listener: Listener) {
         synchronized(lock) {
             if (released) return
             released = true
+            wire = null
             resetRecoveryLocked()
             releaseCodecLocked()
             queue.reset(requireIdr = true)
@@ -442,7 +462,7 @@ class PcStreamDecoder(private val listener: Listener) {
             true
         } catch (t: Throwable) {
             android.util.Log.e(TAG, "Failed to start decoder for $m ${width}x$height", t)
-            listener.onDecoderError(t.message ?: "decoder init failed")
+            wire?.let { listener.onDecoderError(t.message ?: "decoder init failed", it) }
             false
         }
     }
@@ -535,7 +555,7 @@ class PcStreamDecoder(private val listener: Listener) {
     /** Moves as many queued access units as there are free input buffers into the codec. */
     private fun pumpLocked() {
         val c = codec ?: return
-        while (freeInputBuffers.isNotEmpty() && queue.size > 0) {
+        while (wire?.retired == false && freeInputBuffers.isNotEmpty() && queue.size > 0) {
             val frame = queue.poll() ?: return
             val index = freeInputBuffers.removeFirst()
             try {
@@ -574,32 +594,33 @@ class PcStreamDecoder(private val listener: Listener) {
         if (surface != null && csd != null) {
             val step = recovery.onFailure()
             if (step.delayMs == 0L) {
-                if (!createCodecLocked()) listener.onDecoderError(reason)
+                if (!createCodecLocked()) wire?.let { listener.onDecoderError(reason, it) }
             } else {
-                if (step.report) listener.onDecoderError(reason)
+                if (step.report) wire?.let { listener.onDecoderError(reason, it) }
                 // Posted, never slept: [lock] is held here and submit() must stay quick.
                 rebuildPending = true
                 ensureHandlerLocked().postDelayed(delayedRebuild, step.delayMs)
             }
         } else {
-            listener.onDecoderError(reason)
+            wire?.let { listener.onDecoderError(reason, it) }
         }
         // Requested outside the lock by the callers that can; safe here too (the listener only
         // sets a flag on the client and wakes its writer).
-        listener.onRequestIdr()
+        wire?.let(listener::onRequestIdr)
     }
 
     /** The rebuild [recoverLocked] put off. Runs on the codec callback thread. */
     private val delayedRebuild = Runnable {
-        synchronized(lock) {
+        val attempt = synchronized(lock) {
             // Cleared by a new surface, a new format or release(), which make this one obsolete.
-            if (released || !rebuildPending) return@Runnable
+            if (released || wire?.retired != false || !rebuildPending) return@Runnable
             rebuildPending = false
             // If this fails to start, submit() takes over with its own once-a-second retry.
             lastCreateRetryNs = System.nanoTime()
             if (codec == null) createCodecLocked()
+            wire
         }
-        listener.onRequestIdr()
+        attempt?.let(listener::onRequestIdr)
     }
 
     /** Forgets past failures: the next codec runs under new conditions. */
@@ -612,32 +633,43 @@ class PcStreamDecoder(private val listener: Listener) {
     private val callback = object : MediaCodec.Callback() {
         override fun onInputBufferAvailable(c: MediaCodec, index: Int) {
             synchronized(lock) {
-                if (released || codec !== c) return
+                if (released || wire?.retired != false || codec !== c) return
                 freeInputBuffers.addLast(index)
                 pumpLocked()
             }
         }
 
         override fun onOutputBufferAvailable(c: MediaCodec, index: Int, info: MediaCodec.BufferInfo) {
-            synchronized(lock) {
-                if (released || codec !== c) {
+            val attempt = synchronized(lock) {
+                val owner = wire
+                if (released || codec !== c || owner == null || owner.retired) {
                     try { c.releaseOutputBuffer(index, false) } catch (_: Throwable) { }
                     return
                 }
+                owner
             }
             try {
                 // The server does the pacing, so anything held back is latency: only the few
                 // milliseconds that keep an even movement even.
                 val hold = pacer.hold(info.presentationTimeUs, System.nanoTime())
                 if (hold > 0L) LockSupport.parkNanos(hold)
-                c.releaseOutputBuffer(index, true)
-                decoded.mark()
-                framesRendered++
-                lastRenderedPtsUs = info.presentationTimeUs
+                // The codec can be retired while pacing. Never label that old release as a new
+                // wire's picture; do not keep the decoder lock across pacing/MediaCodec release.
                 synchronized(lock) {
-                    if (codec === c) recovery.onFrameRendered(System.nanoTime() / 1_000_000L)
+                    if (released || codec !== c || attempt.retired || wire !== attempt) return
                 }
-                listener.onFrameRendered(info.presentationTimeUs)
+                val picture = info.flags and
+                    (MediaCodec.BUFFER_FLAG_CODEC_CONFIG or MediaCodec.BUFFER_FLAG_END_OF_STREAM) == 0
+                c.releaseOutputBuffer(index, picture)
+                if (!picture) return
+                synchronized(lock) {
+                    if (released || codec !== c || attempt.retired || wire !== attempt) return
+                    decoded.mark()
+                    framesRendered++
+                    lastRenderedPtsUs = info.presentationTimeUs
+                    recovery.onFrameRendered(System.nanoTime() / 1_000_000L)
+                }
+                listener.onFrameRendered(info.presentationTimeUs, attempt)
             } catch (t: Throwable) {
                 android.util.Log.w(TAG, "releaseOutputBuffer failed", t)
             }
@@ -649,13 +681,16 @@ class PcStreamDecoder(private val listener: Listener) {
             // the picture, it squeezed the desktop to 1905 of 1920 columns, and small text blurred.
             val w = PcVideoSize.of(int(MediaFormat.KEY_WIDTH), int("crop-left"), int("crop-right"))
             val h = PcVideoSize.of(int(MediaFormat.KEY_HEIGHT), int("crop-top"), int("crop-bottom"))
-            if (w > 0 && h > 0) listener.onVideoSize(w, h)
+            val attempt = synchronized(lock) {
+                if (released || codec !== c) null else wire?.takeUnless { it.retired }
+            } ?: return
+            if (w > 0 && h > 0) listener.onVideoSize(w, h, attempt)
         }
 
         override fun onError(c: MediaCodec, e: MediaCodec.CodecException) {
             android.util.Log.e(TAG, "MediaCodec error (recoverable=${e.isRecoverable})", e)
             synchronized(lock) {
-                if (released || codec !== c) return
+                if (released || wire?.retired != false || codec !== c) return
                 recoverLocked(e.diagnosticInfo.ifEmpty { e.message ?: "decoder error" })
             }
         }

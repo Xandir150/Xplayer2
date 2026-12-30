@@ -102,6 +102,8 @@ class PcLinkPads(private val wake: () -> Unit = {}) {
         var state = PcPadState.REST
         var sentAt = 0L
         var announced = false
+        // Known to this wire, including while a standing offer is temporarily withdrawn.
+        var wasTold = false
         var touch = PcPadTouch.NONE
         var battery: PcPadBattery? = null
         val held: Boolean get() = !state.atRest || touch != PcPadTouch.NONE
@@ -186,8 +188,10 @@ class PcLinkPads(private val wake: () -> Unit = {}) {
                 val pad = pads.remove(device)!!
                 mice -= device
                 wishes.remove(pad.number)   // the next one with this number starts anew
-                queue.removeAll { it.padNumber() == pad.number }
-                if (pad.announced) queue += PcInputEvent.PadGone(pad.number)
+                queue.removeAll { it.padNumber() == pad.number && it !is PcInputEvent.PadGone }
+                if (pad.wasTold && queue.none { it == PcInputEvent.PadGone(pad.number) }) {
+                    queue += PcInputEvent.PadGone(pad.number)
+                }
                 changed = true
             }
             for ((device, kind) in devices) {
@@ -315,7 +319,13 @@ class PcLinkPads(private val wake: () -> Unit = {}) {
                 pad.sentAt = nowMs
             }
         }
-        if (queue.isEmpty()) null else ArrayList(queue).also { queue.clear() }
+        if (queue.isEmpty()) null else if (offer == null) {
+            // Existing same-wire releases may go now, but a departure while input is withdrawn
+            // must survive until the operator grants it again. The PC may ignore input while off.
+            val releases = queue.filter { it !is PcInputEvent.PadGone }
+            queue.removeAll { it !is PcInputEvent.PadGone }
+            releases.ifEmpty { null }
+        } else ArrayList(queue).also { queue.clear() }
     }
 
     /** How long until [drain] has a repeated state, or null if everything is at rest. */
@@ -330,7 +340,7 @@ class PcLinkPads(private val wake: () -> Unit = {}) {
             offer = null
             queue.clear()
             wishes.clear()
-            for (pad in pads.values) pad.announced = false
+            for (pad in pads.values) { pad.announced = false; pad.wasTold = false }
         }
         changed()
     }
@@ -346,6 +356,7 @@ class PcLinkPads(private val wake: () -> Unit = {}) {
         }
         queue += PcInputEvent.PadKind(pad.number, pad.kind)
         pad.announced = true
+        pad.wasTold = true
         if (offer.max == 0) return
         queue += PcInputEvent.Pad(pad.number, pad.state)
         if (pad.touch != PcPadTouch.NONE) queue += PcInputEvent.PadTouch(pad.number, pad.touch)

@@ -141,6 +141,42 @@ class PcLinkCastTest {
         awaitPicture()
     }
 
+    @Test fun audioOnlyTransportWaitsForEachWiresOwnPicture() {
+        pc.picturesEnabled = false
+        start() // Transport and the real audio player can both be up without a picture.
+        fun waiting(): Boolean = onMain {
+            val cast = PlayerActivity::class.java.getDeclaredField("pcLink").let {
+                it.isAccessible = true
+                it.get(player()!!) as PcLinkCast
+            }
+            cast.javaClass.getDeclaredField("trouble").let {
+                it.isAccessible = true
+                it.get(cast) != null
+            }
+        }
+        await("audio-only transport") { pc.audioWrites.get() >= 5 }
+        assertEquals(PcLinkSession.Link.STREAMING, stats()!!.link)
+        assertEquals(0L, stats()!!.framesRendered)
+        assertTrue("transport is not a picture", waiting())
+        pc.picturesEnabled = true
+        awaitPicture()
+        await("first picture clears the waiting notice") { !waiting() }
+
+        pc.picturesEnabled = false
+        val before = pc.audioWrites.get()
+        await("audio carries on with a static picture") { pc.audioWrites.get() >= before + 5 }
+        assertFalse("a static desktop is still ready", waiting())
+
+        pc.drop()
+        await("second video connection") { pc.videoConnections >= 2 }
+        await("new audio-only transport") { pc.sessions >= 2 &&
+            stats()?.link == PcLinkSession.Link.STREAMING && stats()?.audioRateHz == 48_000 }
+        assertTrue("a warm picture from the old wire is not readiness", waiting())
+        pc.picturesEnabled = true
+        awaitPicture()
+        await("new wire has its own picture") { !waiting() }
+    }
+
     @Test fun deferredAudioErrorDoesNotRetireAReplacement() {
         start()
         // Invoke the same callback that a failed feeder posts, but control its delivery order.
@@ -508,6 +544,8 @@ class PcLinkCastTest {
         @Volatile var dropAtChallenge = false
         /** Takes the connection and says nothing. */
         @Volatile var silent = false
+        @Volatile var picturesEnabled = true
+        val audioWrites = java.util.concurrent.atomic.AtomicLong()
         @Volatile var sessions = 0
         @Volatile var videoConnections = 0
 
@@ -564,9 +602,17 @@ class PcLinkCastTest {
             var next = 0
             while (true) {
                 val ptsUs = SystemClock.elapsedRealtimeNanos() / 1_000
-                val flags = PcLinkProtocol.FLAG_IDR or PcLinkProtocol.FLAG_CODEC_CONFIG
-                socket.getOutputStream().write(PcLinkProtocol.encodeFrame(flags, ptsUs, frames[next++ % frames.size]))
-                Thread.sleep(100)
+                if (picturesEnabled) {
+                    val flags = PcLinkProtocol.FLAG_IDR or PcLinkProtocol.FLAG_CODEC_CONFIG
+                    socket.getOutputStream().write(PcLinkProtocol.encodeFrame(flags, ptsUs, frames[next++ % frames.size]))
+                    Thread.sleep(100)
+                } else {
+                    // A valid, synthetic 10 ms PCM stereo chunk, not a video preamble masquerading
+                    // as a picture. This keeps the negotiated transport live during the wait.
+                    socket.getOutputStream().write(PcLinkProtocol.encodeFrame(PcLinkProtocol.FLAG_AUDIO, ptsUs, ByteArray(1920)))
+                    audioWrites.incrementAndGet()
+                    Thread.sleep(10)
+                }
             }
         }
 

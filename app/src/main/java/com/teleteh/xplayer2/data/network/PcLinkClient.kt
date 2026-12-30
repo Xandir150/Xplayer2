@@ -993,8 +993,14 @@ class PcLinkClient(
         /** A new stream format. Main thread, always before the first frame that uses it. */
         fun onConfig(config: PcLinkStreamConfig)
 
+        /** A new wire's immutable identity, main thread before its first config/picture. */
+        fun onWireStarted(wire: PcLinkWire) {}
+
         /** One access unit, on the video reader coroutine (NOT the main thread). */
         fun onVideoFrame(frame: PcVideoFrame)
+
+        /** Capture the wire with the frame; existing non-decoding listeners needn't use it. */
+        fun onVideoFrame(frame: PcVideoFrame, wire: PcLinkWire) = onVideoFrame(frame)
 
         /**
          * One audio chunk in the format most recently announced by `config.audio`, on the video
@@ -1131,39 +1137,14 @@ class PcLinkClient(
     // unregistered: an AudioDeviceCallback outlives the session that wanted it otherwise.
     private var audioRouteWatcher: android.media.AudioDeviceCallback? = null
 
-    /**
-     * The §2.19 input path for the session in flight. Kept even after input is retracted, because
-     * the releases it owes the PC still have to be written; [input] is what callers may use.
-     */
-    @Volatile
-    private var inputSender: PcLinkInputSender? = null
+    /** Input only once this encrypted wire has both the grant and a renderable picture. */
+    val input: PcLinkInputSender? get() = inputReadiness.input
+    val inputAvailability: PcInputAvailability? get() = inputReadiness.availability
+    val pictureReady: Boolean get() = inputReadiness.pictureReady
+    fun ownsWire(wire: PcLinkWire): Boolean = inputReadiness.owns(wire)
 
-    /**
-     * Whether [inputSender] may still be *fed*. Goes true when the server grants input and the
-     * video connection is up, false the moment either stops being true.
-     */
-    @Volatile
-    private var inputLive = false
-
-    /**
-     * The input path, or null when this session has none — which is how every caller asks "may I
-     * send input?", so there is no separate flag for anyone to keep in step with it.
-     *
-     * Non-null **only** once the server has granted input (`config.input`) *and* the video
-     * connection is up. Both halves matter: the first is the negotiation, and the second is
-     * §2.19's timing rule — an `input` arriving between `config` and the video connection is
-     * dropped by the server, so a sender that started early would spend its first gestures on
-     * nothing and look broken exactly when the user first tries it.
-     */
-    val input: PcLinkInputSender? get() = if (inputLive) inputSender else null
-
-    /**
-     * Whether input is live on this session and, when it is not, which of the two reasons applies —
-     * for a UI that has to tell the user something they can act on. Null before the first `config`.
-     */
-    @Volatile
-    var inputAvailability: PcInputAvailability? = null
-        private set
+    internal fun pictureRendered(wire: PcLinkWire): PcLinkInputReadiness.Rendered =
+        inputReadiness.rendered(wire)
 
     /**
      * Wakes the control writer between its ticks.
@@ -1189,6 +1170,8 @@ class PcLinkClient(
 
     /** The game controllers of this phone. Kept over a reconnect, as they are. */
     val pads = PcLinkPads(wake = { writerWake.trySend(Unit) })
+
+    private val inputReadiness = PcLinkInputReadiness(pads) { writerWake.trySend(Unit) }
 
     /**
      * The last `depth` the server sent this session, or null before the first one — which is also
@@ -1217,6 +1200,7 @@ class PcLinkClient(
      * message is out, while its owner may already be listening to the next session.
      */
     fun detachListener() {
+        inputReadiness.end()
         listener = object : Listener {
             override fun onState(state: PcLinkState) = Unit
             override fun onConfig(config: PcLinkStreamConfig) = Unit
@@ -1334,6 +1318,7 @@ class PcLinkClient(
     val currentAudioFormat: PcAudioFormat? get() = audioFormat
 
     private fun closeSockets() {
+        inputReadiness.end()
         try { controlSocket?.close() } catch (_: Throwable) { }
         try { videoSocket?.close() } catch (_: Throwable) { }
         try { udpSocket?.close() } catch (_: Throwable) { }
@@ -1490,11 +1475,8 @@ class PcLinkClient(
         audioReofferPending = false
         // A new session grants nothing until its own `config` says so, and whatever the previous
         // one was holding down died with it — the server released it on its own teardown.
-        inputLive = false
-        inputSender?.discard()
-        inputSender = null
-        pads.discard()
-        inputAvailability = null
+        val wire = inputReadiness.begin()
+        withContext(Dispatchers.Main) { if (ownsWire(wire)) listener.onWireStarted(wire) }
         // A new session says nothing about 3D until its own first `depth`, and the PC's numbers
         // for the old stream describe a stream that no longer exists.
         depthState = null
@@ -1540,7 +1522,7 @@ class PcLinkClient(
 
             val config = awaitConfig(input, splitter)
             audioFormat = config.audio
-            withContext(Dispatchers.Main) { listener.onConfig(config) }
+            withContext(Dispatchers.Main) { if (ownsWire(wire)) listener.onConfig(config) }
 
             // §2.2's rule is "whichever message most recently carried one". This reads as "config
             // wins", and the two coincide: `config` always follows `auth_ok` and its token field is
@@ -1565,9 +1547,9 @@ class PcLinkClient(
             video.getOutputStream().apply { write(preamble); flush() }
 
             lastRxMs = nowMs()
-            // Only now, with the video connection made: §2.19 has the server drop any `input` that
-            // arrives before it, so this is the first moment a gesture would actually land.
-            applyInputOffer(config.input)
+            // The video connection is up, but the input grant is not actionable until a picture
+            // from this wire reaches the decoder's output surface.
+            applyInputOffer(wire, config.input)
             emitState(PcLinkState.Streaming(config))
             newest = null
             overUdp = false
@@ -1575,10 +1557,10 @@ class PcLinkClient(
 
             // Any child ending (EOF throws) cancels the siblings and unwinds the session.
             coroutineScope {
-                launch { readControl(input, splitter) }
-                launch { writeControl(output) }
-                launch { readVideo(video.getInputStream(), parser) }
-                admission?.mediaKeys?.let { keys -> launch { readUdp(control.inetAddress, keys.udpKeys(token)) } }
+                launch { try { readControl(input, splitter, wire) } finally { inputReadiness.end(wire) } }
+                launch { try { writeControl(output) } finally { inputReadiness.end(wire) } }
+                launch { try { readVideo(video.getInputStream(), parser, wire) } finally { inputReadiness.end(wire) } }
+                admission?.mediaKeys?.let { keys -> launch { readUdp(control.inetAddress, keys.udpKeys(token), wire) } }
             }
         } finally {
             closeSockets()
@@ -1754,7 +1736,7 @@ class PcLinkClient(
         throw CancellationException("cancelled")
     }
 
-    private suspend fun readControl(input: InputStream, splitter: PcLinkLineSplitter) {
+    private suspend fun readControl(input: InputStream, splitter: PcLinkLineSplitter, wire: PcLinkWire) {
         val buf = ByteArray(READ_BUFFER)
         while (currentCoroutineContext().isActive) {
             val n = try {
@@ -1784,7 +1766,7 @@ class PcLinkClient(
                         // live, so this is a standing answer and not just the first one: the field
                         // going missing is the operator switching input off, and is acted on here
                         // rather than left to be discovered by gestures that quietly do nothing.
-                        applyInputOffer(msg.config.input)
+                        applyInputOffer(wire, msg.config.input)
                         // A format change mid-session: the server keeps our video connection and
                         // follows this with a codec-config frame, so we only re-arm the decoder.
                         // A `config` that differs ONLY in `audio` is the mute ack (§2.16) and must
@@ -1792,7 +1774,7 @@ class PcLinkClient(
                         // the reader's gate flips here, before the listener sees anything.
                         audioFormat = msg.config.audio
                         udpOffer.value = msg.config.udp
-                        withContext(Dispatchers.Main) { listener.onConfig(msg.config) }
+                        withContext(Dispatchers.Main) { if (ownsWire(wire)) listener.onConfig(msg.config) }
                         pads.changed()   // the size of the desktop
                         emitState(PcLinkState.Streaming(msg.config))
                     }
@@ -1836,26 +1818,8 @@ class PcLinkClient(
      *   session is not dying; without this, a Ctrl held at the moment the switch flipped stays down
      *   on that desktop for as long as the PC is up.
      */
-    private fun applyInputOffer(received: PcInputOffer?) {
-        inputAvailability = PcInputAvailability.of(received, link.isEncrypted)
-        // Never feed input to a plaintext session, whatever the config claimed.
-        val offer = (inputAvailability as? PcInputAvailability.Live)?.offer
-        if (offer == null) {
-            if (inputLive) {
-                inputLive = false
-                inputSender?.releaseAll()
-                writerWake.trySend(Unit)
-            }
-            // After the mouse has gone: without a controller to give, they would become one.
-            pads.onConfig(null)
-            return
-        }
-        pads.onConfig(offer.pads)
-        if (inputSender == null) {
-            inputSender = PcLinkInputSender(offer) { writerWake.trySend(Unit) }
-        }
-        inputLive = true
-        pads.changed()
+    private fun applyInputOffer(wire: PcLinkWire, received: PcInputOffer?) {
+        inputReadiness.offer(wire, received, link.isEncrypted)
     }
 
     /**
@@ -1907,7 +1871,7 @@ class PcLinkClient(
             // §2.19.5: at most one `input` per rendered frame, everything sampled in the interval
             // in one message. The batching lives in the sender; all this has to do is take what it
             // has, and keep taking while a burst is still splitting across the 512-event cap.
-            val sender = inputSender
+            val sender = inputReadiness.senderForWriter
             if (sender != null) {
                 while (true) {
                     val batch = sender.drain() ?: break
@@ -1962,7 +1926,7 @@ class PcLinkClient(
     }
 
     /** Reads the video socket into the frame parser and pushes access units to the listener. */
-    private suspend fun readVideo(input: InputStream, parser: PcFrameParser) {
+    private suspend fun readVideo(input: InputStream, parser: PcFrameParser, wire: PcLinkWire) {
         val buf = ByteArray(VIDEO_READ_BUFFER)
         var lastSkipped = 0L
         while (currentCoroutineContext().isActive) {
@@ -1978,7 +1942,7 @@ class PcLinkClient(
             while (true) {
                 // Throws on a sealed connection that was tampered with, which ends the session.
                 val frame = parser.nextFrame() ?: break
-                handOn(frame, udp = false)
+                handOn(frame, udp = false, wire = wire)
             }
             if (parser.skippedBytes != lastSkipped) {
                 // Resynced past corruption: whatever follows is likely a broken GOP, so ask for a
@@ -1994,7 +1958,7 @@ class PcLinkClient(
      * Takes picture and sound over UDP while the PC offers it (§3.6). The PC alone decides which way
      * they take, and nothing that happens here ends the session: without UDP they come over TCP.
      */
-    private suspend fun readUdp(address: InetAddress, keys: Pair<ByteArray, ByteArray>) {
+    private suspend fun readUdp(address: InetAddress, keys: Pair<ByteArray, ByteArray>, wire: PcLinkWire) {
         val offer = udpOffer.filterNotNull().first()
         // From here on the frames of two connections have to be put in order.
         synchronized(handOnLock) { newest = PcNewestFrames() }
@@ -2014,8 +1978,8 @@ class PcLinkClient(
                             offered = !offered
                             if (offered) client.startAgain(now) else client.stop()
                         }
-                        while (true) handOn(client.nextPicture(now) ?: break, udp = true)
-                        while (true) handOn(client.nextSound(now) ?: break, udp = true)
+                        while (true) handOn(client.nextPicture(now) ?: break, udp = true, wire = wire)
+                        while (true) handOn(client.nextSound(now) ?: break, udp = true, wire = wire)
                         while (true) {
                             val out = client.nextPacket(now) ?: break
                             // One that does not get out is a lost one. The socket stays: its buffer
@@ -2048,8 +2012,9 @@ class PcLinkClient(
     }
 
     /** Gives a frame to its player, unless it came too late behind those of the other connection. */
-    private fun handOn(frame: PcVideoFrame, udp: Boolean) {
+    private fun handOn(frame: PcVideoFrame, udp: Boolean, wire: PcLinkWire) {
         synchronized(handOnLock) {
+            if (!ownsWire(wire)) return
             if (newest?.takes(frame) == false) return
             sessionStreamed = true
             // Route on the AUDIO bit BEFORE anything else touches the frame: an audio chunk
@@ -2062,7 +2027,7 @@ class PcLinkClient(
             }
             overUdp = udp
             videoFrames.incrementAndGet()
-            listener.onVideoFrame(frame)
+            listener.onVideoFrame(frame, wire)
         }
     }
 
