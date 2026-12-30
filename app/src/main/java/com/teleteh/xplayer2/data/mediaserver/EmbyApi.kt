@@ -158,6 +158,11 @@ class EmbyApi(
         ServerHttp.text(url(path), headers, "POST", body, REPORT_MS)
     }
 
+    /** Makes the server forget the token: Jellyfin and Emby both take it here. */
+    suspend fun logOut() {
+        ServerHttp.text(url("/Sessions/Logout"), headers, "POST", deadlineMs = REPORT_MS)
+    }
+
     private fun entries(answer: JSONObject) = answer.objects("Items").mapNotNull { entry(it) }
 
     internal fun entry(item: JSONObject): MediaEntry? {
