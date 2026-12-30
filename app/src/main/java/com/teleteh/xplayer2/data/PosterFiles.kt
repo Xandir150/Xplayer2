@@ -21,9 +21,10 @@ internal class PosterFiles(private val dir: File) {
 
     fun isUnsure(key: String): Boolean = unsure(key).isFile
 
-    fun markUnsure(key: String, yes: Boolean) {
-        if (yes) runCatching { dir.mkdirs(); unsure(key).createNewFile() } else unsure(key).delete()
-    }
+    /** True only when this call changed the marker's existence. */
+    fun markUnsure(key: String, yes: Boolean): Boolean =
+        if (yes) runCatching { dir.mkdirs(); unsure(key).createNewFile() }.getOrDefault(false)
+        else unsure(key).delete()
 
     fun kept(key: String): Kept = when {
         poster(key).isFile -> Kept.POSTER
@@ -44,11 +45,15 @@ internal class PosterFiles(private val dir: File) {
      * Writes [target] whole or not at all: [fill] writes a file beside it, which takes the name
      * only when [fill] says it succeeded.
      */
-    fun write(target: File, fill: (OutputStream) -> Boolean): Boolean {
+    fun write(
+        target: File,
+        publish: (() -> Boolean) -> Boolean = { rename -> rename() },
+        fill: (OutputStream) -> Boolean,
+    ): Boolean {
         dir.mkdirs()
         val temp = File(target.path + ".tmp")
         val written = runCatching { temp.outputStream().use(fill) }.getOrDefault(false)
-        if (written && temp.renameTo(target)) return true
+        if (written && publish { temp.renameTo(target) }) return true
         temp.delete()
         return false
     }
