@@ -105,7 +105,7 @@ object MailCloudApi {
         "mpg", "mpeg", "ts", "m2ts", "3gp", "ogv", "mts", "vob"
     )
 
-    private fun looksVideo(name: String): Boolean =
+    internal fun looksVideo(name: String): Boolean =
         name.substringAfterLast('.', "").lowercase() in VIDEO_EXTS
 
     /** v4 returns the node directly; v2 wraps it in `body`. Accept either. */

@@ -26,7 +26,8 @@ internal enum class SourceIcon(@param:DrawableRes val picture: Int, @param:Strin
             SourceType.YANDEX -> YANDEX
             SourceType.MAILRU -> MAILRU
             SourceType.YOUTUBE -> YOUTUBE
-            SourceType.NETWORK -> NETWORK
+            SourceType.NETWORK, SourceType.DROPBOX, SourceType.PCLOUD, SourceType.PEERTUBE,
+            SourceType.NEXTCLOUD -> NETWORK
             SourceType.LOCAL -> LOCAL
             SourceType.UNKNOWN -> UNKNOWN
         }

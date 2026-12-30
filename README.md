@@ -26,6 +26,8 @@ Your XReal glasses are an amazing piece of hardware, but finding good 3D content
 
 - **Share & Play** — Found a video on VK, OK, or any other app? Just tap "Share" and select XPlayer2. No need to copy links manually.
 
+- **Shared Files** — A link to a film in Dropbox, pCloud, Nextcloud or ownCloud, and a link to a PeerTube video, plays like any other.
+
 - **Battery Friendly** — Optimized playback that won't kill your phone's battery. Watch movies for hours, not minutes.
 
 - **Resume Where You Left Off** — The app remembers your position in every video. Come back anytime and continue watching.

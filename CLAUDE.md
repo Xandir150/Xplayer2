@@ -129,7 +129,9 @@ Glasses tab (`GlassesControlFragment`). The tab appears only when the glasses an
 Local files, DLNA/UPnP (`DlnaDiscovery`/`DlnaBrowser`), SMB (`SmbStorage`), arbitrary pasted/shared URLs,
 and Share-target intents from VK/OK/Yandex Disk/etc. (`VkClubActivity`, `CloudFolderActivity`,
 `WebSourceClassifier`, `VideoStreamExtractor`) which need per-service URL resolution (some behind a
-Chrome-UA spoof) to extract the actual playable stream. `CloudFolderActivity` is the one screen for
+Chrome-UA spoof) to extract the actual playable stream. Links that give their file through a documented
+way and need no sign-in (Dropbox, pCloud, PeerTube, Nextcloud/ownCloud) are in `LinkedSources`, one
+file per service. `CloudFolderActivity` is the one screen for
 shared Yandex Disk and Mail.ru Cloud links; what differs between the two is in `ui/CloudShare.kt`.
 
 ### PC Link (desktop streaming)

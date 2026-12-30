@@ -1,6 +1,10 @@
 package com.teleteh.xplayer2.data
 
 import android.net.Uri
+import com.teleteh.xplayer2.util.DropboxLink
+import com.teleteh.xplayer2.util.NextcloudLink
+import com.teleteh.xplayer2.util.PCloudLink
+import com.teleteh.xplayer2.util.PeerTubeLink
 import com.teleteh.xplayer2.util.YouTubeLink
 
 /**
@@ -14,6 +18,10 @@ enum class SourceType {
     YANDEX,     // Yandex Disk public links (disk.yandex.* / yadi.sk)
     MAILRU,     // Mail.ru Cloud public links (cloud.mail.ru)
     YOUTUBE,    // A film's page on YouTube
+    DROPBOX,    // A shared file of Dropbox
+    PCLOUD,     // A shared file of pCloud
+    PEERTUBE,   // A video of a PeerTube server
+    NEXTCLOUD,  // A shared file of a Nextcloud or ownCloud server
     UNKNOWN
 }
 
@@ -69,6 +77,10 @@ data class RecentEntry(
                 // Mail.ru Cloud public links (the durable cloud.mail.ru/public/… we store for recents)
                 host == "cloud.mail.ru" -> SourceType.MAILRU
                 YouTubeLink.isYouTube(uri.toString()) -> SourceType.YOUTUBE
+                DropboxLink.matches(uri.toString()) -> SourceType.DROPBOX
+                PCloudLink.matches(uri.toString()) -> SourceType.PCLOUD
+                PeerTubeLink.matches(uri.toString()) -> SourceType.PEERTUBE
+                NextcloudLink.matches(uri.toString()) -> SourceType.NEXTCLOUD
                 // Local files
                 scheme == "content" || scheme == "file" -> SourceType.LOCAL
                 // Network sources
