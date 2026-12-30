@@ -141,6 +141,73 @@ class PcLinkCastTest {
         awaitPicture()
     }
 
+    @Test fun deferredAudioErrorDoesNotRetireAReplacement() {
+        start()
+        // Invoke the same callback that a failed feeder posts, but control its delivery order.
+        // Nothing depends on making a real device/route fail at just the right instant.
+        val cast = onMain {
+            PlayerActivity::class.java.getDeclaredField("pcLink").let {
+                it.isAccessible = true
+                it.get(player()!!) as PcLinkCast
+            }
+        }
+        fun current(): PcAudioPlayer? {
+            // Read the lane from both the pre-fix field and its ownership-slot replacement.
+            val getter = cast.javaClass.declaredMethods.firstOrNull {
+                it.name == "getPcAudio" && it.parameterCount == 0
+            }
+            return if (getter != null) {
+                getter.isAccessible = true
+                getter.invoke(cast) as PcAudioPlayer?
+            } else {
+                cast.javaClass.getDeclaredField("pcAudio").let {
+                    it.isAccessible = true
+                    it.get(cast) as PcAudioPlayer?
+                }
+            }
+        }
+        val apply = cast.javaClass.getDeclaredMethod(
+            "applyAudioConfig", com.teleteh.xplayer2.data.network.PcAudioFormat::class.java
+        ).apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        fun postError(player: PcAudioPlayer, twice: Boolean = false) {
+            val callback = PcAudioPlayer::class.java.getDeclaredField("onError").let {
+                it.isAccessible = true
+                it.get(player) as (String) -> Unit
+            }
+            val worker = thread {
+                callback("scripted route error")
+                if (twice) callback("scripted duplicate route error")
+            }
+            worker.join(2_000)
+            assertFalse("error must be queued before the main-thread transition", worker.isAlive)
+        }
+        val sentBefore = pc.all("set_audio").count { !it.optBoolean("enabled", true) }
+        val replacement = onMain {
+            val old = checkNotNull(current())
+            // The background callback posts to this blocked main thread. Retire old and install
+            // a same-format replacement before that queued callback can run.
+            postError(old)
+            apply.invoke(cast, null)
+            apply.invoke(cast, old.format)
+            checkNotNull(current()).also { assertTrue(it !== old) }
+        }
+        instrumentation.waitForIdleSync()
+        assertTrue("a retired error must not remove its replacement", onMain { current() === replacement })
+        assertTrue(stats()!!.audioToGlasses)
+        assertEquals(sentBefore, pc.all("set_audio").count { !it.optBoolean("enabled", true) })
+
+        // A real current error still mutes; duplicate queued errors must not send two commands.
+        onMain { postError(replacement, twice = true) }
+        instrumentation.waitForIdleSync()
+        await("current audio failure acknowledged") { stats()?.audioToGlasses == false &&
+            pc.all("set_audio").count { !it.optBoolean("enabled", true) } >= sentBefore + 1 }
+        assertEquals(sentBefore + 1, pc.all("set_audio").count { !it.optBoolean("enabled", true) })
+        assertEquals(0, stats()!!.audioRateHz)
+        awaitPicture()
+        assertEquals(sentBefore + 1, pc.all("set_audio").count { !it.optBoolean("enabled", true) })
+    }
+
     @Test fun aMuteReachesThePcAndSurvivesABreak() {
         start()
         onMain { PcLinkSession.setAudioToGlasses(false) }
