@@ -2,9 +2,14 @@ package com.teleteh.xplayer2.data.mediaserver
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import com.teleteh.xplayer2.data.network.Lan
 import com.teleteh.xplayer2.data.network.ServerUnreachableException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import java.io.IOException
@@ -36,6 +41,25 @@ class MediaServers(context: Context) {
         return api(still.at(moved).also(store::save))
     }
 
+    /**
+     * Ends on the server the sign-in that was just removed from the phone. Nobody waits for it: a
+     * server that is not there keeps the token until the device is removed on the server itself.
+     */
+    fun endSession(account: MediaServerAccount) {
+        // Plex gives its token for the plex.tv account: a server has no sign-in of its own to end.
+        if (account.kind == ServerKind.PLEX) return
+        val client = store.client()
+        ends.launch {
+            try {
+                logOut(account, client) { store.find(account.id)?.token == account.token }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "The sign-in was not ended on the server (${e.javaClass.simpleName})")
+            }
+        }
+    }
+
     /** What it takes to play [link], and remembers it for the reports about it. */
     suspend fun resolve(link: Uri): MediaPlayback {
         val server = MediaLink.serverId(link) ?: throw IOException("Not a film of a media server")
@@ -64,6 +88,20 @@ class MediaServers(context: Context) {
     }
 
     internal companion object {
+        private const val TAG = "MediaServers"
+
+        /** Outlives the screen that signed out. */
+        private val ends by lazy { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
+
+        /**
+         * Ends the sign-in of a Jellyfin or Emby [account]. The token goes out only to an address
+         * that says it is that server, and not when the phone has signed in again and got the same.
+         */
+        suspend fun logOut(account: MediaServerAccount, client: ClientIdentity, inUseAgain: () -> Boolean) {
+            if (MediaServerDiscovery.askEmby(account.address)?.id != account.id || inUseAgain()) return
+            EmbyApi(account, client).logOut()
+        }
+
         /**
          * Only a plain address at home follows the server, and only to a neighbour of it: a router
          * hands out another number of the same network. Whoever answers there can claim to be the

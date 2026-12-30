@@ -31,6 +31,7 @@ import com.teleteh.xplayer2.R
 import com.teleteh.xplayer2.data.mediaserver.FoundServer
 import com.teleteh.xplayer2.data.mediaserver.MediaServerDiscovery
 import com.teleteh.xplayer2.data.mediaserver.MediaServerStore
+import com.teleteh.xplayer2.data.mediaserver.MediaServers
 import com.teleteh.xplayer2.ui.mediaserver.MediaServerActivity
 import com.teleteh.xplayer2.ui.mediaserver.SignInHandle
 import com.teleteh.xplayer2.ui.mediaserver.showServerSignIn
@@ -863,6 +864,8 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
     private fun removeSource(item: NetworkItem) {
         val list = if (sideAdapter.positionOf(item) >= 0) rvSide else rv
         val position = (if (list === rv) adapter else sideAdapter).positionOf(item)
+        // What waits until the removal can no longer be undone.
+        var gone: () -> Unit = {}
         val restore: () -> Unit = when (item) {
             is NetworkItem.SmbShare -> smbStorage.remove(item.name)?.let { { smbStorage.restore(it) } }
             is NetworkItem.WebSource -> webSourceStore.remove(item.url)?.let { { webSourceStore.restore(it) } }
@@ -870,7 +873,11 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
                 smbStorage.forgetCredentials(item.host)?.let { { smbStorage.restoreCredentials(item.host, it) } }
             is NetworkItem.MediaServer -> {
                 val store = MediaServerStore(requireContext())
-                store.remove(item.server.id)?.let { { store.save(it) } }
+                val servers = MediaServers(requireContext())
+                store.remove(item.server.id)?.let { account ->
+                    gone = { servers.endSession(account) }
+                    { store.save(account) }
+                }
             }
             else -> null
         } ?: return
@@ -895,6 +902,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
                 restore()
                 if (view != null && atSources()) rebuildInitialList(shown)
             },
+            gone = gone,
         )
     }
 
