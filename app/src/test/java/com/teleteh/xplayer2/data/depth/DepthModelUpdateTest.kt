@@ -26,6 +26,7 @@ class DepthModelUpdateTest {
         var rejected: String? = null
         var fetched: String? = null
         var served: ByteArray? = null
+        var now = 1_000L
         val target: File = folder.newFile("model.tflite").apply { writeBytes(old) }
 
         fun update() = DepthModelUpdate(
@@ -43,6 +44,7 @@ class DepthModelUpdateTest {
             reject = { rejected = it },
             fetched = { fetched },
             remember = { fetched = it },
+            now = { now },
         ).run()
 
         fun leftovers() = target.parentFile!!.list()!!.filter { it.endsWith(".part") }
@@ -99,6 +101,49 @@ class DepthModelUpdateTest {
         assertEquals(DepthModelUpdate.Result.Failed, result)
         assertArrayEquals(old, server.target.readBytes())
         assertEquals(emptyList<String>(), server.leftovers())
+    }
+
+    private val day = 24L * 60 * 60 * 1000
+
+    @Test fun aNewModelTheServerWasLateWithIsFetchedADayLater() {
+        val server = Server(sameSize).apply { served = byteArrayOf(7, 7, 7, 7) }
+        assertEquals(DepthModelUpdate.Result.Updated, server.update())
+        server.served = null
+        server.now += day - 1
+        assertEquals(DepthModelUpdate.Result.UpToDate, server.update())
+        assertEquals(1, server.downloads)
+        server.now += 1
+        assertEquals(DepthModelUpdate.Result.Updated, server.update())
+        assertArrayEquals(sameSize, server.target.readBytes())
+    }
+
+    @Test fun theSameOtherFileADayLaterWaitsAnotherDay() {
+        val server = Server(sameSize).apply { served = byteArrayOf(7, 7, 7, 7) }
+        server.update()
+        server.now += day
+        server.update()
+        assertEquals(DepthModelUpdate.Result.UpToDate, server.update())
+        assertEquals(2, server.downloads)
+    }
+
+    @Test fun aBrokenOtherFileADayLaterAlsoWaitsAnotherDay() {
+        val server = Server(sameSize).apply { served = byteArrayOf(7, 7, 7, 7) }
+        server.update()
+        server.now += day
+        server.served = byteArrayOf(8, 8, 8, 8)
+        server.broken = true
+        server.update()
+        assertEquals(DepthModelUpdate.Result.UpToDate, server.update())
+        assertEquals(2, server.downloads)
+    }
+
+    @Test fun aMemoryWithoutATimeIsCheckedOnceMore() {
+        // As the released app wrote it.
+        val server = Server(sameSize).apply { served = old }
+        server.fetched = "${sha256Of(sameSize)} ${sha256Of(old)}"
+        server.update()
+        assertEquals(DepthModelUpdate.Result.UpToDate, server.update())
+        assertEquals(1, server.downloads)
     }
 
     @Test fun aFileOtherThanTheAnnouncedOneIsUsedAndNotFetchedAgain() {
