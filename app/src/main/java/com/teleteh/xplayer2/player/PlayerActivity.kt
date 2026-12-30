@@ -4305,6 +4305,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
                 // re-uploading the same map re-ran the GL bilateral refine pass at 30 Hz for
                 // nothing, and kept the readback→inference loop spinning even while the video
                 // was PAUSED. Gating on result identity lets the whole pipeline idle with playback.
+                depthTimeline.target?.wake()
                 val latest = depthTimeline.target?.takeForUpload()
                 if (latest != null) {
                     val depth = latest.depth
