@@ -23,6 +23,14 @@ internal class DepthTimeline {
         private set
     @Volatile var target: DepthRenderGate? = null
         private set
+    /** The epoch of the last picture given to the depth model; 0 before the first one. */
+    private var mappedEpoch = 0L
+
+    /** [of] is the epoch the picture was proven in: the player may have moved on since. */
+    @Synchronized fun mapped(of: Long) { mappedEpoch = of }
+
+    /** A seek, or another player, since the last picture given to the depth model. */
+    @Synchronized fun soughtSinceMapped() = mappedEpoch != 0L && mappedEpoch != epoch
 
     @Synchronized fun bind(worker: DepthFrameWorker, redraw: () -> Unit): DepthRenderGate =
         DepthRenderGate(this, worker, redraw).also { target = it }
@@ -164,12 +172,17 @@ internal class DepthRenderGate(
     fun shouldCapture(
         generation: Generation, fresh: Boolean, pacing: DepthReadbackGate, now: Long, interval: Long
     ): Boolean {
-        if (interval == Long.MAX_VALUE || !isCurrent(generation)) return false
+        if (!isCurrent(generation)) return false
         // A paused seek may release just this one frame, even within the old pacing interval.
         val first = captured !== generation
+        // Stopped for the heat (Long.MAX_VALUE): no stream of maps, but a seek has retired the last
+        // one and the film would stay flat until the phone cools. One map for where it landed.
+        val stopped = interval == Long.MAX_VALUE
+        if (stopped && !(first && film.soughtSinceMapped())) return false
         if (first) pacing.reset()
-        if (!pacing.shouldCapture(first || fresh, now, interval)) return false
+        if (!pacing.shouldCapture(first || fresh, now, if (stopped) 0L else interval)) return false
         captured = generation
+        film.mapped(verified)
         return true
     }
 
