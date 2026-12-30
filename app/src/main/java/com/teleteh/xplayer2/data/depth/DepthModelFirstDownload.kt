@@ -7,14 +7,13 @@ import java.io.InputStream
 
 /**
  * Publish the first complete model without touching any previous cache until it is usable.
- * A successful transfer is required before asking for release metadata, using the same network
- * permission for both requests. Missing metadata retains the existing compatibility fallback.
+ * No published hash is asked for here: it never decides whether a model may be used, see
+ * [DepthModelUpdate].
  */
 internal fun publishFirstDepthModel(
     target: File,
     allowMetered: Boolean,
     transfer: (File, Boolean) -> Boolean,
-    publishedSha256: (Boolean) -> String?,
     loads: (File) -> Boolean,
     checkCancelled: () -> Unit,
 ): Boolean {
@@ -24,13 +23,6 @@ internal fun publishFirstDepthModel(
         val complete = transfer(tmp, allowMetered)
         checkCancelled()
         if (!complete) return false
-        val published = publishedSha256(allowMetered)
-        checkCancelled()
-        if (published != null) {
-            val downloaded = sha256(tmp)
-            checkCancelled()
-            if (downloaded != published) return false
-        }
         val loadable = loads(tmp)
         checkCancelled()
         if (!loadable) return false
