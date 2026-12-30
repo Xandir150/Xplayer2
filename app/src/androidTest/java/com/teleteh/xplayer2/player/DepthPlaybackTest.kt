@@ -47,13 +47,23 @@ class DepthPlaybackTest {
             val gate = bench.onMain {
                 player.depthTimeline.bind(worker, view::requestRender).also { view.setDepthRenderer(it) }
             }
+            // The stamp of the picture on the screen is the renderer's own.
+            fun field(owner: Any, name: String) =
+                owner.javaClass.getDeclaredField(name).apply { isAccessible = true }
+            val renderer = requireNotNull(field(view, "renderer").get(view))
             fun canDraw(): Boolean {
-                val query = FutureTask<Boolean> { gate.canDraw() }
+                val query = FutureTask<Boolean> { gate.canDraw(field(renderer, "latchedStamp").getLong(renderer)) }
                 view.queueEvent(query)
                 return query.get(5, TimeUnit.SECONDS)
             }
             fun checkAndUpload(channel: Int) {
-                val map = bench.onMain { requireNotNull(gate.takeForUpload()) }
+                // Not at once: no map goes on the screen just after a seek.
+                var taken: DepthFrameWorker.Result? = null
+                bench.await("the map is handed over") {
+                    taken = bench.onMain { gate.takeForUpload() }
+                    taken != null
+                }
+                val map = requireNotNull(taken)
                 assertSame(worker.generation, map.generation)
                 val rgb = map.depth.take(3)
                 assertTrue("expected dominant ${"RGB"[channel]}, got $rgb",

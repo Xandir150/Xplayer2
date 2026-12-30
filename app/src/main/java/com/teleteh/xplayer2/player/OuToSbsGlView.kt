@@ -1460,7 +1460,7 @@ class OuToSbsGlView @JvmOverloads constructor(
             if (gate != null) {
                 when {
                     oneEye -> drawFullScreen()
-                    gate.canDraw() && depthTextureId != 0 -> drawStereoFromDepth(gate)
+                    gate.canDraw(latchedStamp) && depthTextureId != 0 -> drawStereoFromDepth(gate)
                     else -> drawMonoToSbs()
                 }
             } else if (sbsEnabled.get() && oneEye) {
