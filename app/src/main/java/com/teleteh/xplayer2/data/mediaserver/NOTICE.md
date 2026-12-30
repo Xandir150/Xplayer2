@@ -12,6 +12,9 @@ icons are used only to say which server was found or signed in to.
 - **Emby.** `res/drawable-nodpi/ic_server_emby.png` is the Emby icon from
   <https://github.com/MediaBrowser/Emby.Resources> (`images/Logos/logoicon512.png`), scaled down.
   "Emby" and its logo are the property of Emby LLC.
-- **Plex.** "Plex" is a trademark of Plex, Inc. No Plex artwork is used: Plex's pages disagree on
-  whether a third-party app may show its icon without written permission. If permission is given, the
-  icon goes into `ui/mediaserver/ServerIcons.kt`.
+- **Plex.** `res/drawable/ic_server_plex.xml` is the logo for dark backgrounds from Plex's logo
+  kit, unchanged. "Plex" and its logo are trademarks of Plex, Inc. The
+  [brand page](https://www.plex.tv/press/brand/) says that they may be used only with the written
+  permission of Plex. Permission was asked for on 2026-12-30 (brand@plex.tv). The owner decided to show
+  the logo in the app, only to mark a source, before the answer comes. It is not used on the website.
+  Take it out if Plex refuses.
