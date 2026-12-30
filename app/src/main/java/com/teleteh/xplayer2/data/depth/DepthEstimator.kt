@@ -1,11 +1,14 @@
 package com.teleteh.xplayer2.data.depth
 
 import android.app.ActivityManager
-import android.app.ApplicationExitInfo
 import android.content.Context
+import android.content.SharedPreferences
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
 import android.util.Log
+import com.teleteh.xplayer2.BuildConfig
 import com.teleteh.xplayer2.util.Diagnostics
 import org.tensorflow.lite.Interpreter
 import org.tensorflow.lite.gpu.CompatibilityList
@@ -107,6 +110,14 @@ class DepthEstimator(
     @Volatile var initRanOutOfMemory = false
         private set
 
+    /** The GPU is not used here: it failed to load the model before. */
+    @Volatile var gpuBanned = false
+        private set
+
+    /** What the last failed load said, without paths: for the report of it. */
+    @Volatile var initError: String? = null
+        private set
+
     /** True once a TFLite [Interpreter] is ready to accept frames. */
     fun isReady(): Boolean = interpreter != null
 
@@ -121,6 +132,7 @@ class DepthEstimator(
     private fun initModel(context: Context): Boolean {
         if (interpreter != null) return true
         initRanOutOfMemory = false
+        initError = null
         val mgr = DepthModelManager(context)   // resolves the active (user-selected) model
         val buffer = loadModelAsset(context, mgr.model.filename)
             ?: loadModelFile(mgr.cachedFile)
@@ -131,8 +143,9 @@ class DepthEstimator(
         // the model and says nothing. The model then ran on the CPU under its name, eight times as
         // slow as on the GPU of the same phone (Galaxy S23 Ultra).
         if (allowGpu && initOnGpu(context, buffer)) return true
+        val gpuError = initError
         return tryInit(buffer) { o -> o.setNumThreads(4); "CPU x4" }.also {
-            if (it) Diagnostics.problem("depth_on_cpu", "GPU allowed for the model: $allowGpu")
+            if (it) Diagnostics.problem("depth_on_cpu", "GPU allowed for the model: $allowGpu; ${gpuError ?: "no GPU error"}")
         }
     }
 
@@ -148,41 +161,43 @@ class DepthEstimator(
             false
         }
         if (!supported) return false
+        // Before this load writes over what the last one left.
+        reportFailedLoad(context)
         val prefs = context.getSharedPreferences(DELEGATE_PREFS, Context.MODE_PRIVATE)
         val before = GpuGuard(
             probing = prefs.getBoolean(KEY_GPU_PROBING, false),
             unfinished = prefs.getInt(KEY_GPU_UNFINISHED, 0),
             bannedOn = prefs.getString(KEY_GPU_BANNED_ON, null),
         )
-        val guard = before.next(Build.FINGERPRINT, before.probing && closedByUser(context, prefs.getInt(KEY_GPU_PID, 0)))
+        val harmless = before.probing && !failed(context, prefs)
+        val guard = before.next("${Build.FINGERPRINT} tflite ${BuildConfig.TFLITE_VERSION}", harmless)
         // Must hit disk BEFORE the native call.
         prefs.edit().putBoolean(KEY_GPU_PROBING, guard.probing)
             .putInt(KEY_GPU_UNFINISHED, guard.unfinished)
             .putString(KEY_GPU_BANNED_ON, guard.bannedOn)
+            .putBoolean(KEY_GPU_HUNG, false)
             .putInt(KEY_GPU_PID, Process.myPid()).commit()
+        gpuBanned = guard.banned
         if (guard.banned) {
-            Log.w(TAG, "Lazy 3D: the GPU took the app down twice in a row, not used on this system")
-            if (!before.banned) Diagnostics.problem("depth_gpu_banned", "The GPU did not finish loading twice in a row")
+            Log.w(TAG, "Lazy 3D: the GPU failed twice in a row, not used on this system")
+            if (!before.banned) Diagnostics.problem("depth_gpu_banned", "The GPU failed to load the model twice in a row")
             return false
         }
-        val ok = tryInit(buffer, tryRun = true) { o ->
-            val d = GpuDelegate(); gpuDelegate = d; o.addDelegate(d); "GPU"
+        // A driver that hangs brings no crash and no "not responding": the user closes the app, which
+        // says nothing. So a load that takes this long is written down as hung.
+        val watchdog = Handler(Looper.getMainLooper())
+        val hung = Runnable { prefs.edit().putBoolean(KEY_GPU_HUNG, true).apply() }
+        watchdog.postDelayed(hung, HANG_MS)
+        val ok = try {
+            tryInit(buffer, tryRun = true) { o ->
+                val d = GpuDelegate(); gpuDelegate = d; o.addDelegate(d); "GPU"
+            }
+        } finally {
+            watchdog.removeCallbacks(hung)
         }
-        prefs.edit().remove(KEY_GPU_PROBING).remove(KEY_GPU_UNFINISHED).remove(KEY_GPU_PID).commit()
+        prefs.edit().remove(KEY_GPU_PROBING).remove(KEY_GPU_UNFINISHED).remove(KEY_GPU_PID)
+            .remove(KEY_GPU_HUNG).commit()
         return ok
-    }
-
-    /** Whether process [pid] of this app ended because the user closed it. False if unknown. */
-    private fun closedByUser(context: Context, pid: Int): Boolean {
-        if (pid == 0 || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
-        return try {
-            context.getSystemService(ActivityManager::class.java)
-                ?.getHistoricalProcessExitReasons(context.packageName, pid, 1)
-                ?.firstOrNull()?.reason == ApplicationExitInfo.REASON_USER_REQUESTED
-        } catch (e: Exception) {
-            Log.w(TAG, "Lazy 3D: no exit reason (${e.message})")
-            false
-        }
     }
 
     /** [tryRun] also runs one empty picture: a driver can load a model and then fail to run it. */
@@ -208,6 +223,7 @@ class DepthEstimator(
         } catch (e: Throwable) {
             Log.w(TAG, "Lazy 3D: delegate init failed (${e.message}); trying next")
             initRanOutOfMemory = e.isOutOfMemory()
+            initError = describe(e)
             try { interpreter?.close() } catch (_: Throwable) {}
             interpreter = null
             try { gpuDelegate?.close() } catch (_: Throwable) {}
@@ -422,6 +438,51 @@ class DepthEstimator(
         private const val KEY_GPU_UNFINISHED = "gpu_unfinished"
         private const val KEY_GPU_BANNED_ON = "gpu_banned_on"
         private const val KEY_GPU_PID = "gpu_pid"
+        private const val KEY_GPU_REPORTED = "gpu_reported_pid"
+        private const val KEY_GPU_HUNG = "gpu_hung"
+        private const val HANG_MS = 30_000L
+
+        /** Whether the load that did not finish failed: it hung, or its process died of a failure. */
+        private fun failed(context: Context, prefs: SharedPreferences): Boolean =
+            prefs.getBoolean(KEY_GPU_HUNG, false) ||
+                GpuGuard.isFailure(exitReason(context, prefs.getInt(KEY_GPU_PID, 0)))
+
+        /** The kind of [e] and its words, with no path in them. */
+        private fun describe(e: Throwable): String =
+            "${e.javaClass.simpleName}: ${e.message.orEmpty().replace(Regex("""\S*/\S*"""), "…")}".take(200)
+
+        /** Why process [pid] of this app ended, or null where the system does not say. */
+        private fun exitReason(context: Context, pid: Int): Int? {
+            if (pid == 0 || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+            return try {
+                context.getSystemService(ActivityManager::class.java)
+                    ?.getHistoricalProcessExitReasons(context.packageName, pid, 1)
+                    ?.firstOrNull()?.reason
+            } catch (e: Exception) {
+                Log.w(TAG, "Lazy 3D: no exit reason (${e.message})")
+                null
+            }
+        }
+
+        /**
+         * A driver that took the app down left nothing to report with. Said at the next start.
+         * Reads only: the next load counts the failure.
+         */
+        fun reportFailedLoad(context: Context): Unit = synchronized(INIT_LOCK) {
+            val prefs = context.getSharedPreferences(DELEGATE_PREFS, Context.MODE_PRIVATE)
+            val pid = prefs.getInt(KEY_GPU_PID, 0)
+            if (!prefs.getBoolean(KEY_GPU_PROBING, false) || pid == Process.myPid() ||
+                pid == prefs.getInt(KEY_GPU_REPORTED, 0)
+            ) return
+            prefs.edit().putInt(KEY_GPU_REPORTED, pid).apply()
+            if (!failed(context, prefs)) return
+            Diagnostics.problem(
+                "depth_load_crashed",
+                "The app stopped while the GPU loaded the model, reason ${exitReason(context, pid) ?: "unknown"}, " +
+                    "hung ${prefs.getBoolean(KEY_GPU_HUNG, false)}"
+            )
+            Diagnostics.depthFailed(Diagnostics.DepthFailure.CRASHED)
+        }
         // Robust-normalisation parameters (see estimate/percentileRange).
         private const val HIST_BINS = 256
         private const val PCT_CLIP = 0.02f   // clip 2% at each end of the depth histogram

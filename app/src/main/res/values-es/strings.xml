@@ -109,6 +109,11 @@
     <string name="lazy3d_download_failed_host">No se pudo descargar el modelo 3D desde %1$s — compruebe su conexión</string>
     <!-- Lazy 3D: motivos por los que no pudo iniciarse -->
     <!-- Lazy 3D: limitación térmica (DepthThermalGovernor) -->
+    <string name="lazy3d_low_memory">No hay memoria suficiente para 2D→3D en este dispositivo.</string>
+    <string name="lazy3d_unsupported">2D→3D no se pudo iniciar: el modelo no se cargó en este dispositivo.</string>
+    <string name="lazy3d_failed">2D→3D no se pudo iniciar en este dispositivo.</string>
+    <string name="lazy3d_slow_cpu">2D→3D no tiene soporte de GPU en este dispositivo; puede ir lento.</string>
+    <string name="lazy3d_gpu_failed">El chip gráfico no pudo iniciar 2D→3D: funciona en el procesador y puede ir lento.</string>
     <string name="lazy3d_thermal_reduced">Calidad de 2D→3D reducida — el dispositivo se está calentando</string>
     <string name="lazy3d_thermal_paused">Actualización de profundidad 2D→3D en pausa para que el dispositivo se enfríe</string>
 

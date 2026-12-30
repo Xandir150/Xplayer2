@@ -109,6 +109,11 @@
     <string name="lazy3d_download_failed_host">无法从 %1$s 下载 3D 模型 — 请检查网络连接</string>
     <!-- Lazy 3D：启动失败的几种情况 -->
     <!-- Lazy 3D：温控降频（DepthThermalGovernor） -->
+    <string name="lazy3d_low_memory">此设备内存不足，无法使用2D→3D。</string>
+    <string name="lazy3d_unsupported">2D→3D无法启动：模型未能在此设备上加载。</string>
+    <string name="lazy3d_failed">2D→3D无法在此设备上启动。</string>
+    <string name="lazy3d_slow_cpu">此设备的2D→3D不支持GPU，运行可能较慢。</string>
+    <string name="lazy3d_gpu_failed">图形芯片无法启动2D→3D，改用处理器运行，可能较慢。</string>
     <string name="lazy3d_thermal_reduced">2D→3D 画质已降低 — 设备温度过高</string>
     <string name="lazy3d_thermal_paused">已暂停 2D→3D 深度更新，让设备降温</string>
 

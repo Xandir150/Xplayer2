@@ -887,6 +887,8 @@ internal class PcLinkCast(
             if (!isLive) return
             pcConfig = config
             sourceIsSbs = config.isSbs
+            // Once a connection: the size is cleared when it ends.
+            if (pcVideoWidth == 0) com.teleteh.xplayer2.util.Diagnostics.pcLinkStarted(config.width, config.height)
             pcVideoWidth = config.width
             pcVideoHeight = config.height
             pcDecoder?.configure(config.mime, config.width, config.height)
