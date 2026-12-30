@@ -30,7 +30,7 @@ class DepthFrameWorker internal constructor(
     private val infer: (IntArray, Int, Int) -> FloatArray?,
     private val release: () -> Unit,
     private val log: (String, Throwable?) -> Unit,
-    /** The maps before no longer lie over the next one: another part of the frame. */
+    /** Reset smoothing before estimating another crop or timeline. Worker thread only. */
     private val restart: () -> Unit = {},
     private val convergence: () -> Float = { 0.5f },
 ) {
@@ -45,8 +45,18 @@ class DepthFrameWorker internal constructor(
         estimator::dynamicConvergence,
     )
 
+    // Identity also separates sessions when a GL view outlives its worker.
+    class Generation internal constructor()
+
+    private val initialGeneration = Generation()
+    @Volatile var generation = initialGeneration
+        private set
+
     /** A finished map: of which snapshot, of which part of its frame, and with which screen plane. */
-    class Result(val depth: FloatArray, val timestampNanos: Long, val rect: DepthRect, val convergence: Float)
+    class Result(
+        val depth: FloatArray, val timestampNanos: Long, val rect: DepthRect,
+        val convergence: Float, val generation: Generation,
+    )
 
     private val lock = ReentrantLock()
     private val condition = lock.newCondition()
@@ -94,6 +104,13 @@ class DepthFrameWorker internal constructor(
         }
     }
 
+    /** Retire queued work and the published map together. Never wait for the delegate. */
+    internal fun invalidate() = lock.withLock {
+        generation = Generation()
+        pendingPixels = null
+        latest = null
+    }
+
     /** A stalled native call owns its delegate until it returns; never close it elsewhere. */
     fun stop(): Boolean {
         requestStop()
@@ -108,11 +125,15 @@ class DepthFrameWorker internal constructor(
      * here — the caller is expected to either pass a fresh buffer each call or accept
      * that the buffer it passed last time may be read concurrently with the next
      * inference. To stay safe with ring buffers, use a fresh [IntArray] each call.
+     * GL must pass the generation of the latched picture, taken before readback.
      */
-    fun submit(pixels: IntArray, width: Int, height: Int, timestampNanos: Long, rect: DepthRect = DepthRect.FULL) {
+    fun submit(
+        pixels: IntArray, width: Int, height: Int, timestampNanos: Long,
+        rect: DepthRect = DepthRect.FULL, captured: Generation = generation,
+    ) {
         if (!running.get()) return
         lock.withLock {
-            if (!running.get()) return
+            if (!running.get() || captured !== generation) return
             pendingPixels = pixels
             pendingWidth = width
             pendingHeight = height
@@ -125,12 +146,14 @@ class DepthFrameWorker internal constructor(
     private fun loop() {
         log("DepthFrameWorker started", null)
         var lastRect = DepthRect.FULL
+        var lastGeneration = initialGeneration
         while (running.get()) {
             val pixels: IntArray
             val w: Int
             val h: Int
             val ts: Long
             val rect: DepthRect
+            val captured: Generation
             lock.withLock {
                 while (running.get() && pendingPixels == null) {
                     try { condition.await() } catch (_: InterruptedException) { return }
@@ -141,9 +164,11 @@ class DepthFrameWorker internal constructor(
                 h = pendingHeight
                 ts = pendingTimestampNanos
                 rect = pendingRect
+                captured = generation
                 pendingPixels = null
             }
-            if (rect != lastRect) {
+            if (captured !== lastGeneration || rect != lastRect) {
+                lastGeneration = captured
                 lastRect = rect
                 restart()
             }
@@ -153,7 +178,12 @@ class DepthFrameWorker internal constructor(
                 log("Inference threw", e)
                 null
             }
-            if (depth != null) latest = Result(depth, ts, rect, convergence())
+            if (depth != null) {
+                val result = Result(depth, ts, rect, convergence(), captured)
+                lock.withLock {
+                    if (running.get() && captured === generation) latest = result
+                }
+            }
         }
         log("DepthFrameWorker stopped", null)
     }

@@ -372,9 +372,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
     // when the hint was last shown, so a bouncing thermal sensor can't spam toasts.
     private var depthThermalSeen = DepthThermalGovernor.Level.FULL
     private var depthThermalToastMs = 0L
-    // Timestamp of the depth map most recently pushed to the GL view by the depth tick. Reset on
-    // view switches so the (possibly thermally-frozen) latest map is re-sent to the new view.
-    private var depthTickLastTs = 0L
+    internal val depthTimeline = DepthTimeline()
     /** Of the present film, also when its picture moves to another screen. */
     private val pictureBars = PictureBars()
     // Startup runs off the main thread (GPU model load is slow), so this flags the in-flight
@@ -1716,7 +1714,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
             setPlaybackFailure(PendingPlaybackFailure(PlaybackFailure.FORMAT, resumePositionMs, false))
             return
         }
-        val selector = RenditionTrackSelector(this)
+        // A worker may have survived onStop, but the new decoder has its own timeline.
+        val producer = depthTimeline.newProducer()
+        val selector = RenditionTrackSelector(this, producer::discontinuity)
         trackSelector = selector
         selector.show(videoOutput())
         // MODE_ON: try platform (hardware) renderers first, fall back to extension (FFmpeg)
@@ -1885,6 +1885,22 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
                     android.util.Log.i("XPlayer2", "FFmpeg extension is available. Using extension renderers: PREFER")
                 }
 
+                var colorsOf: Pair<Format, android.media.MediaFormat?>? = null
+                exo.setVideoFrameMetadataListener { _, releaseTimeNs, format, decoded ->
+                    if (!producer.release(releaseTimeNs)) return@setVideoFrameMetadataListener
+                    val view = activeGlView()
+                    // Asked of the frame, not of the track: a stream may hold both kinds, and not
+                    // every manifest names them.
+                    if (colorsOf?.first !== format || colorsOf?.second !== decoded) {
+                        colorsOf = format to decoded
+                        val key = android.media.MediaFormat.KEY_COLOR_TRANSFER
+                        filmColors = HdrToneMap.sourceOf(
+                            decoded?.takeIf { it.containsKey(key) }?.getInteger(key), format.colorInfo?.colorTransfer
+                        )
+                    }
+                    if (!isPcLinkMode) view?.setColorSource(filmColors)
+                    view?.frameComesAt(releaseTimeNs)
+                }
                 // Wire GL surface for video output (only used when our pipeline is GL).
                 glView?.setOnSurfaceReadyListener { surface ->
                     glSurface = surface
@@ -1942,21 +1958,6 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
                 // Opened while the glasses change their mode, it starts when they are back.
                 if (glasses.isHolding) glasses.playsWhenBack = play
                 exo.playWhenReady = play && !glasses.isHolding
-                var colorsOf: Pair<Format, android.media.MediaFormat?>? = null
-                exo.setVideoFrameMetadataListener { _, releaseTimeNs, format, decoded ->
-                    val view = activeGlView()
-                    // Asked of the frame, not of the track: a stream may hold both kinds, and not
-                    // every manifest names them.
-                    if (colorsOf?.first !== format || colorsOf?.second !== decoded) {
-                        colorsOf = format to decoded
-                        val key = android.media.MediaFormat.KEY_COLOR_TRANSFER
-                        filmColors = HdrToneMap.sourceOf(
-                            decoded?.takeIf { it.containsKey(key) }?.getInteger(key), format.colorInfo?.colorTransfer
-                        )
-                    }
-                    if (!isPcLinkMode) view?.setColorSource(filmColors)
-                    view?.frameComesAt(releaseTimeNs)
-                }
                 // What the server called the answer that failed: a link to a page is not a broken film.
                 var unreadableType: String? = null
                 exo.addAnalyticsListener(StallLog(exo))
@@ -4029,7 +4030,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         getSharedPreferences(LAZY3D_PREFS, MODE_PRIVATE).edit().putInt(LAZY3D_STRENGTH_KEY, next).apply()
         lazy3dDivergence = LAZY3D_DIVERGENCE * lazy3dModelScale * next / 100f
         // A paused film gets no new depth map that would bring the value along.
-        activeGlView()?.setStereoParams(lazy3dDivergence, depthWorker?.latest?.convergence ?: 0.5f)
+        activeGlView()?.setStereoDivergence(lazy3dDivergence)
         activeGlView()?.requestRender()
     }
 
@@ -4199,17 +4200,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
                 gpu = estimator.backend == "GPU", model = m.name.lowercase(Locale.ROOT),
                 loadMs = SystemClock.elapsedRealtime() - startedAt
             )
-            activeGlView()?.setLazy3dStereoEnabled(true)
-            activeGlView()?.setStereoParams(divergence = lazy3dDivergence, convergence = worker.latest?.convergence ?: 0.5f)
-            activeGlView()?.setPictureBars(pictureBars)
-            activeGlView()?.setOnFrameReadbackListener { pixels, w, h, ts, rect ->
-                // Called on the GL thread when a fresh source snapshot is ready.
-                worker.submit(pixels, w, h, ts, rect)
-            }
-            // Resuming after both eyes showed one picture must not blend in the old scene's depth.
-            activeGlView()?.setOnDepthResumedListener { estimator.resetTemporal() }
             depthThermal = DepthThermalGovernor(applicationContext).also { it.start() }
-            startDepthTick(session, worker, estimator)
+            reapplyLazy3dToActiveView()
+            startDepthTick(session, estimator)
             // Warm-up complete. Show the active label.
             btnSbsRef?.let { applySbsButtonVisual(it) }
             PlayerLink.remote?.syncControls()
@@ -4261,9 +4254,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
     }
 
     /** Pump fresh depth results into the active GL view every ~33 ms. */
-    private fun startDepthTick(session: DepthSession, worker: DepthFrameWorker, estimator: DepthEstimator) {
+    private fun startDepthTick(session: DepthSession, estimator: DepthEstimator) {
         pendingDepthTick?.let { poseUiHandler.removeCallbacks(it) }
-        depthTickLastTs = 0L
         val depthTick = object : Runnable {
             private var ticks = 0
             override fun run() {
@@ -4282,19 +4274,15 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
                 // Push only NEW inferences (it is a slot, not a queue — it stays set):
                 // re-uploading the same map re-ran the GL bilateral refine pass at 30 Hz for
                 // nothing, and kept the readback→inference loop spinning even while the video
-                // was PAUSED. Gating on the timestamp lets the whole pipeline idle with playback.
-                val latest = worker.latest
-                if (latest != null && latest.timestampNanos != depthTickLastTs) {
-                    depthTickLastTs = latest.timestampNanos
+                // was PAUSED. Gating on result identity lets the whole pipeline idle with playback.
+                val latest = depthTimeline.target?.takeForUpload()
+                if (latest != null) {
                     val depth = latest.depth
                     val bytes = ByteArray(depth.size)
                     for (i in depth.indices) {
                         bytes[i] = (depth[i].coerceIn(0f, 1f) * 255f).toInt().toByte()
                     }
-                    activeGlView()?.setDepthMap(bytes, estimator.inputSize, estimator.inputSize, latest.rect)
-                    // Follow the dynamic convergence (slow-EMA'd subject depth) so the screen
-                    // plane stays locked to the subject as scenes change. Two float stores — cheap.
-                    activeGlView()?.setStereoParams(lazy3dDivergence, latest.convergence)
+                    activeGlView()?.setDepthMap(bytes, estimator.inputSize, latest)
                 }
                 if (++ticks % 60 == 0) {
                     android.util.Log.i("XPlayer2", "Lazy 3D: avg depth inference ${"%.1f".format(estimator.avgInferenceMs)} ms")
@@ -4340,6 +4328,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         // guarantees no tick is mid-flight or will fire again.
         pendingDepthTick?.let { poseUiHandler.removeCallbacks(it) }
         pendingDepthTick = null
+        depthTimeline.detach()
         depthThermal?.stop(); depthThermal = null
         depthThermalSeen = DepthThermalGovernor.Level.FULL
         val worker = depthWorker; depthWorker = null
@@ -4348,8 +4337,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         // split doesn't linger after a display switch or toggle-off.
         for (v in listOfNotNull(glView, presentation?.renderView)) {
             v.setOnFrameReadbackListener(null)
-            v.setOnDepthResumedListener(null)
-            v.setLazy3dStereoEnabled(false)
+            v.setDepthRenderer(null)
         }
         android.util.Log.i("XPlayer2", "Lazy 3D disabled")
         // --- Slow hardware teardown off the main thread (thread joins + GPU release). A detached
@@ -4389,18 +4377,16 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         val v = activeGlView() ?: return
         val worker = depthWorker
         if (depthEstimator?.isReady() == true && worker != null) {
-            v.setLazy3dStereoEnabled(true)
-            v.setStereoParams(divergence = lazy3dDivergence, convergence = worker.latest?.convergence ?: 0.5f)
+            v.setStereoDivergence(lazy3dDivergence)
             v.setPictureBars(pictureBars)
-            v.setOnFrameReadbackListener(worker::submit)
-            v.setOnDepthResumedListener { depthEstimator?.resetTemporal() }
+            v.setOnFrameReadbackListener(null)
             // Carry the thermal pacing over (a fresh view defaults to full rate), and re-arm the
             // tick to re-push the latest depth map — with inference throttled/paused there may be
             // no new inference for a while, and the new view has no depth texture yet.
             v.setDepthReadbackIntervalNanos(
                 (depthThermal?.level ?: DepthThermalGovernor.Level.FULL).readbackIntervalNanos
             )
-            depthTickLastTs = 0L
+            v.setDepthRenderer(depthTimeline.bind(worker, v::requestRender))
         }
     }
 
