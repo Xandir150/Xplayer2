@@ -207,8 +207,8 @@ class MediaServerActivity : AppCompatActivity() {
         if (entry.type.playable) {
             // The queue outlives this screen: it must hold the server's name, not the screen.
             val server = serverId
-            val intent = filmIntent(this, server, entry.id)
-            PlayQueue.around(films, entry, ::queueName) { context, film -> filmIntent(context, server, film.id) }
+            val intent = filmIntent(this, server, entry)
+            PlayQueue.around(films, entry, ::queueName) { context, film -> filmIntent(context, server, film) }
                 ?.let { PlayQueue.attach(intent, it) }
             intent.putExtra(PlayerActivity.EXTRA_FROM_LIST, true)
             DisplayUtils.startOnBestDisplay(this, intent)
@@ -227,8 +227,11 @@ class MediaServerActivity : AppCompatActivity() {
         private const val EXTRA_TITLE = "media_title"
         private const val EXTRA_COLLECTION = "media_collection"
 
-        private fun filmIntent(context: Context, serverId: String, itemId: String) = InternalLaunch.mark(
-            Intent(context, PlayerActivity::class.java).setData(MediaLink.of(serverId, itemId))
+        // The name is what the player calls the film until the server answers, and when it does not.
+        private fun filmIntent(context: Context, serverId: String, film: MediaEntry) = InternalLaunch.mark(
+            Intent(context, PlayerActivity::class.java)
+                .setData(MediaLink.of(serverId, film.id))
+                .putExtra(PlayerActivity.EXTRA_TITLE, queueName(film))
         )
 
         /**

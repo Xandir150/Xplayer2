@@ -3518,6 +3518,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         val metaTitle = exo?.currentMediaItem?.mediaMetadata?.title?.toString()
         if (!metaTitle.isNullOrBlank()) return metaTitle
         if (uri != null) {
+            // A media server's link ends in the number of the item, which names nothing: until the
+            // server answers, or when it does not, the film goes by the name it was opened with.
+            if (MediaLink.isOurs(uri)) return intent?.getStringExtra(EXTRA_TITLE).orEmpty()
             return uri.lastPathSegment ?: uri.toString()
         }
         return metaTitle ?: ""
@@ -3800,7 +3803,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
     override fun glassesModeLabel(): String? = glasses.modeLabel()
     override fun onRemoteResumed() = glasses.onRemoteResumed()
 
-    override fun getCurrentTitle(): String = currentResolvedTitle ?: sourceUri?.lastPathSegment ?: ""
+    override fun getCurrentTitle(): String = bestTitleForCurrent()
 
     override fun getCurrentPosition(): Long = player?.currentPosition ?: 0L
 
