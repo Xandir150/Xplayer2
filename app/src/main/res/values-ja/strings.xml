@@ -101,6 +101,11 @@
     <string name="lazy3d_downloading">2D→3D深度モデル（約65 MB）をダウンロード中…</string>
     <string name="lazy3d_downloaded">2D→3D深度モデルの準備ができました</string>
     <string name="lazy3d_download_failed_host">%1$sから3Dモデルをダウンロードできませんでした。接続を確認してください</string>
+    <string name="lazy3d_low_memory">このデバイスは2D→3Dに必要なメモリが足りません。</string>
+    <string name="lazy3d_unsupported">2D→3Dを開始できません。モデルを読み込めませんでした。</string>
+    <string name="lazy3d_failed">このデバイスでは2D→3Dを開始できません。</string>
+    <string name="lazy3d_slow_cpu">このデバイスは2D→3DのGPU処理に対応していないため、動作が遅くなることがあります。</string>
+    <string name="lazy3d_gpu_failed">グラフィックチップで2D→3Dを開始できなかったため、CPUで処理します。動作が遅くなることがあります。</string>
     <string name="lazy3d_thermal_reduced">本体が熱くなっているため、2D→3Dの品質を下げました</string>
     <string name="lazy3d_thermal_paused">本体を冷ますため、2D→3Dの深度更新を一時停止しました</string>
 

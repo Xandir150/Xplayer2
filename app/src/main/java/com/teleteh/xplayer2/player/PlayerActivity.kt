@@ -1,5 +1,8 @@
     package com.teleteh.xplayer2.player
 
+import android.os.SystemClock
+import java.util.Locale
+import com.teleteh.xplayer2.util.Diagnostics
 import android.graphics.ColorSpace
 import com.teleteh.xplayer2.ui.util.AppNotice
 import android.app.Activity
@@ -135,6 +138,7 @@ import kotlinx.coroutines.withContext
 class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControls {
 
     companion object {
+        private const val DEPTH_NOTE_MS = 6_000L
         /** One arrow press on the seek bar. Holding the key repeats it, about 20 times a second. */
         private const val SEEK_BAR_KEY_STEP_MS = 10_000L
         private const val RESIZE_MODES = 7
@@ -576,6 +580,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
     private var sourceGeneration = 0L
     /** This source got as far as a picture or sound. */
     private var sourceOpened = false
+    /** The [sourceGeneration] whose start went to Analytics. */
+    private var filmReported: Long? = null
     /** See [settleSaved]. */
     private var savedSettled = false
     private var resumePlayWhenReady = true
@@ -1231,8 +1237,32 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         }
     }
 
-    private fun setPlaybackFailure(failure: PendingPlaybackFailure?) {
+    /** Once for a film, however often its player is set up. */
+    private fun reportFilmStarted(exo: ExoPlayer) {
+        if (filmReported == sourceGeneration) return
+        filmReported = sourceGeneration
+        val format = exo.videoFormat
+        Diagnostics.filmStarted(
+            filmSourceName(), external = presentation != null || isOnExternalDisplay(),
+            width = format?.width ?: 0, height = format?.height ?: 0, mimeType = format?.sampleMimeType,
+            layout = when (stereoMode) {
+                StereoMode.Sbs -> "sbs"
+                StereoMode.Ou -> "ou"
+                else -> "off"
+            },
+        )
+    }
+
+    private fun filmSourceName(): String {
+        val uri = sourceUri ?: return "other"
+        return Diagnostics.filmSource(
+            RecentEntry.detectSourceType(uri), uri.scheme, NetworkBuffer.isHome(uri.scheme, uri.host)
+        )
+    }
+
+    private fun setPlaybackFailure(failure: PendingPlaybackFailure?, errorCode: String? = null) {
         playbackFailure = failure
+        failure?.let { Diagnostics.filmFailed(filmSourceName(), it.cause.name.lowercase(Locale.ROOT), errorCode) }
         presentation?.showPlaybackError(failure?.let { getString(it.cause.message) })
         failureDialog.update(this)
         if (PlayerLink.player === this) PlayerLink.remote?.syncPlaybackFailure()
@@ -1757,7 +1787,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
                         saveProgress()
                         setPlaybackFailure(PendingPlaybackFailure(
                             cause, exo.currentPosition.coerceAtLeast(0L), reselect = isLocalUri && !cut
-                        ))
+                        ), error.errorCodeName)
                     }
                     override fun onTimelineChanged(timeline: Timeline, reason: Int) {
                         // The length is known here before a place beyond it can end the film.
@@ -1775,6 +1805,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
                             if (firstTime) {
                                 lookForPoster()
                                 glasses.onFilmOpened()
+                                reportFilmStarted(exo)
                             }
                             variantPlayed = true
                             if (playbackFailure != null) setPlaybackFailure(null)
@@ -3721,6 +3752,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
             val worker = DepthFrameWorker(estimator, applicationContext)
             startingWorker = worker
             depthStartingWorker = worker
+            val startedAt = SystemClock.elapsedRealtime()
             val ready = worker.start()
             if (!session.isCurrent(depthSession, sourceGeneration)) {
                 // stopLazy3d() ran while we were loading (toggle-off, or an off→on restart whose
@@ -3746,11 +3778,22 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
                 applyVideoPipeline()
                 btnSbsRef?.let { applySbsButtonVisual(it) }
                 PlayerLink.remote?.syncControls()
-                AppNotice.show(this@PlayerActivity, R.string.lazy3d_unsupported, Toast.LENGTH_LONG)
+                reportDepthFailed(
+                    if (estimator.initRanOutOfMemory) Diagnostics.DepthFailure.NO_MEMORY
+                    else Diagnostics.DepthFailure.MODEL_LOAD,
+                    "depth_not_loaded", "${m.name}: ${estimator.initError ?: "no error text"}"
+                )
+                tellAboutDepth(
+                    if (estimator.initRanOutOfMemory) R.string.lazy3d_low_memory else R.string.lazy3d_unsupported
+                )
                 return@launch
             }
             depthEstimator = estimator
             depthWorker = worker
+            Diagnostics.depthStarted(
+                gpu = estimator.backend == "GPU", model = m.name.lowercase(Locale.ROOT),
+                loadMs = SystemClock.elapsedRealtime() - startedAt
+            )
             activeGlView()?.setLazy3dStereoEnabled(true)
             activeGlView()?.setStereoParams(divergence = lazy3dDivergence, convergence = worker.latest?.convergence ?: 0.5f)
             activeGlView()?.setPictureBars(pictureBars)
@@ -3768,7 +3811,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
             android.util.Log.i("XPlayer2", "Lazy 3D: depth synthesis started on ${estimator.backend} (avg inference will appear in logs)")
             // No GPU here → depth runs on CPU; warn that it may be heavy on this device.
             if (estimator.backend?.startsWith("CPU") == true) {
-                AppNotice.show(this@PlayerActivity, R.string.lazy3d_slow_cpu, Toast.LENGTH_LONG)
+                tellAboutDepth(if (estimator.gpuBanned) R.string.lazy3d_gpu_failed else R.string.lazy3d_slow_cpu)
             }
           } catch (e: Throwable) {
             startingWorker?.requestStop()
@@ -3784,11 +3827,32 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
                 applyVideoPipeline()
                 btnSbsRef?.let { applySbsButtonVisual(it) }
                 PlayerLink.remote?.syncControls()
+                reportDepthFailed(
+                    if (e is OutOfMemoryError) Diagnostics.DepthFailure.NO_MEMORY
+                    else Diagnostics.DepthFailure.START_ERROR,
+                    "depth_start_failed", "${e.javaClass.simpleName}: ${e.message}"
+                )
                 val msg = if (e is OutOfMemoryError) R.string.lazy3d_low_memory else R.string.lazy3d_failed
-                AppNotice.show(this@PlayerActivity, msg, Toast.LENGTH_LONG)
+                tellAboutDepth(msg)
             }
           }
         }
+    }
+
+    /** Said on the phone, and in the glasses, where the viewer looks. */
+    private fun tellAboutDepth(message: Int) {
+        AppNotice.show(this, message, Toast.LENGTH_LONG)
+        val screen = presentation ?: return
+        screen.showNote(getString(message))
+        poseUiHandler.removeCallbacks(clearDepthNote)
+        poseUiHandler.postDelayed(clearDepthNote, DEPTH_NOTE_MS)
+    }
+
+    private val clearDepthNote = Runnable { presentation?.showNote(null) }
+
+    private fun reportDepthFailed(reason: Diagnostics.DepthFailure, kind: String, detail: String) {
+        Diagnostics.depthFailed(reason)
+        Diagnostics.problem(kind, detail)
     }
 
     /** Pump fresh depth results into the active GL view every ~33 ms. */

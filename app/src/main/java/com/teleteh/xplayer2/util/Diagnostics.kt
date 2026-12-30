@@ -18,8 +18,10 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.analytics.FirebaseAnalytics
 import com.google.firebase.crashlytics.FirebaseCrashlytics
 import com.teleteh.xplayer2.BuildConfig
+import com.teleteh.xplayer2.data.SourceType
 import com.teleteh.xplayer2.data.glasses.GlassesController
 import com.teleteh.xplayer2.ui.util.DisplayUtils
+import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
@@ -29,8 +31,14 @@ import java.util.concurrent.TimeUnit
  *
  *  - `glasses_setup` in Analytics: which glasses and screens are plugged in. Once a day for the
  *    same glasses and screens. The phone's model and Android version Analytics adds by itself.
- *  - a problem with glasses in Crashlytics, as an error that is no crash: once per kind and
- *    version of the app. Crashes Crashlytics catches by itself.
+ *  - what is played and how it went, in Analytics: [filmStarted], [filmFailed], [depthStarted],
+ *    [depthFailed], [pcLinkStarted].
+ *  - a problem with glasses or with 2D→3D in Crashlytics, as an error that is no crash: once per
+ *    kind and version of the app. Crashes Crashlytics catches by itself.
+ *
+ * Nothing that tells who the user is or what they watch: no names of films, paths, addresses,
+ * serial numbers, and no name the user gave to a screen. A change here needs the same change in
+ * the privacy policy (xplayer2.app/privacy) and in Google Play's Data safety.
  *
  * Only release builds send, see AndroidManifest. Everything runs on a thread of its own, and every
  * call may fail: a Firebase that is missing (a build without its config) or out of reach changes
@@ -66,6 +74,86 @@ object Diagnostics {
 
     /** Whether a setup last sent at [lastMs] is sent again at [nowMs]. */
     fun isDue(lastMs: Long, nowMs: Long): Boolean = lastMs == 0L || nowMs < lastMs || nowMs - lastMs >= DAY_MS
+
+    /** Where a film comes from: the kind of place, never the place. */
+    fun filmSource(type: SourceType, scheme: String?, atHome: Boolean): String = when (type) {
+        SourceType.LOCAL -> "file"
+        SourceType.NETWORK -> when {
+            scheme.equals("smb", ignoreCase = true) -> "smb"
+            atHome -> "home_network"
+            else -> "web"
+        }
+        SourceType.UNKNOWN -> "other"
+        else -> type.name.lowercase(Locale.ROOT)
+    }
+
+    fun sizeName(width: Int, height: Int): String = if (width > 0 && height > 0) "${width}x$height" else "unknown"
+
+    /** "video/hevc" -> "hevc". */
+    fun codecName(mimeType: String?): String = mimeType?.substringAfter('/')?.takeIf { it.isNotEmpty() } ?: "unknown"
+
+    fun loadTimeName(ms: Long): String = when {
+        ms < 2_000 -> "under_2s"
+        ms < 5_000 -> "2_to_5s"
+        ms < 10_000 -> "5_to_10s"
+        else -> "over_10s"
+    }
+
+    /**
+     * The name of a screen for a report. Only a screen that describes itself has a name of its
+     * maker's; a wireless one is named by its owner.
+     */
+    fun screenName(describesItself: Boolean, name: String?): String =
+        if (describesItself) name.orEmpty() else "other"
+
+    fun screenName(d: Display?): String = screenName(
+        describesItself = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            runCatching { d?.deviceProductInfo != null }.getOrDefault(false),
+        name = d?.name,
+    )
+
+    fun filmStarted(source: String, external: Boolean, width: Int, height: Int, mimeType: String?, layout: String) {
+        val film = mapOf(
+            "film_source" to source,
+            "video_size" to sizeName(width, height),
+            "video_codec" to codecName(mimeType),
+        )
+        // Kept with any crash that follows.
+        app?.let { runQuietly { film.forEach { (k, v) -> FirebaseCrashlytics.getInstance().setCustomKey(k, v) } } }
+        event("film_start", film + mapOf("film_output" to if (external) "external" else "phone", "film_3d" to layout))
+    }
+
+    /** [failure]: the kind the user was told about. [errorCode]: the player's name of its error. */
+    fun filmFailed(source: String, failure: String, errorCode: String?) = event(
+        "film_error", mapOf("film_source" to source, "failure" to failure, "error_code" to (errorCode ?: "none"))
+    )
+
+    fun depthStarted(gpu: Boolean, model: String, loadMs: Long) = event(
+        "depth_start",
+        mapOf("depth_backend" to if (gpu) "gpu" else "cpu", "depth_model" to model, "load_time" to loadTimeName(loadMs))
+    )
+
+    /** Why 2D→3D could not be prepared. */
+    enum class DepthFailure { NO_MEMORY, MODEL_LOAD, CRASHED, START_ERROR }
+
+    fun depthFailed(reason: DepthFailure) = event("depth_failed", mapOf("reason" to reason.name.lowercase(Locale.ROOT)))
+
+    fun pcLinkStarted(width: Int, height: Int) = event("pclink_start", mapOf("video_size" to sizeName(width, height)))
+
+    private fun event(name: String, params: Map<String, String>) {
+        val context = app ?: return
+        runQuietly {
+            FirebaseAnalytics.getInstance(context).logEvent(
+                name, Bundle().apply { params.forEach { (k, v) -> putString(k, v.take(100)) } }
+            )
+        }
+    }
+
+    /** [block] off the main thread, where Firebase is there to tell it to. */
+    fun later(block: (Context) -> Unit) {
+        val context = app ?: return
+        runQuietly { block(context) }
+    }
 
     private const val DAY_MS = 24 * 60 * 60 * 1000L
     /** Glasses bring their USB device and their screen one after the other. */
@@ -114,6 +202,7 @@ object Diagnostics {
      */
     fun problem(kind: String, detail: String) {
         val context = app ?: return
+        val words = Scrub.text(detail)
         runQuietly {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val tag = "problem:$kind:${BuildConfig.VERSION_CODE}"
@@ -121,8 +210,8 @@ object Diagnostics {
             prefs.edit().putBoolean(tag, true).apply()
             val crashlytics = FirebaseCrashlytics.getInstance()
             setKeys(crashlytics, readSetup(context))
-            crashlytics.log(detail)
-            crashlytics.recordException(GlassesProblem(kind, detail))
+            crashlytics.log(words)
+            crashlytics.recordException(GlassesProblem(kind, words))
         }
     }
 
@@ -163,7 +252,7 @@ object Diagnostics {
             .filter { it.displayId != Display.DEFAULT_DISPLAY && it.isValid && (it.flags and Display.FLAG_PRIVATE) == 0 }
             .map { d ->
                 Screen(
-                    name = d.name.orEmpty(),
+                    name = screenName(d),
                     width = runCatching { d.mode.physicalWidth }.getOrDefault(0),
                     height = runCatching { d.mode.physicalHeight }.getOrDefault(0),
                     sink = sinkOf(d),

@@ -99,6 +99,11 @@
     <string name="lazy3d_downloading">2D→3D derinlik modeli indiriliyor (~65 MB)…</string>
     <string name="lazy3d_downloaded">2D→3D derinlik modeli hazır</string>
     <string name="lazy3d_download_failed_host">3D modeli %1$s adresinden indirilemedi — bağlantınızı kontrol edin</string>
+    <string name="lazy3d_low_memory">Bu cihazda 2D→3D için yeterli bellek yok.</string>
+    <string name="lazy3d_unsupported">2D→3D başlatılamadı: model bu cihazda yüklenemedi.</string>
+    <string name="lazy3d_failed">2D→3D bu cihazda başlatılamadı.</string>
+    <string name="lazy3d_slow_cpu">Bu cihazda 2D→3D için GPU desteği yok; yavaş çalışabilir.</string>
+    <string name="lazy3d_gpu_failed">Grafik çipi 2D→3D’yi başlatamadı: işlemcide çalışıyor ve yavaş olabilir.</string>
     <string name="lazy3d_thermal_reduced">2D→3D kalitesi düşürüldü — cihaz ısınıyor</string>
     <string name="lazy3d_thermal_paused">Cihazı soğutmak için 2D→3D derinlik güncellemeleri duraklatıldı</string>
 

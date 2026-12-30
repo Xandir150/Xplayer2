@@ -24,6 +24,8 @@ android {
         // the user pastes or shares a YouTube link, and the Play listing does not advertise it. This flag
         // is a kill-switch to flip to false if Google ever objects.
         buildConfigField("boolean", "YOUTUBE_ENABLED_DEFAULT", "true")
+        // A GPU ban lifts when this changes (data/depth/GpuGuard).
+        buildConfigField("String", "TFLITE_VERSION", "\"${libs.versions.tflite.get()} ${libs.versions.tfliteGpu.get()}\"")
         manifestPlaceholders["diagnostics"] =
             (providers.gradleProperty("diagnosticsInDebug").orNull == "true").toString()
         minSdk = 29

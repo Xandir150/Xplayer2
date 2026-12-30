@@ -1,5 +1,6 @@
 package com.teleteh.xplayer2.util
 
+import com.teleteh.xplayer2.data.SourceType
 import com.teleteh.xplayer2.util.Diagnostics.Screen
 import com.teleteh.xplayer2.util.Diagnostics.Setup
 import org.junit.Assert.assertEquals
@@ -46,4 +47,32 @@ class DiagnosticsTest {
     fun `nothing plugged in is nothing to send`() {
         assertTrue(Setup(emptyList(), emptyList()).isEmpty)
     }
+
+    @Test
+    fun `a film's source says the kind of place, never the place`() {
+        assertEquals("file", Diagnostics.filmSource(SourceType.LOCAL, "content", false))
+        assertEquals("smb", Diagnostics.filmSource(SourceType.NETWORK, "smb", true))
+        assertEquals("home_network", Diagnostics.filmSource(SourceType.NETWORK, "http", true))
+        assertEquals("web", Diagnostics.filmSource(SourceType.NETWORK, "https", false))
+        assertEquals("youtube", Diagnostics.filmSource(SourceType.YOUTUBE, "https", false))
+        assertEquals("other", Diagnostics.filmSource(SourceType.UNKNOWN, "rtsp", false))
+    }
+
+    @Test
+    fun `a screen named by its owner is not named`() {
+        assertEquals("other", Diagnostics.screenName(false, "Anna's TV"))
+        assertEquals("XREAL Air 2 Pro", Diagnostics.screenName(true, "XREAL Air 2 Pro"))
+    }
+
+    @Test
+    fun `values of a film are short words from a small set`() {
+        assertEquals("hevc", Diagnostics.codecName("video/hevc"))
+        assertEquals("unknown", Diagnostics.codecName(null))
+        assertEquals("1920x1080", Diagnostics.sizeName(1920, 1080))
+        assertEquals("unknown", Diagnostics.sizeName(0, 0))
+        assertEquals("under_2s", Diagnostics.loadTimeName(1_999))
+        assertEquals("2_to_5s", Diagnostics.loadTimeName(2_000))
+        assertEquals("over_10s", Diagnostics.loadTimeName(10_000))
+    }
+
 }

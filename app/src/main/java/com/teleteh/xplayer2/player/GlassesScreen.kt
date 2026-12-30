@@ -344,7 +344,7 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
                 // the next press of play has it on the phone.
                 isRefused = true
                 com.teleteh.xplayer2.util.Diagnostics.problem(
-                    "presentation_refused", "${ext.name} ${ext.mode.physicalWidth}x${ext.mode.physicalHeight}: $e"
+                    "presentation_refused", "${com.teleteh.xplayer2.util.Diagnostics.screenName(ext)} ${ext.mode.physicalWidth}x${ext.mode.physicalHeight}: $e"
                 )
                 lostAtMs = 0L
                 playsWhenBack = false
@@ -814,7 +814,9 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
         val display = presentation?.display
         val size = display?.mode?.let { "${it.physicalWidth}x${it.physicalHeight}" }
         Log.w("XPlayer2", "No 3D picture from this phone: '${display?.name}' came up as $size")
-        com.teleteh.xplayer2.util.Diagnostics.problem("no_3d_picture", "'${display?.name}' came up as $size")
+        com.teleteh.xplayer2.util.Diagnostics.problem(
+            "no_3d_picture", "'${com.teleteh.xplayer2.util.Diagnostics.screenName(display)}' came up as $size"
+        )
         modeToRestore = null
         isQuietSwitch = true
         AppNotice.show(activity, R.string.glasses_no_3d_from_phone, Toast.LENGTH_LONG)

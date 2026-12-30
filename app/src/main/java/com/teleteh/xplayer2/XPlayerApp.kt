@@ -21,6 +21,8 @@ class XPlayerApp : Application() {
         // can be undone.
         PosterStore.prune(this) { RecentStore(this).pictureKeys() }
         // Which glasses are plugged in, and problems with them, to Firebase (release builds only).
+        com.teleteh.xplayer2.util.Scrub.guardCrashReports()
         com.teleteh.xplayer2.util.Diagnostics.start(this)
+        com.teleteh.xplayer2.util.Diagnostics.later { com.teleteh.xplayer2.data.depth.DepthEstimator.reportFailedLoad(it) }
     }
 }
