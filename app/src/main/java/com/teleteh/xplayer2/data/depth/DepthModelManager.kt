@@ -199,13 +199,15 @@ class DepthModelManager(
             try {
                 DepthModelUpdate(
                     target = cachedFile,
-                    publishedSha256 = ::readPublishedSha256,
+                    publishedSha256 = { readPublishedSha256(allowMetered = false) { ensureActive() } },
                     remoteLength = ::readRemoteLength,
                     download = { transfer(it, allowMetered = false) },
                     loads = ::loads,
                     rejected = { prefs.getString(rejectedKey, null) },
                     reject = { prefs.edit().putString(rejectedKey, it).apply() },
                 ).run()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Throwable) {
                 // Out of memory too: this runs behind the app and must not take it down.
                 Log.w(TAG, "Model update failed: ${e.message}")
@@ -214,19 +216,34 @@ class DepthModelManager(
         }
     }
 
-    private fun readPublishedSha256(): String? = try {
-        connection(allowMetered = false, address = RELEASE_API)?.let { conn ->
-            conn.connectTimeout = 5_000
-            conn.readTimeout = 10_000
+    private fun readPublishedSha256(
+        allowMetered: Boolean,
+        checkCancelled: () -> Unit,
+    ): String? = try {
+        checkCancelled()
+        val startedAtNs = System.nanoTime()
+        connection(allowMetered = allowMetered, address = RELEASE_API)?.let { conn ->
+            conn.connectTimeout = MODEL_METADATA_READ_TIMEOUT_MS
+            conn.readTimeout = MODEL_METADATA_READ_TIMEOUT_MS
             conn.setRequestProperty("Accept", "application/vnd.github+json")
+            conn.setRequestProperty("Accept-Encoding", "identity")
             try {
-                if (conn.responseCode != 200) null
-                else publishedSha256(conn.inputStream.bufferedReader().use { it.readText() }, model.filename)
+                val code = conn.responseCode
+                checkCancelled()
+                if (code != 200 || System.nanoTime() - startedAtNs >= MODEL_METADATA_TIMEOUT_NS ||
+                    conn.contentLengthLong > MODEL_METADATA_MAX_BYTES) null
+                else conn.inputStream.use { input ->
+                    readModelMetadata(input, conn.contentLengthLong, startedAtNs, checkCancelled = checkCancelled)
+                        ?.let { publishedSha256(it, model.filename) }
+                }.also { checkCancelled() }
             } finally {
                 conn.disconnect()
             }
         }
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
+        checkCancelled()
         Log.w(TAG, "Could not read the published model hash: ${e.message}")
         null
     }
@@ -328,28 +345,25 @@ class DepthModelManager(
 
     private suspend fun downloadInternal(progress: ProgressListener?, allowMetered: Boolean): Boolean = withContext(Dispatchers.IO) {
         val target = cachedFile
-        val tmp = File(target.parentFile, target.name + ".part")
-        var success = false
         try {
-            if (!transfer(tmp, allowMetered, progress) { ensureActive() } || !loads(tmp)) {
-                tmp.delete()
-                return@withContext false
-            }
-            success = tmp.renameTo(target)
-            if (!success) {
-                Log.w(TAG, "Failed to rename ${tmp.path} -> ${target.path}")
-                tmp.delete()
-            } else {
+            val success = publishFirstDepthModel(
+                target = target,
+                allowMetered = allowMetered,
+                transfer = { file, consent -> transfer(file, consent, progress) { ensureActive() } },
+                publishedSha256 = { consent -> readPublishedSha256(consent) { ensureActive() } },
+                loads = ::loads,
+                checkCancelled = { ensureActive() }
+            )
+            if (success) {
                 Log.i(TAG, "Depth model downloaded: ${model.filename} ${target.length()} bytes")
             }
+            success
         } catch (e: CancellationException) {
-            tmp.delete()
             throw e
         } catch (e: Throwable) {
             Log.e(TAG, "Download failed", e)
-            tmp.delete()
+            false
         }
-        success
     }
 
     companion object {
