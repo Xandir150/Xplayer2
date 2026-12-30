@@ -141,7 +141,7 @@ internal class MediaServerAdapter(
                 val series = entry.subtitle?.takeIf { episode }
                 view.findViewById<TextView>(R.id.tvTitle).text = series ?: entry.title
                 view.findViewById<TextView>(R.id.tvSubtitle).text =
-                    if (series != null) entry.title else entry.subtitle.orEmpty()
+                    if (series != null) underSeries(series, entry.title) else entry.subtitle.orEmpty()
                 val progress = view.findViewById<ProgressBar>(R.id.progressWatched)
                 val watched = watched(entry)
                 progress.visibility = if (watched != null) View.VISIBLE else View.INVISIBLE
@@ -176,6 +176,10 @@ internal class MediaServerAdapter(
     companion object {
         /** A longer list is redrawn whole: comparing it would hold the screen up. */
         private const val MOST_COMPARED = 2_000
+
+        /** The line under an episode's series: nothing when the server names it after its file. */
+        fun underSeries(series: String, name: String): String =
+            if (name.equals(series, ignoreCase = true)) "" else name
 
         /** How far a film was watched, in thousandths; null for one not begun. */
         fun watched(entry: MediaEntry): Int? = when {
