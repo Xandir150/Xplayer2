@@ -12,6 +12,8 @@ object GlassesProtocol {
     const val MCU_PACKET_HEAD = 0xFD.toByte()
     const val MCU_PACKET_SIZE = 64
     const val MCU_MSG_P_BUTTON_PRESSED = 0x6C05
+    /** The glasses' own report that their screen went off (they do when taken off) or came on. */
+    const val MCU_MSG_P_DISPLAY_TOGGLED = 0x6C04
     const val MCU_MSG_R_BRIGHTNESS = 0x03
     const val MCU_MSG_W_BRIGHTNESS = 0x04
     const val MCU_MSG_R_DISP_MODE = 0x07
@@ -223,6 +225,23 @@ object GlassesProtocol {
         val dataLen = ((byte(5) or (byte(6) shl 8)) - 17).coerceIn(0, length - 22)
         val from = if (dataLen > 1) 1 else 0
         return (from until dataLen).map { byte(22 + it) }.firstOrNull { it in 0x01..0x0B }
+    }
+
+    /**
+     * Whether the screen of XREAL glasses is on, out of a [MCU_MSG_P_DISPLAY_TOGGLED] report. Null
+     * for every other packet: replies and other reports share the queue.
+     */
+    fun screenOnFromReport(packet: ByteArray, length: Int): Boolean? {
+        if (length < 23 || packet.size < length || packet[0] != MCU_PACKET_HEAD) return null
+        fun byte(i: Int) = packet[i].toInt() and 0xFF
+        if (byte(15) or (byte(16) shl 8) != MCU_MSG_P_DISPLAY_TOGGLED) return null
+        // One byte of data after the 17 of the header.
+        if ((byte(5) or (byte(6) shl 8)) < 18) return null
+        return when (byte(22)) {
+            0 -> false
+            1 -> true
+            else -> null
+        }
     }
 
     /**

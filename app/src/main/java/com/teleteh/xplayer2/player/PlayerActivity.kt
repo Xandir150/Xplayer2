@@ -442,7 +442,10 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
     private val audioRouteCheck = Runnable { onAudioRouteMaybeChanged() }
     private val audioDeviceCallback = object : android.media.AudioDeviceCallback() {
         override fun onAudioDevicesAdded(added: Array<out android.media.AudioDeviceInfo>) = audioRouteChanged()
-        override fun onAudioDevicesRemoved(removed: Array<out android.media.AudioDeviceInfo>) = audioRouteChanged()
+        override fun onAudioDevicesRemoved(removed: Array<out android.media.AudioDeviceInfo>) {
+            if (removed.any { it.isSink }) glasses.onSoundOutputLost()
+            audioRouteChanged()
+        }
     }
     private var stopSpatialWatch: () -> Unit = {}
     private var lastMultichannelSink = false
@@ -660,6 +663,9 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
     private val glasses = GlassesScreen(this, object : GlassesScreen.Film {
         override val player get() = this@PlayerActivity.player
         override val pcLink get() = this@PlayerActivity.pcLink
+        override fun stepBack(ms: Long) = seekRelative(-ms)
+        override val otherSoundPlays
+            get() = getSystemService(android.media.AudioManager::class.java)?.isMusicActive == true
         override val generation get() = sourceGeneration
         override val errorMessage get() = playbackFailure?.let { getString(it.cause.message) }
         override val needsBothEyes get() = getStereoSbs() || lazy3dEnabled
@@ -1661,7 +1667,12 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
             }
             // Media-remote / TV-remote transport keys (work alongside the MediaSession).
             KeyEvent.KEYCODE_MEDIA_PLAY -> { player?.let { Util.handlePlayButtonAction(it) }; true }
-            KeyEvent.KEYCODE_MEDIA_PAUSE -> { glasses.playsWhenBack = false; player?.pause(); true }
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                glasses.onViewerChoice()
+                glasses.playsWhenBack = false
+                player?.pause()
+                true
+            }
             KeyEvent.KEYCODE_MEDIA_STOP -> { finishAndClose(); true }
             KeyEvent.KEYCODE_MEDIA_REWIND -> { seekRelative(-10000L); true }
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { seekRelative(10000L); true }
@@ -1926,7 +1937,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
                 applyRenderConfig()
                 btnSbsRef?.let { applySbsButtonVisual(it) }
                 applyVideoPipeline()
-                val play = resumePlayWhenReady && !pausedForLifecycle
+                var play = resumePlayWhenReady && !pausedForLifecycle
+                if (glasses.waitsForWearer(play, resumePos)) play = false
                 // Opened while the glasses change their mode, it starts when they are back.
                 if (glasses.isHolding) glasses.playsWhenBack = play
                 exo.playWhenReady = play && !glasses.isHolding
@@ -2032,6 +2044,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
                         }
                     }
                     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                        // A play from anywhere ends a pause made for glasses taken off.
+                        if (player === exo && playWhenReady) glasses.onViewerChoice()
                         // From a key, the notification or a retry: without a panel it only says what
                         // happens when the panel is back.
                         if (player === exo && playWhenReady && glasses.isHolding) {
@@ -3815,6 +3829,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
     override fun togglePlayPause() {
         // Held until the glasses are back: the press says what happens then.
         if (glasses.isHolding) {
+            glasses.onViewerChoice()
             glasses.playsWhenBack = !glasses.playsWhenBack
             PlayerLink.remote?.onTransportChanged()
             return

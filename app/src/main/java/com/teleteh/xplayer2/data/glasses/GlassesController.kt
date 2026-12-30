@@ -21,6 +21,7 @@ import androidx.core.content.edit
 import com.teleteh.xplayer2.R
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import kotlin.concurrent.withLock
 
 /**
  * Talks to XR glasses over USB HID.
@@ -169,6 +170,25 @@ class GlassesController(private val appContext: Context) {
      * the next activity's onStart — would silently wipe a listener PlayerActivity had just set.
      * Two named slots make ownership unambiguous instead of ordering-dependent.
      */
+    /**
+     * Who hears that the screen of XREAL glasses went off or came on, as they report it when they
+     * are taken off and put on. Called on the main thread. The reports are read only while somebody
+     * listens.
+     */
+    private var screenListener: ((Boolean) -> Unit)? = null
+
+    fun setScreenListener(l: (Boolean) -> Unit) {
+        screenListener = l
+        startReports()
+    }
+
+    /** Takes [l] off, unless another player has put its own there meanwhile. */
+    fun clearScreenListener(l: (Boolean) -> Unit) {
+        if (screenListener !== l) return
+        screenListener = null
+        stopReports()
+    }
+
     fun setPlaybackListener(l: Listener?) {
         playbackListener = l
         l?.onChanged(currentState(), lastMode())
@@ -563,13 +583,96 @@ class GlassesController(private val appContext: Context) {
             null
         }
 
+    /** The thread that reads what the glasses say on their own, and the flag that ends it. */
+    private var reports: Pair<Thread, java.util.concurrent.atomic.AtomicBoolean>? = null
+    /** Told to stop, and maybe still in their last read: the connection closes after them. */
+    private val endingReports = mutableListOf<Thread>()
+
+    /** The queue has been empty since the reports started: what comes now is news. */
+    @Volatile
+    private var reportsCurrent = false
+
+    /**
+     * The MCU queue has two readers, the reports and the answer to a command. A command keeps the
+     * queue from its sending to its answer, else the reports would take the answer. It passes on
+     * the reports that it reads meanwhile.
+     */
+    private val mcuReadLock = java.util.concurrent.locks.ReentrantLock(true)
+
+    /**
+     * Where the reports arrive. [mcuInterfaces] counts places in the list, which holds the sound
+     * interfaces too, so only HID is taken, and never the motion sensor's endpoint.
+     */
+    private fun mcuInEndpoints(dev: UsbDevice): List<UsbEndpoint> =
+        mcuInterfaces(dev).filter { it < dev.interfaceCount }.map { dev.getInterface(it) }
+            .filter { it.interfaceClass == UsbConstants.USB_CLASS_HID }
+            .flatMap { intf -> (0 until intf.endpointCount).map { intf.getEndpoint(it) } }
+            .filter {
+                it.direction == UsbConstants.USB_DIR_IN && it.type == UsbConstants.USB_ENDPOINT_XFER_INT &&
+                    it.address != XrealImuReader.IMU_IN_ENDPOINT
+            }
+
+    private fun startReports() {
+        if (screenListener == null || reports != null) return
+        val conn = connection ?: return
+        val dev = device ?: return
+        val matched = dev.matchedDevice() ?: return
+        if (matched.brand != Brand.XREAL || matched.oneSeries) return
+        val endpoints = mcuInEndpoints(dev)
+        if (endpoints.isEmpty()) return
+        val stop = java.util.concurrent.atomic.AtomicBoolean(false)
+        // What waited in the queue from before is old news: act only once it has been empty.
+        reportsCurrent = false
+        val thread = Thread({
+            val buf = ByteArray(GlassesProtocol.MCU_PACKET_SIZE)
+            while (!stop.get()) {
+                var quiet = true
+                for (ep in endpoints) {
+                    if (stop.get()) break
+                    val asked = android.os.SystemClock.elapsedRealtime()
+                    val read = mcuReadLock.withLock {
+                        // Asked again here: the wait for the turn may have outlived the connection.
+                        if (stop.get()) -1 else try {
+                            conn.bulkTransfer(ep, buf, buf.size, REPORTS_READ_MS)
+                        } catch (_: Throwable) { -1 }
+                    }
+                    if (read > 0) {
+                        quiet = false
+                        if (reportsCurrent) passReport(buf, read, stop)
+                    } else if (android.os.SystemClock.elapsedRealtime() - asked < REPORTS_READ_MS / 2) {
+                        // Refused at once, as by glasses that are being unplugged: do not spin.
+                        android.os.SystemClock.sleep(REPORTS_READ_MS.toLong())
+                    }
+                }
+                if (quiet && !stop.get()) reportsCurrent = true
+            }
+        }, "GlassesReports")
+        reports = thread to stop
+        thread.start()
+    }
+
+    private fun stopReports() {
+        val (thread, stop) = reports ?: return
+        stop.set(true)
+        reports = null
+        reportsCurrent = false
+        endingReports.removeAll { !it.isAlive }
+        endingReports.add(thread)
+    }
+
+    private fun passReport(packet: ByteArray, length: Int, stop: java.util.concurrent.atomic.AtomicBoolean? = null) {
+        val on = GlassesProtocol.screenOnFromReport(packet, length) ?: return
+        Log.i(TAG, "The glasses say their screen is ${if (on) "on" else "off"}")
+        mainHandler.post { if (stop?.get() != true) screenListener?.invoke(on) }
+    }
+
     /**
      * Send the MCU "read display mode" request and read back one reply packet on the MCU
      * interface's IN endpoint. Returns the parsed mode byte, or null if the panel didn't answer
      * in time / the reply didn't parse (unknown firmware reply shape — logged for diagnosis).
      */
     private fun queryDisplayModeBlocking(dev: UsbDevice, conn: UsbDeviceConnection): Int? =
-        synchronized(modeQueryLock) {
+        mcuReadLock.withLock {
             if (!sendMcuCommand(GlassesProtocol.MCU_MSG_R_DISP_MODE, ByteArray(0))) return null
             for (i in 0 until dev.interfaceCount) {
                 if (i !in mcuInterfaces(dev)) continue
@@ -582,6 +685,7 @@ class GlassesController(private val appContext: Context) {
                         val buf = ByteArray(GlassesProtocol.MCU_PACKET_SIZE)
                         val read = try { conn.bulkTransfer(ep, buf, buf.size, MCU_READ_TIMEOUT_MS) } catch (_: Throwable) { -1 }
                         if (read <= 0) break
+                        if (reportsCurrent) passReport(buf, read)
                         Log.i(TAG, "MCU reply (iface $i, $read bytes): " +
                             buf.copyOfRange(0, read).joinToString(" ") { "%02x".format(it) })
                         GlassesProtocol.displayModeFromReply(buf, read)?.let { return it }
@@ -747,6 +851,7 @@ class GlassesController(private val appContext: Context) {
         }
         pendingModePush = push
         mainHandler.postDelayed(push, MODE_PUSH_DELAY_MS)
+        startReports()
         // IMU is started on demand (setImuStreaming) so it doesn't burn power streaming
         // continuously while connected — but a wish expressed before the glasses were open
         // (player raised first, USB permission granted after) is honoured now.
@@ -774,6 +879,9 @@ class GlassesController(private val appContext: Context) {
      */
     private fun closeConnection(releaseInterfaces: Boolean) {
         stopImuTelemetry()
+        stopReports()
+        val readers = endingReports.toList()
+        endingReports.clear()
         val c = connection
         val worker = usbWorker
         if (c != null && worker != null) {
@@ -781,6 +889,10 @@ class GlassesController(private val appContext: Context) {
             // and froze the main thread in onStop (Play Console ANR). Release off-main.
             val interfaces = if (releaseInterfaces) claimedInterfaces.toList() else emptyList()
             worker.execute {
+                // A connection must not be closed under a read.
+                for (reader in readers) {
+                    try { reader.join(REPORTS_STOP_MS) } catch (_: InterruptedException) { }
+                }
                 for (intf in interfaces) {
                     try { c.releaseInterface(intf) } catch (_: Exception) { }
                 }
@@ -1144,6 +1256,8 @@ class GlassesController(private val appContext: Context) {
         // Small delay after enumeration before pushing the saved mode — gives the MCU time to
         // come up so the command isn't dropped on the floor right after attach.
         private const val MODE_PUSH_DELAY_MS = 700L
+        private const val REPORTS_READ_MS = 200
+        private const val REPORTS_STOP_MS = 1_000L
         // Short: this blocks a background thread and the caller (menu/UI open) is waiting on it.
         private const val MCU_READ_TIMEOUT_MS = 300
         private const val MCU_MAX_REPLIES = 8

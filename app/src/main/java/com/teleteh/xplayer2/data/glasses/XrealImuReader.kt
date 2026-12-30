@@ -414,7 +414,7 @@ class XrealImuReader(
                 val ep = intf.getEndpoint(j)
                 if (ep.direction == UsbConstants.USB_DIR_IN &&
                     ep.type == UsbConstants.USB_ENDPOINT_XFER_INT &&
-                    ep.address == 0x84
+                    ep.address == IMU_IN_ENDPOINT
                 ) {
                     return intf to ep
                 }
@@ -454,6 +454,8 @@ class XrealImuReader(
 
     companion object {
         private const val TAG = "XrealImuReader"
+        /** The endpoint of the motion stream, also a mark of the interface that carries it. */
+        const val IMU_IN_ENDPOINT = 0x84
 
         /** Air 2 Ultra's IMU interface; the rest of the family is 64. */
         private const val MAX_PAYLOAD_SIZE = 512
