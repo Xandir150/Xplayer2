@@ -12,7 +12,6 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 /**
@@ -41,10 +40,7 @@ object PosterStore {
     /** A slow server must not hold up the files. */
     private val net = background("PosterFetch")
 
-    /** Films looked through to the end without finding a poster. */
-    private val without: MutableSet<String> = ConcurrentHashMap.newKeySet()
-    /** The film opened last: a slow search for one before it is not worth waiting for. */
-    @Volatile private var wanted: String? = null
+    private val lookups = PosterLookup(io, net) { runCatching { io.submit {}.get() } }
 
     /** Its frame was taken before it was known whether the film is a pair. */
     internal fun isUnsure(context: Context, key: String): Boolean = files(context).isUnsure(key)
@@ -70,26 +66,19 @@ object PosterStore {
      */
     fun lookForPoster(context: Context, key: String, url: String?, search: () -> ByteArray?) {
         val files = files(context.applicationContext)
-        wanted = key
-        net.execute {
-            // What was asked of the files before may yet give the film its poster, or take one away.
-            runCatching { io.submit {}.get() }
-            if (key != wanted || files.poster(key).isFile) return@execute
-            val picture = NetLimits.httpUrl(url)?.let { download(it) }?.let(::decode)
+        lookups.look(
+            key = key,
+            hasPoster = { files.poster(key).isFile },
+            named = {
+                NetLimits.httpUrl(url)?.let { download(it) }?.let(::decode)
                     // YouTube puts a wide video's preview between black bars.
                     ?.let(::withoutBars)
                     // Some services name a black frame. The film's own first good one is better.
                     ?.takeUnless { FramePolicy.isFlat(sample(it)) }
-                ?: cover(key, search)
-                ?: return@execute
-            io.execute { write(files, files.poster(key), picture) }
-        }
-    }
-
-    private fun cover(key: String, search: () -> ByteArray?): Bitmap? {
-        if (key in without) return null
-        val found = runCatching(search)
-        return found.getOrNull()?.let(::decode).also { if (it == null && found.isSuccess) without += key }
+            },
+            search = { search()?.let(::decode) },
+            publish = { write(files, files.poster(key), it) }
+        )
     }
 
     /**
@@ -113,9 +102,8 @@ object PosterStore {
     /** The film has left the history: its pictures go with it. */
     fun delete(context: Context, key: String) {
         val files = files(context.applicationContext)
-        io.execute {
+        lookups.mutate(key) {
             files.delete(key)
-            without -= key
             changes.value++
         }
     }
@@ -123,10 +111,8 @@ object PosterStore {
     /** A film has turned up at another address, or its address went to another film. */
     fun move(context: Context, from: String, to: String) {
         val files = files(context.applicationContext)
-        io.execute {
+        lookups.mutate(from, to) {
             files.move(from, to)
-            without -= from
-            without -= to
             changes.value++
         }
     }
@@ -134,7 +120,7 @@ object PosterStore {
     /** Drops the pictures of films that are not in [keys] any more. */
     fun prune(context: Context, keys: () -> Collection<String>) {
         val files = files(context.applicationContext)
-        io.execute { files.keepOnly(keys()) }
+        lookups.prune(keys, files::keepOnly)
     }
 
     /** [file] decoded no larger than [maxSide] needs. Blocking: not for the main thread. */
