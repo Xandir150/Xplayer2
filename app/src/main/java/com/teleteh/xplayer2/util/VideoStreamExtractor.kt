@@ -13,7 +13,7 @@ import java.util.regex.Pattern
 
 /**
  * Extracts direct video stream URLs from various video hosting services.
- * Supported: ok.ru, vkvideo.ru, vk.com/video, vk.ru/video
+ * Supported: ok.ru, vkvideo.ru, vk.com/video, vk.ru/video, YouTube and [LinkedSources].
  */
 object VideoStreamExtractor {
 
@@ -65,7 +65,8 @@ object VideoStreamExtractor {
         val host = uri.host?.lowercase() ?: return false
         return hostIs(host, "ok.ru") ||
                 isVkVideo(host, uri.path) ||
-                (youtubeEnabled && isYouTubeUrl(uri))
+                (youtubeEnabled && isYouTubeUrl(uri)) ||
+                LinkedSources.matches(uri.toString())
     }
 
     /**
@@ -80,7 +81,7 @@ object VideoStreamExtractor {
                 hostIs(host, "ok.ru") -> extractOkRu(uri)
                 isVkVideo(host, uri.path) -> extractVkVideo(uri)
                 youtubeEnabled && isYouTubeUrl(uri) -> extractYouTube(uri)
-                else -> null
+                else -> LinkedSources.resolve(uri.toString())
             }
             if (result != null) {
                 Log.i(TAG, "Successfully extracted stream from ${redactUrl(uri)}")

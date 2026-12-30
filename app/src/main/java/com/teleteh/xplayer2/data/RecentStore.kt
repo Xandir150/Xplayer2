@@ -2,6 +2,7 @@ package com.teleteh.xplayer2.data
 
 import android.content.Context
 import android.net.Uri
+import com.teleteh.xplayer2.util.DropboxLink
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -85,7 +86,8 @@ class RecentStore(context: Context) {
     }
 
     private fun JSONObject.toEntry(): RecentEntry? = try {
-        val uriStr = getString("uri")
+        // Kept before the link had one form: the same film opens it again.
+        val uriStr = DropboxLink.lasting(getString("uri"))
         val storedSourceType = optString("sourceType", "").takeIf { it.isNotBlank() }
         val sourceType = storedSourceType?.let { 
             try { SourceType.valueOf(it) } catch (_: Throwable) { null }

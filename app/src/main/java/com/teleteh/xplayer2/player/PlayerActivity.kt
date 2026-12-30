@@ -117,6 +117,7 @@ import com.teleteh.xplayer2.ui.util.DisplayUtils
 import com.teleteh.xplayer2.BuildConfig
 import com.teleteh.xplayer2.ui.pclink.PcLinkGamepads
 import com.teleteh.xplayer2.ui.pclink.PcPadHardware
+import com.teleteh.xplayer2.util.DropboxLink
 import com.teleteh.xplayer2.util.VideoStreamExtractor
 import com.teleteh.xplayer2.util.redactUrl
 import com.teleteh.xplayer2.util.AutoQuality
@@ -1051,6 +1052,11 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
         null
     }
 
+    /** Every copy of a film's link in one form, so that the history knows it again. */
+    private fun lastingAddress(uri: Uri): Uri = uri.toString().let { link ->
+        DropboxLink.lasting(link).takeIf { it != link }?.toUri() ?: uri
+    }
+
     private fun sourceFromIntent(intent: Intent?): Uri? {
         return when (intent?.action) {
             Intent.ACTION_SEND -> {
@@ -1111,7 +1117,7 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
             pcLink.start(intent, pcHost)
             return
         }
-        sourceUri = sourceFromIntent(intent)
+        sourceUri = sourceFromIntent(intent)?.let(::lastingAddress)
         if (sourceUri == null) {
             tellNothingShared(intent)
             finish()
@@ -1212,6 +1218,8 @@ class PlayerActivity : AppCompatActivity(), GlassesStage.Occupant, PlayerControl
                         initializePlayer()
                         if (refreshLink) updatePlaybackService()
                         updateCenterTitle()
+                        // Played as it is after all, so the name is looked for as for any such file.
+                        if (extracted.url == uri.toString()) tryProbeTitleFromRetriever()
                         updateQualityButtonVisibility()
                         // The remote may already be up (glasses connected) — refresh its controls
                         // so the quality button appears once variants are known.

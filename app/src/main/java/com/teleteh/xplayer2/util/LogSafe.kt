@@ -7,7 +7,8 @@ import java.net.URI
 private val services = listOf(
     "ok.ru", "vk.com", "vk.ru", "vkvideo.ru", "youtube.com", "youtube-nocookie.com", "youtu.be",
     "cloud.mail.ru", "cloud-api.yandex.net", "disk.yandex.ru", "disk.yandex.com",
-    "disk.yandex.kz", "disk.yandex.by", "disk.360.yandex.ru", "disk.360.yandex.com", "yadi.sk"
+    "disk.yandex.kz", "disk.yandex.by", "disk.360.yandex.ru", "disk.360.yandex.com", "yadi.sk",
+    "dropbox.com", "dropboxusercontent.com", "pcloud.com", "pcloud.link"
 )
 
 private fun serviceName(host: String?): String =

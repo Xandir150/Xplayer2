@@ -82,6 +82,8 @@
   from the same place later.
 - A partly downloaded mkv plays up to where it ends, and says so there.
 - Links to video files and playlists by their extension open in the app.
+- A link to a film shared in Dropbox, pCloud, Nextcloud or ownCloud, and a link to a PeerTube
+  video, play in the app: paste it on the Network tab or share it to XPlayer2.
 - The same link can be opened again after the film was closed.
 - Back from a film opened in a VK, Yandex Disk or Mail list returns to that list.
 - Films run more evenly in the glasses: each frame is shown at its own moment.

@@ -74,9 +74,12 @@ internal object SavedFilms {
         return offered != null || kotlin.math.abs(saved.durationMs - film.durationMs) > SAME_LENGTH_MS
     }
 
+    // PeerTube and Nextcloud are known by the shape of a link only, which a plain file can have too.
+    private val PLAIN_ADDRESSES = setOf(SourceType.NETWORK, SourceType.PEERTUBE, SourceType.NEXTCLOUD)
+
     private fun isFilm(saved: RecentEntry, film: OpenedFilm): Boolean {
         val address = saved.uri.removePrefix(MOVED).let { if (isMoved(saved)) it.substringAfter(':') else it }
-        return isWeb(address) && !YOUTUBE.containsMatchIn(address) && saved.sourceType.let { it == null || it == SourceType.NETWORK } &&
+        return isWeb(address) && !YOUTUBE.containsMatchIn(address) && saved.sourceType.let { it == null || it in PLAIN_ADDRESSES } &&
             saved.durationMs == film.durationMs && saved.title == film.offeredTitle &&
             !needsDisplayName(saved.title, address.substringAfterLast('/'))
     }
