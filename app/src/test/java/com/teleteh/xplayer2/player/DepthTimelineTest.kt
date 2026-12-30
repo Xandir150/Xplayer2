@@ -84,17 +84,38 @@ class DepthTimelineTest {
         assertFalse(other.canDraw())
         producer.release(301)
         val next = requireNotNull(other.picture(301, true))
-        assertFalse(other.shouldCapture(next, true, pace, 601, Long.MAX_VALUE))
         assertFalse(other.canDraw())
-        // Cooling down while paused can use the one verified image once.
-        assertTrue(other.shouldCapture(next, false, pace, 602, 33))
-        assertFalse(other.shouldCapture(next, false, pace, 900, 33))
+        // Still stopped for the heat: the seek gets one map all the same, and only one.
+        assertTrue(other.shouldCapture(next, false, pace, 601, Long.MAX_VALUE))
+        assertFalse(other.shouldCapture(next, true, pace, 900, Long.MAX_VALUE))
         other.uploaded(next)
         assertTrue(other.canDraw())
         other.newSurface()
         assertFalse(other.canDraw())
         film.detach()
         assertFalse(other.isCurrent(next))
+    }
+
+    @Test fun aSeekWhileStoppedForTheHeatGetsOneMapAndNoStream() {
+        producer.release(1)
+        val old = requireNotNull(view.picture(1, true))
+        // Never mapped: the heat stops the first map too, as before.
+        assertFalse(view.shouldCapture(old, true, pace, 1, Long.MAX_VALUE))
+        assertTrue(view.shouldCapture(old, true, pace, 2, 100))
+        assertFalse(view.shouldCapture(old, true, pace, 500, Long.MAX_VALUE))
+        producer.discontinuity()
+        producer.release(2)
+        val landed = requireNotNull(view.picture(2, true))
+        // Within the old pacing interval, and from a view made after the seek.
+        val other = film.bind(worker) {}
+        val there = requireNotNull(other.picture(2, true))
+        assertSame(landed, there)
+        assertTrue(other.shouldCapture(there, true, pace, 3, Long.MAX_VALUE))
+        producer.release(3)
+        assertFalse(other.shouldCapture(there, true, pace, 900, Long.MAX_VALUE))
+        other.newSurface()
+        requireNotNull(other.picture(3, true))
+        assertFalse(other.shouldCapture(there, true, pace, 1500, Long.MAX_VALUE))
     }
 
     @Test fun aReplacedDecoderCannotLabelAnOldReleaseOrResetTheNewPlayer() {
