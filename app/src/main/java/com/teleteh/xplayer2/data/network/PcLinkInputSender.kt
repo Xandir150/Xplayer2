@@ -56,6 +56,7 @@ class PcLinkInputSender(
     private val lock = Any()
     private val queue = ArrayList<PcInputEvent>(64)
     private var pending: Pending? = null
+    private var accepting = true
     private val heldButtons = HashSet<Int>()
     private val heldKeys = HashSet<Int>()
     private val heldMedia = HashSet<Int>()
@@ -80,6 +81,7 @@ class PcLinkInputSender(
         if (!offer.hasRelative) return
         if (dx == 0 && dy == 0) return
         synchronized(lock) {
+            if (!accepting) return
             if (queue.size >= queueCap) {
                 droppedMotion++
                 return
@@ -109,6 +111,7 @@ class PcLinkInputSender(
         if (!offer.hasAbsolute) return
         if (x !in 0..PcLinkInputProtocol.ABS_MAX || y !in 0..PcLinkInputProtocol.ABS_MAX) return
         synchronized(lock) {
+            if (!accepting) return
             if (queue.size >= queueCap) {
                 droppedMotion++
                 return
@@ -131,6 +134,7 @@ class PcLinkInputSender(
     fun button(b: Int, down: Boolean) {
         if (b !in PcLinkInputProtocol.BUTTON_LEFT..PcLinkInputProtocol.BUTTON_MIDDLE) return
         synchronized(lock) {
+            if (!accepting) return
             if (down) heldButtons.add(b) else heldButtons.remove(b)
             enqueueLocked(PcInputEvent.Button(b, down))
         }
@@ -141,7 +145,7 @@ class PcLinkInputSender(
     fun wheel(dx: Int, dy: Int) {
         if (!offer.wheel) return
         if (dx == 0 && dy == 0) return
-        synchronized(lock) { enqueueLocked(PcInputEvent.Wheel(dx, dy)) }
+        synchronized(lock) { if (!accepting) return; enqueueLocked(PcInputEvent.Wheel(dx, dy)) }
         wake()
     }
 
@@ -154,6 +158,7 @@ class PcLinkInputSender(
         if (!offer.hasHidKeys) return
         if (!PcLinkHidKeys.isInjectable(usage)) return
         synchronized(lock) {
+            if (!accepting) return
             if (down) heldKeys.add(usage) else heldKeys.remove(usage)
             enqueueLocked(PcInputEvent.Key(usage, down))
         }
@@ -164,7 +169,7 @@ class PcLinkInputSender(
     fun text(s: String) {
         if (!offer.hasText) return
         if (s.isEmpty()) return
-        synchronized(lock) { enqueueLocked(PcInputEvent.Text(s)) }
+        synchronized(lock) { if (!accepting) return; enqueueLocked(PcInputEvent.Text(s)) }
         wake()
     }
 
@@ -179,6 +184,7 @@ class PcLinkInputSender(
         if (!offer.hasMedia) return
         if (!PcLinkMediaKeys.isInjectable(usage)) return
         synchronized(lock) {
+            if (!accepting) return
             if (down) heldMedia.add(usage) else heldMedia.remove(usage)
             enqueueLocked(PcInputEvent.Media(usage, down))
         }
@@ -194,6 +200,7 @@ class PcLinkInputSender(
         if (!offer.hasMedia) return
         if (!PcLinkMediaKeys.isInjectable(usage)) return
         synchronized(lock) {
+            if (!accepting) return
             enqueueLocked(PcInputEvent.Media(usage, true))
             queue.add(PcInputEvent.Media(usage, false))
         }
@@ -221,6 +228,23 @@ class PcLinkInputSender(
             any = true
         }
         if (any) wake()
+    }
+
+    /** Same wire withdrawal stops producers (including cached references), but sends releases. */
+    internal fun setAccepting(enabled: Boolean) {
+        synchronized(lock) {
+            if (accepting == enabled) return
+            accepting = enabled
+            if (!enabled) releaseAll()
+        }
+    }
+
+    /** A retired wire cannot be fed again; its receiver already releases everything on teardown. */
+    internal fun retire() {
+        synchronized(lock) {
+            accepting = false
+            discard()
+        }
     }
 
     /** What is held down right now, for tests and for a status readout. */

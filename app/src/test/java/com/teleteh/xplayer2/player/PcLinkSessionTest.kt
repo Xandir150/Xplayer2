@@ -45,6 +45,14 @@ class PcLinkSessionTest {
     )
 
     @Test
+    fun `transport streaming does not imply picture readiness`() {
+        val transport = stats()
+        assertEquals(PcLinkSession.Link.STREAMING, transport.link)
+        assertFalse(transport.pictureReady)
+        assertTrue(transport.copy(pictureReady = true).pictureReady)
+    }
+
+    @Test
     fun `no session, no numbers`() {
         assertNull(PcLinkSession.stats())
         // And the controls are no-ops rather than a crash: the tab draws its connect card and the

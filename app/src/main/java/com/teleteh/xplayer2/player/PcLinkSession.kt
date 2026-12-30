@@ -102,7 +102,9 @@ object PcLinkSession {
         /** True when they do not, although this PC encrypted them before. */
         val mediaDowngraded: Boolean = false,
         /** Why the link was given up for good, as a string resource, when there is more to say than that. */
-        val refusal: Int? = null
+        val refusal: Int? = null,
+        /** A renderable picture has reached the Surface on this wire, sticky until it retires. */
+        val pictureReady: Boolean = false
     ) {
         /** The state line, the same on every screen that has one. */
         val stateText: Int

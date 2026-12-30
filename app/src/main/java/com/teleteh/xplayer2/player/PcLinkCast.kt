@@ -21,6 +21,8 @@ import com.teleteh.xplayer2.data.network.PcAudioFormat
 import com.teleteh.xplayer2.data.network.PcDepthState
 import com.teleteh.xplayer2.data.network.PcLinkAuth
 import com.teleteh.xplayer2.data.network.PcLinkClient
+import com.teleteh.xplayer2.data.network.PcLinkWire
+import com.teleteh.xplayer2.data.network.PcLinkInputReadiness
 import com.teleteh.xplayer2.data.network.PcLinkDepthSender
 import com.teleteh.xplayer2.data.network.PcLinkInputProtocol
 import com.teleteh.xplayer2.data.network.PcLinkInputSender
@@ -115,7 +117,7 @@ internal class PcLinkCast(
     private var repairPending = false
     // Built on demand from the client's IO thread (see [auth]), read from there only.
     @Volatile private var pairings: PcLinkPairingStore? = null
-    private var pcClient: PcLinkClient? = null
+    @Volatile private var pcClient: PcLinkClient? = null
     // Read from the network reader thread (onVideoFrame), so volatile.
     @Volatile private var pcDecoder: PcStreamDecoder? = null
     private var pcConfig: PcLinkStreamConfig? = null
@@ -267,12 +269,13 @@ internal class PcLinkCast(
         pcDecoder = decoder
         pcConfig?.let { decoder.configure(it.mime, it.width, it.height) }
         updateSurface()
-        val client = PcLinkClient(
+        lateinit var client: PcLinkClient
+        client = PcLinkClient(
             context = activity.applicationContext,
             host = host,
             controlPort = pcControlPort,
             videoPort = pcVideoPort,
-            listener = clientListener,
+            listener = clientListener { pcClient === client },
             authProvider = { auth() }
         )
         pcClient = client
@@ -773,7 +776,8 @@ internal class PcLinkCast(
             pcStats = client?.pcStats,
             mediaEncrypted = client?.mediaEncrypted,
             mediaDowngraded = client?.mediaDowngraded == true,
-            refusal = refusal
+            refusal = refusal,
+            pictureReady = client?.pictureReady == true
         )
     }
 
@@ -828,7 +832,7 @@ internal class PcLinkCast(
     /** The message is shown once per screen; the status line says it for as long as it lasts (§2.18.7). */
     private var pcDowngradeShown = false
 
-    private val clientListener = object : PcLinkClient.Listener {
+    private fun clientListener(ownsClient: () -> Boolean) = object : PcLinkClient.Listener {
         /**
          * Whether what a client is saying still concerns us.
          *
@@ -838,7 +842,7 @@ internal class PcLinkCast(
          * a fresh AudioTrack, putting the PC's sound back on top of the film we just made room for.
          * Both callbacks below run on Main, after whatever cleared these fields.
          */
-        private val isLive: Boolean get() = isActive && pcClient != null
+        private val isLive: Boolean get() = isActive && ownsClient()
 
         override fun onState(state: PcLinkState) {
             if (!isLive) return
@@ -854,7 +858,7 @@ internal class PcLinkCast(
                         pcDowngradeShown = true
                         AppNotice.show(activity, R.string.pclink_media_downgraded, Toast.LENGTH_LONG)
                     }
-                    setStatus(streamingStatus(), dim = true)
+                    showStreamingStatus()
                 }
                 is PcLinkState.Reconnecting -> {
                     link = PcLinkSession.Link.RECONNECTING
@@ -878,6 +882,11 @@ internal class PcLinkCast(
                 }
                 is PcLinkState.AuthFailed -> onAuthFailed(state.reason)
             }
+        }
+
+        override fun onWireStarted(wire: PcLinkWire) {
+            if (!isLive || pcClient?.ownsWire(wire) != true) return
+            pcDecoder?.beginWire(wire)
         }
 
         override fun onConfig(config: PcLinkStreamConfig) {
@@ -921,8 +930,10 @@ internal class PcLinkCast(
         }
 
         /** Network thread — straight into the decoder, no main-thread hop. */
-        override fun onVideoFrame(frame: PcVideoFrame) {
-            pcDecoder?.submit(frame)
+        override fun onVideoFrame(frame: PcVideoFrame) = Unit
+
+        override fun onVideoFrame(frame: PcVideoFrame, wire: PcLinkWire) {
+            if (isLive && pcClient?.ownsWire(wire) == true) pcDecoder?.submit(frame, wire)
         }
 
         /**
@@ -930,7 +941,7 @@ internal class PcLinkCast(
          * the jitter buffer; the feeder thread inside the player is what talks to AudioTrack.
          */
         override fun onAudioChunk(ptsUs: Long, payload: ByteArray) {
-            pcAudio?.submit(ptsUs, payload)
+            if (isLive) pcAudio?.submit(ptsUs, payload)
         }
     }
 
@@ -1015,26 +1026,29 @@ internal class PcLinkCast(
     }
 
     private val decoderListener = object : PcStreamDecoder.Listener {
-        override fun onRequestIdr() {
-            pcClient?.requestIdr()
+        override fun onRequestIdr(wire: PcLinkWire) {
+            pcClient?.takeIf { it.ownsWire(wire) }?.requestIdr()
         }
 
-        override fun onDecoderError(message: String) {
+        override fun onDecoderError(message: String, wire: PcLinkWire) {
             activity.runOnUiThread {
-                if (!isActive) return@runOnUiThread
+                if (!isActive || pcClient?.ownsWire(wire) != true) return@runOnUiThread
                 setStatus("$pcName — decoder: $message", dim = false)
                 pcDecoderErrorShown = true
             }
         }
 
         /** Codec callback thread: volatile access only, and one post when an error is over. */
-        override fun onFrameRendered(ptsUs: Long) {
-            if (pcDecoderErrorShown) {
+        override fun onFrameRendered(ptsUs: Long, wire: PcLinkWire) {
+            val client = pcClient ?: return
+            val readiness = client.pictureRendered(wire)
+            if (readiness == PcLinkInputReadiness.Rendered.STALE) return
+            if (readiness == PcLinkInputReadiness.Rendered.FIRST || pcDecoderErrorShown) {
                 pcDecoderErrorShown = false
                 activity.runOnUiThread {
-                    if (isActive && link == PcLinkSession.Link.STREAMING) {
-                        setStatus(streamingStatus(), dim = true)
-                    }
+                    if (isActive && pcClient === client && client.ownsWire(wire) &&
+                        link == PcLinkSession.Link.STREAMING
+                    ) showStreamingStatus()
                 }
             }
             val delta = SystemClock.elapsedRealtimeNanos() / 1000L - ptsUs
@@ -1046,9 +1060,9 @@ internal class PcLinkCast(
             avSkew.onPicture(ptsUs, pcAudio?.buffer?.takeIf { it.isPlaying }?.lastPlayedPtsUs)
         }
 
-        override fun onVideoSize(width: Int, height: Int) {
+        override fun onVideoSize(width: Int, height: Int, wire: PcLinkWire) {
             activity.runOnUiThread {
-                if (!isActive || width <= 0 || height <= 0) return@runOnUiThread
+                if (!isActive || pcClient?.ownsWire(wire) != true || width <= 0 || height <= 0) return@runOnUiThread
                 pcVideoWidth = width
                 pcVideoHeight = height
                 applyRenderConfig()
@@ -1062,7 +1076,7 @@ internal class PcLinkCast(
         recenterPcLink()
         setStatus(activity.getString(R.string.pclink_recentered), dim = false)
         uiHandler.postDelayed({
-            if (isActive && link == PcLinkSession.Link.STREAMING) setStatus(streamingStatus(), dim = true)
+            if (isActive && link == PcLinkSession.Link.STREAMING) showStreamingStatus()
         }, 1200L)
         return true
     }
@@ -1071,6 +1085,15 @@ internal class PcLinkCast(
     private fun unreachable(reason: String): String {
         android.util.Log.i("XPlayer2", "PC Link: $reason")
         return activity.getString(R.string.pclink_paired_unreachable)
+    }
+
+    /** Transport can be healthy before the first picture (e.g. sound precedes the IDR). */
+    private fun showStreamingStatus() {
+        val ready = pcClient?.pictureReady == true
+        setStatus(
+            if (ready) streamingStatus() else activity.getString(R.string.pclink_connecting),
+            dim = ready
+        )
     }
 
     /** The status line while everything is fine: the PC, and that its picture lost the encryption. */
