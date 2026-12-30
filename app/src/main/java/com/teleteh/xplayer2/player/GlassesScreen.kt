@@ -17,6 +17,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.Lifecycle
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.teleteh.xplayer2.MainActivity
 import com.teleteh.xplayer2.R
@@ -85,6 +86,12 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
         /** Ends the film, as Stop does. */
         fun close()
 
+        /** Winds back, where the film can be wound. */
+        fun stepBack(ms: Long)
+
+        /** Something sounds that is not this film, which is paused. */
+        val otherSoundPlays: Boolean
+
         /** Brings the phone's remote to the front, and which one is there now. */
         fun showRemote()
         fun remoteInFront(): Activity?
@@ -114,6 +121,68 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
     val isHolding: Boolean get() = isAway || sleep.isHolding
 
     private var noisyPauseAtMs = 0L
+
+    private val wear = WearPause()
+
+    /** The glasses say that their screen went off, as when they are taken off, or came on. */
+    private val screenListener: (Boolean) -> Unit = { on -> onGlassesScreen(on) }
+
+    /**
+     * A film on glasses that are taken off pauses, and goes on when they are put on again. PC Link
+     * is not a film and is left to run.
+     */
+    private fun onGlassesScreen(on: Boolean) {
+        screenOff = !on
+        if (isPcLink) return
+        val exo = film.player ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (!on) {
+            // The film on the phone's own screen does not care about the glasses.
+            if (presentation == null && !isHolding) return
+            // A film at its end has nothing to pause, and must not show its end again.
+            val playing = (exo.playWhenReady || playsWhenBack) && exo.playbackState != Player.STATE_ENDED
+            if (wear.off(playing, exo.currentPosition, now)) {
+                Log.i("XPlayer2", "The glasses are off -> pause the film")
+                playsWhenBack = false
+                exo.pause()
+                film.saveProgress()
+            }
+        } else {
+            val resume = wear.on(exo.currentPosition, now) ?: return
+            // Music or a video of another app, started meanwhile, keeps the sound.
+            if (film.otherSoundPlays) {
+                Log.i("XPlayer2", "Something else sounds -> the film stays paused")
+                return
+            }
+            Log.i("XPlayer2", "The glasses are on -> go on")
+            if (resume.stepBack && !exo.isCurrentMediaItemLive) film.stepBack(WearPause.STEP_BACK_MS)
+            // While the display is away the player keeps the wish instead, see [isHolding].
+            exo.play()
+        }
+    }
+
+    /** The glasses said last that their screen is off. */
+    private var screenOff = false
+
+    /**
+     * A film that is about to start on glasses that are off, as the next of a row may, waits for
+     * them like one that was running. @return true when it is to start paused.
+     */
+    fun waitsForWearer(play: Boolean, positionMs: Long): Boolean {
+        if (!screenOff || isPcLink || !play || (presentation == null && !isHolding)) return false
+        return wear.off(true, positionMs, SystemClock.elapsedRealtime())
+    }
+
+    /** The viewer played or paused: what follows is theirs. */
+    fun onViewerChoice() {
+        screenOff = false
+        wear.forget()
+    }
+
+    /** The sound has left where it was: a paused film must not start to sound somewhere else. */
+    fun onSoundOutputLost() {
+        if (wear.forget()) Log.i("XPlayer2", "A sound output is gone -> the film stays paused")
+    }
 
     /** The player has stopped or started; [noisy] when it stopped because its sound output went. */
     fun onPlayWhenReady(noisy: Boolean) {
@@ -147,6 +216,7 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
 
     /** Lets go of the USB link: after [close], and after the head tracking has been stopped. */
     fun release() {
+        controller?.clearScreenListener(screenListener)
         controller?.unregister()
         controller = null
     }
@@ -201,7 +271,10 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
             if (MainActivity.glassesControllerForPlayback == null && GlassesController.anyPermitted(activity)) {
                 MainActivity.glassesControllerForPlayback = GlassesController(activity.applicationContext)
             }
-            controller = MainActivity.glassesControllerForPlayback?.also { it.register() }
+            controller = MainActivity.glassesControllerForPlayback?.also {
+                it.register()
+                it.setScreenListener(screenListener)
+            }
         }
     }
 
@@ -984,6 +1057,7 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
             return
         }
         Log.i("XPlayer2", "The glasses are back after ${SystemClock.uptimeMillis() - lostAtMs} ms")
+        screenOff = false
         lostAtMs = 0L
         pcLink.applyAudioMute()
         // Until the check below, the display may go once more.
@@ -1003,6 +1077,7 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
 
     /** Another film, or none: forgets the switch in progress, and the hold unless the display is away just now. */
     fun forgetModeSwitch() {
+        wear.forget()
         playsWhenBack = false
         noisyPauseAtMs = 0L
         autoSwitchedFor3d = false
