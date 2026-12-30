@@ -19,8 +19,6 @@ class DepthModelFirstDownloadTest {
 
     private inner class Fixture(val consent: Boolean) {
         val target = File(folder.root, "model.tflite")
-        val hash = sha256(folder.newFile().apply { writeBytes(fresh) })
-        var expected: String? = hash
         var data = fresh
         var complete = true
         var loadable = true
@@ -36,11 +34,6 @@ class DepthModelFirstDownloadTest {
                 calls += "transfer"
                 file.writeBytes(data)
                 complete
-            },
-            publishedSha256 = { allowed ->
-                assertEquals(consent, allowed)
-                calls += "metadata"
-                expected
             },
             loads = {
                 calls += "load"
@@ -58,29 +51,18 @@ class DepthModelFirstDownloadTest {
         fun noPart() = assertFalse(File(target.parentFile, target.name + ".part").exists())
     }
 
-    @Test fun aMatchingModelUsesTheSamePermissionForTransferAndMetadata() {
+    @Test fun aCompleteLoadableModelIsPublishedWithTheCallersPermission() {
         for (consent in listOf(false, true)) {
             val f = Fixture(consent)
             assertTrue(f.publish())
-            assertEquals(listOf("transfer", "metadata", "load"), f.calls)
+            assertEquals(listOf("transfer", "load"), f.calls)
             assertArrayEquals(fresh, f.target.readBytes())
             f.noPart()
             f.target.delete()
         }
     }
 
-    @Test fun aKnownMismatchNeverReachesTheLoaderOrTheTarget() {
-        for (consent in listOf(false, true)) {
-            val f = Fixture(consent).apply { data = old }
-            assertFalse(f.publish())
-            assertEquals(listOf("transfer", "metadata"), f.calls)
-            assertEquals(0, f.loaded)
-            assertFalse(f.target.exists())
-            f.noPart()
-        }
-    }
-
-    @Test fun anIncompleteTransferNeverMakesTheMetadataRequest() {
+    @Test fun anIncompleteTransferIsNeverLoaded() {
         val f = Fixture(false).apply { complete = false }
         assertFalse(f.publish())
         assertEquals(listOf("transfer"), f.calls)
@@ -88,24 +70,16 @@ class DepthModelFirstDownloadTest {
         f.noPart()
     }
 
-    @Test fun unavailableMetadataRetainsTheCompatibilityFallback() {
-        val f = Fixture(true).apply { expected = null }
-        assertTrue(f.publish())
-        assertEquals(listOf("transfer", "metadata", "load"), f.calls)
-        assertArrayEquals(fresh, f.target.readBytes())
-        f.noPart()
-    }
-
-    @Test fun anInvalidModelStillFailsWithNoMetadata() {
-        val f = Fixture(false).apply { expected = null; loadable = false }
+    @Test fun aModelThatDoesNotLoadIsNotPublished() {
+        val f = Fixture(false).apply { loadable = false }
         assertFalse(f.publish())
-        assertEquals(listOf("transfer", "metadata", "load"), f.calls)
+        assertEquals(listOf("transfer", "load"), f.calls)
         assertFalse(f.target.exists())
         f.noPart()
     }
 
-    @Test fun cancellationAfterTransferMetadataOrLoadingDoesNotPublish() {
-        for (step in listOf("transfer", "metadata", "load")) {
+    @Test fun cancellationAfterTransferOrLoadingDoesNotPublish() {
+        for (step in listOf("transfer", "load")) {
             val f = Fixture(false).apply { cancelAfter = step }
             assertTrue(runCatching { f.publish() }.exceptionOrNull() is CancellationException)
             assertFalse(f.target.exists())
@@ -115,17 +89,12 @@ class DepthModelFirstDownloadTest {
 
     @Test fun thePriorFileRemainsDuringTransferAndValidation() {
         val target = File(folder.root, "model.tflite").apply { writeBytes(old) }
-        val digest = sha256(folder.newFile().apply { writeBytes(fresh) })
         val ok = publishFirstDepthModel(
             target, false,
             transfer = { tmp, _ ->
                 assertArrayEquals(old, target.readBytes())
                 tmp.writeBytes(fresh)
                 true
-            },
-            publishedSha256 = {
-                assertArrayEquals(old, target.readBytes())
-                digest
             },
             loads = {
                 assertArrayEquals(old, target.readBytes())
@@ -145,7 +114,6 @@ class DepthModelFirstDownloadTest {
             publishFirstDepthModel(
                 target, false,
                 transfer = { tmp, _ -> tmp.writeBytes(fresh); throw IOException("interrupted") },
-                publishedSha256 = { error("metadata should not run") },
                 loads = { error("loader should not run") },
                 checkCancelled = {}
             )
@@ -207,43 +175,23 @@ class DepthModelFirstDownloadTest {
         assertNull(readModelMetadata(timeout, -1, 0, nowNs = { 0 }))
     }
 
-    @Test fun metadataCancellationAfterAChunkPropagatesAndCleansPartInBothConsentModes() {
-        for (consent in listOf(false, true)) {
-            val f = Fixture(consent)
-            var cancelled = false
-            var reads = 0
-            val target = f.target
-            val result = runCatching {
-                publishFirstDepthModel(
-                    target, consent,
-                    transfer = { tmp, allowed ->
-                        assertEquals(consent, allowed)
-                        tmp.writeBytes(fresh)
-                        true
-                    },
-                    publishedSha256 = { allowed ->
-                        assertEquals(consent, allowed)
-                        val stream = object : InputStream() {
-                            override fun read(): Int = error("bulk only")
-                            override fun read(b: ByteArray, off: Int, len: Int): Int {
-                                reads++
-                                cancelled = true
-                                return 1
-                            }
-                        }
-                        readModelMetadata(stream, -1, 0, nowNs = { 0 }) {
-                            if (cancelled) throw CancellationException("cancelled")
-                        }
-                    },
-                    loads = { error("cancelled metadata must not load") },
-                    checkCancelled = { if (cancelled) throw CancellationException("cancelled") }
-                )
+    @Test fun metadataCancellationAfterAChunkPropagates() {
+        var cancelled = false
+        var reads = 0
+        val stream = object : InputStream() {
+            override fun read(): Int = error("bulk only")
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                reads++
+                cancelled = true
+                return 1
             }
-            assertTrue(result.exceptionOrNull() is CancellationException)
-            assertEquals(1, reads)
-            assertFalse(target.exists())
-            f.noPart()
         }
+        val result = runCatching {
+            readModelMetadata(stream, -1, 0, nowNs = { 0 }) {
+                if (cancelled) throw CancellationException("cancelled")
+            }
+        }
+        assertTrue(result.exceptionOrNull() is CancellationException)
+        assertEquals(1, reads)
     }
-
 }

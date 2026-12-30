@@ -196,15 +196,18 @@ class DepthModelManager(
             val prefs = appContext.getSharedPreferences(MODEL_PREFS, Context.MODE_PRIVATE)
             // Per app version: an app update can bring a runtime that loads what this one cannot.
             val rejectedKey = "$KEY_REJECTED${BuildConfig.VERSION_CODE}_${model.filename}"
+            val fetchedKey = KEY_FETCHED + model.filename
             try {
                 DepthModelUpdate(
                     target = cachedFile,
-                    publishedSha256 = { readPublishedSha256(allowMetered = false) { ensureActive() } },
+                    publishedSha256 = { readPublishedSha256 { ensureActive() } },
                     remoteLength = ::readRemoteLength,
                     download = { transfer(it, allowMetered = false) },
                     loads = ::loads,
                     rejected = { prefs.getString(rejectedKey, null) },
                     reject = { prefs.edit().putString(rejectedKey, it).apply() },
+                    fetched = { prefs.getString(fetchedKey, null) },
+                    remember = { prefs.edit().putString(fetchedKey, it).apply() },
                 ).run()
             } catch (e: CancellationException) {
                 throw e
@@ -216,13 +219,10 @@ class DepthModelManager(
         }
     }
 
-    private fun readPublishedSha256(
-        allowMetered: Boolean,
-        checkCancelled: () -> Unit,
-    ): String? = try {
+    private fun readPublishedSha256(checkCancelled: () -> Unit): String? = try {
         checkCancelled()
         val startedAtNs = System.nanoTime()
-        connection(allowMetered = allowMetered, address = RELEASE_API)?.let { conn ->
+        connection(allowMetered = false, address = RELEASE_API)?.let { conn ->
             conn.connectTimeout = MODEL_METADATA_READ_TIMEOUT_MS
             conn.readTimeout = MODEL_METADATA_READ_TIMEOUT_MS
             conn.setRequestProperty("Accept", "application/vnd.github+json")
@@ -350,7 +350,6 @@ class DepthModelManager(
                 target = target,
                 allowMetered = allowMetered,
                 transfer = { file, consent -> transfer(file, consent, progress) { ensureActive() } },
-                publishedSha256 = { consent -> readPublishedSha256(consent) { ensureActive() } },
                 loads = ::loads,
                 checkCancelled = { ensureActive() }
             )
@@ -413,6 +412,7 @@ class DepthModelManager(
         private val downloadMutex = Mutex()
 
         private const val KEY_REJECTED = "rejected_"
+        private const val KEY_FETCHED = "fetched_"
 
         private val updateCheckClaimed = AtomicBoolean(false)
 

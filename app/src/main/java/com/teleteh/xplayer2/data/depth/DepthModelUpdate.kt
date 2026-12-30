@@ -9,9 +9,9 @@ import java.security.MessageDigest
  * replaces it.
  *
  * GitHub states a SHA-256 for every release asset, so publishing a model needs no second file
- * and no app release. When available, that digest must match the transferred file before
- * attempting to load it. When no digest is available, the existing size-based fallback applies.
- * The cached model stays until a complete, acceptable new one that loads is there.
+ * and no app release. That hash only says that another file is there: it is no integrity check,
+ * and no model is refused because of it. The size says it when the hash cannot be read.
+ * The cached model stays until a complete new one that loads is there.
  */
 internal class DepthModelUpdate(
     private val target: File,
@@ -26,6 +26,9 @@ internal class DepthModelUpdate(
     /** "hash length" of the published file that did not load, so it is not fetched on every start. */
     private val rejected: () -> String?,
     private val reject: (String) -> Unit,
+    /** "announced-hash file-hash" of the last file that was not the announced one. */
+    private val fetched: () -> String?,
+    private val remember: (String) -> Unit,
 ) {
     enum class Result {
         UpToDate,
@@ -43,8 +46,12 @@ internal class DepthModelUpdate(
 
     fun run(): Result {
         val published = publishedSha256()
+        var cached: String? = null
         if (published != null) {
-            if (target.exists() && published == sha256(target)) return Result.UpToDate
+            if (target.exists()) {
+                cached = sha256(target)
+                if (published == cached || fetched() == "$published $cached") return Result.UpToDate
+            }
             if (rejected()?.startsWith("$published ") == true) return Result.Rejected
         } else {
             val length = remoteLength()
@@ -60,15 +67,19 @@ internal class DepthModelUpdate(
         try {
             if (!download(tmp)) return Result.Failed
             val downloaded = sha256(tmp)
-            // A publication can briefly be inconsistent across the API and asset endpoint.
-            // Leave the last usable file in place and let the normal retry policy check again.
-            if (published != null && published != downloaded) return Result.Failed
+            val announced = published == null || published == downloaded
+            // The server still hands out the old file: nothing to take over, ask again later.
+            if (!announced && downloaded == cached) return Result.Failed
             if (!loads(tmp)) {
+                // Another file than the announced one may be the server's mix-up: ask again later.
+                if (!announced) return Result.Failed
                 reject("$downloaded ${tmp.length()}")
                 return Result.Rejected
             }
             // One step over the old file: there is no moment without a model.
             if (!tmp.renameTo(target)) return Result.Failed
+            // It is used all the same, and not fetched again while the announced hash stays.
+            if (!announced) remember("$published $downloaded")
             return Result.Updated
         } finally {
             tmp.delete()
