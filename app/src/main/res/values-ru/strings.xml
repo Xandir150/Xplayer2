@@ -440,4 +440,19 @@
     <string name="subtitle_open_failed">В этом файле нет субтитров</string>
     <string name="player_previous_film">Предыдущее видео</string>
     <string name="player_next_film">Следующее видео</string>
+
+    <!-- Jellyfin, Emby and Plex servers -->
+    <string name="media_server_sign_in">Войти</string>
+    <string name="media_server_wrong_password">Неверное имя или пароль</string>
+    <string name="media_server_signed_out">Войдите на сервер заново на вкладке «Сеть»</string>
+    <string name="media_server_plex_allow">Разрешите доступ XPlayer2 на странице Plex</string>
+    <string name="media_server_plex_code">Откройте plex.tv/link и введите %1$s</string>
+    <string name="media_server_plex_no_access">У вашей учётной записи Plex нет доступа к этому серверу</string>
+    <string name="media_server_sign_in_failed">Не удалось войти</string>
+    <string name="media_server_sign_out">Выйти</string>
+    <string name="media_server_sign_out_name">Выйти из %1$s</string>
+    <string name="media_server_signed_out_done">Вы вышли</string>
+    <string name="media_continue_watching">Продолжить просмотр</string>
+    <string name="media_next_up">Далее</string>
+    <string name="media_libraries">Медиатеки</string>
 </resources>

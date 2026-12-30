@@ -41,14 +41,18 @@ internal fun sourceSections(
         NetworkRow.Source(item, CardPosition.of(i, sources.size + extra), state(item))
     }
 
-    val shares = items.filterIsInstance<NetworkItem.SmbShare>()
+    // What the user has connected: the saved folders, then the media servers signed in to.
+    val saved = items.filterIsInstance<NetworkItem.SmbShare>() +
+        items.filter { it is NetworkItem.MediaServer && it.signedIn }
     val mine = buildList {
         add(NetworkRow.Header(R.string.network_my_folders))
-        addAll(card(shares, extra = 1))
-        add(NetworkRow.AddFolder(CardPosition.of(shares.size, shares.size + 1)))
+        addAll(card(saved, extra = 1))
+        add(NetworkRow.AddFolder(CardPosition.of(saved.size, saved.size + 1)))
     }
 
-    val found = items.filter { it is NetworkItem.SmbServer || it is NetworkItem.DlnaDevice }
+    // Media servers lead what was found: they have films with covers and remember where one stopped.
+    val found = items.filter { it is NetworkItem.MediaServer && !it.signedIn } +
+        items.filter { it is NetworkItem.SmbServer || it is NetworkItem.DlnaDevice }
     val links = items.filterIsInstance<NetworkItem.WebSource>()
     val others = buildList {
         add(NetworkRow.Header(R.string.network_found_nearby, searching = searching && allowed))

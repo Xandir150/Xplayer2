@@ -2,6 +2,8 @@ package com.teleteh.xplayer2.player
 
 import androidx.media3.common.PlaybackException
 import com.teleteh.xplayer2.R
+import com.teleteh.xplayer2.data.mediaserver.MediaServerException
+import com.teleteh.xplayer2.data.mediaserver.SignedOutException
 import com.teleteh.xplayer2.data.network.ServerUnreachableException
 import com.teleteh.xplayer2.data.network.SmbFailure
 import com.teleteh.xplayer2.data.network.smbFailureOf
@@ -19,6 +21,7 @@ enum class PlaybackFailure(val message: Int) {
     FORMAT(R.string.playback_format_failure),
     PAGE(R.string.playback_page_failure),
     EXTRACTION(R.string.stream_extraction_failed),
+    SIGN_IN(R.string.media_server_signed_out),
     OTHER(R.string.playback_generic_failure);
 
     companion object {
@@ -47,6 +50,14 @@ enum class PlaybackFailure(val message: Int) {
                 atHome && httpStatus == null && isConnection(errorCode, cause) -> SERVER
                 else -> classify(errorCode, local, httpStatus)
             }
+        }
+
+        /** Why a film of a signed-in media server could not be asked for. */
+        fun ofMediaServer(error: Throwable): PlaybackFailure = when {
+            error is SignedOutException -> SIGN_IN
+            error is MediaServerException && error.code == 404 -> NOT_ON_SERVER
+            error is java.io.IOException -> SERVER
+            else -> OTHER
         }
 
         private fun isConnection(errorCode: Int, cause: Throwable?): Boolean =

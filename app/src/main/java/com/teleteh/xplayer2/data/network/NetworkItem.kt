@@ -1,5 +1,7 @@
 package com.teleteh.xplayer2.data.network
 
+import com.teleteh.xplayer2.data.mediaserver.FoundServer
+
 sealed class NetworkItem {
     data class SmbShare(
         val name: String,
@@ -20,6 +22,16 @@ sealed class NetworkItem {
     ) : NetworkItem() {
         val uri: String get() = if (port == 445) "smb://$host/" else "smb://$host:$port/"
     }
+
+    /**
+     * A Jellyfin, Emby or Plex server: signed in to, or found on the network and waiting for that.
+     * [userName] is who is signed in.
+     */
+    data class MediaServer(
+        val server: FoundServer,
+        val signedIn: Boolean,
+        val userName: String = "",
+    ) : NetworkItem()
 
     /** A folder or file inside an SMB share being browsed. */
     data class SmbEntryItem(

@@ -28,6 +28,12 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
 import com.teleteh.xplayer2.R
+import com.teleteh.xplayer2.data.mediaserver.FoundServer
+import com.teleteh.xplayer2.data.mediaserver.MediaServerDiscovery
+import com.teleteh.xplayer2.data.mediaserver.MediaServerStore
+import com.teleteh.xplayer2.ui.mediaserver.MediaServerActivity
+import com.teleteh.xplayer2.ui.mediaserver.SignInHandle
+import com.teleteh.xplayer2.ui.mediaserver.showServerSignIn
 import com.teleteh.xplayer2.data.network.DlnaBrowser
 import com.teleteh.xplayer2.data.network.DlnaDiscovery
 import com.teleteh.xplayer2.data.network.Lan
@@ -96,6 +102,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
     private val navigation = FolderNavigation()
     private val discoveredDevices = mutableListOf<NetworkItem.DlnaDevice>()
     private val discoveredServers = mutableListOf<NetworkItem.SmbServer>()
+    private val discoveredMediaServers = mutableListOf<FoundServer>()
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -191,14 +198,19 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
                 return
             }
             // Not a recognized container → play as today (single VK/OK video, direct file, HLS, …).
-            val uri = normalizeToUri(raw)
-            if (uri == null) {
-                AppNotice.show(requireContext(), R.string.network_url_invalid, Toast.LENGTH_SHORT)
-                return
+            fun play() {
+                val uri = normalizeToUri(raw)
+                if (uri == null) {
+                    AppNotice.show(requireContext(), R.string.network_url_invalid, Toast.LENGTH_SHORT)
+                    return
+                }
+                val i = Intent(requireContext(), PlayerActivity::class.java)
+                i.data = uri
+                DisplayUtils.startOnBestDisplay(requireActivity(), i)
             }
-            val i = Intent(requireContext(), PlayerActivity::class.java)
-            i.data = uri
-            DisplayUtils.startOnBestDisplay(requireActivity(), i)
+            // The address of a server and nothing else may be a media server: it is asked first.
+            if (MediaServerDiscovery.typedAddresses(raw).isEmpty()) play()
+            else openTypedServer(raw, onNone = { play() }, onServer = { etUrl.setText("") })
         }
 
         btnOpen.setOnClickListener { tryOpen(etUrl.text?.toString()) }
@@ -359,6 +371,8 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
 
     override fun onStop() {
         super.onStop()
+        // Its answer would open a screen over whatever the user went to.
+        if (typedAsks > 0) cancelNavigation()
         releaseMulticast()
         // Nothing is searched for behind a film or with the app away; the next resume starts anew.
         smbSearch?.takeIf { it.isActive }?.let {
@@ -376,6 +390,11 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
             is NetworkItem.SmbServer -> browseSmb(SmbFolder(item.uri, name = item.name))
 
             is NetworkItem.SmbUp -> smbUp()
+
+            is NetworkItem.MediaServer -> {
+                cancelNavigation()
+                openMediaServer(item)
+            }
 
             is NetworkItem.SmbEntryItem -> {
                 if (item.isDirectory) {
@@ -410,6 +429,43 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
             }
 
             is NetworkItem.WebSource -> openWebSource(item)
+        }
+    }
+
+    /** A typed address is being asked whether it is a media server's. */
+    private var typedAsks = 0
+    private var signingIn: SignInHandle? = null
+
+    private fun openTypedServer(typed: String, onNone: () -> Unit, onServer: () -> Unit) {
+        AppNotice.show(requireContext(), R.string.network_connecting, Toast.LENGTH_SHORT)
+        // A navigation: Back and whatever is opened next give it up.
+        navigate {
+            typedAsks++
+            val server = try {
+                MediaServerDiscovery.askTyped(typed)
+            } finally {
+                typedAsks--
+            }
+            if (view == null) return@navigate
+            if (server == null) return@navigate onNone()
+            onServer()
+            val saved = MediaServerStore(requireContext()).find(server.id)
+            openMediaServer(NetworkItem.MediaServer(server, signedIn = saved != null, userName = saved?.userName.orEmpty()))
+        }
+    }
+
+    /** The library of a server, after its sign-in when there is none yet. */
+    private fun openMediaServer(item: NetworkItem.MediaServer) {
+        val context = requireContext()
+        if (item.signedIn) {
+            startActivity(MediaServerActivity.intentFor(context, item.server.id))
+            return
+        }
+        if (signingIn?.active() == true) return
+        signingIn = showServerSignIn(context, viewLifecycleOwner.lifecycleScope, item.server) { account ->
+            if (view == null) return@showServerSignIn
+            if (atSources()) rebuildInitialList()
+            startActivity(MediaServerActivity.intentFor(requireContext(), account.id))
         }
     }
 
@@ -708,6 +764,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
         lastDiscoveryAt = android.os.SystemClock.elapsedRealtime()
         val app = requireContext().applicationContext
         startSmbSearch(app)
+        startMediaServerSearch(app)
         if (discovering) return
         discovering = true
         readingDevices.incrementAndGet()
@@ -748,10 +805,28 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
         }
     }
 
+    private var mediaSearch: kotlinx.coroutines.Job? = null
+
+    /** Jellyfin, Emby and Plex servers answer for themselves, with their names. */
+    private fun startMediaServerSearch(app: Context) {
+        if (mediaSearch?.isActive == true) return
+        mediaSearch = viewLifecycleOwner.lifecycleScope.launch {
+            val lans = withContext(Dispatchers.IO) { Lan.all(app) }
+            val here = lans.map { it.key }.toSet()
+            if (discoveredMediaServers.removeAll { it.network !in here }) showDiscovered()
+            MediaServerDiscovery.discover(lans) { server ->
+                val at = discoveredMediaServers.indexOfFirst { it.id == server.id }
+                if (at < 0) discoveredMediaServers.add(server) else discoveredMediaServers[at] = server
+                showDiscovered()
+            }
+        }
+    }
+
     /** The local network has just been allowed: whatever was searched before could not find much. */
     fun searchAgain() {
         val owner = viewLifecycleOwnerLiveData.value ?: return
         smbSearch?.cancel()
+        mediaSearch?.cancel()
         smbDiscovery.forgetSweeps()
         owner.lifecycleScope.launch {
             while (discovering) delay(200)
@@ -773,6 +848,10 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
             is NetworkItem.SmbShare -> item.name to R.string.source_remove
             is NetworkItem.WebSource -> item.title to R.string.source_remove
             is NetworkItem.SmbServer -> item.name to R.string.smb_login_remove
+            is NetworkItem.MediaServer -> {
+                if (!item.signedIn) return
+                item.server.name to R.string.media_server_sign_out
+            }
             else -> return
         }
         com.teleteh.xplayer2.ui.Sbs3dDialog.builder(requireContext())
@@ -789,9 +868,19 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
             is NetworkItem.WebSource -> webSourceStore.remove(item.url)?.let { { webSourceStore.restore(it) } }
             is NetworkItem.SmbServer ->
                 smbStorage.forgetCredentials(item.host)?.let { { smbStorage.restoreCredentials(item.host, it) } }
+            is NetworkItem.MediaServer -> {
+                val store = MediaServerStore(requireContext())
+                store.remove(item.server.id)?.let { { store.save(it) } }
+            }
             else -> null
         } ?: return
-        val text = getString(if (item is NetworkItem.SmbServer) R.string.smb_login_forgotten else R.string.source_removed)
+        val text = getString(
+            when (item) {
+                is NetworkItem.SmbServer -> R.string.smb_login_forgotten
+                is NetworkItem.MediaServer -> R.string.media_server_signed_out_done
+                else -> R.string.source_removed
+            }
+        )
         val activity = requireActivity()
         // It may be the very source that is being opened.
         navigation.reset()
@@ -829,6 +918,12 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
             it.copy(hasLogin = it.host !in sharedHosts && !smbStorage.credentialsFor(it.host).isGuest)
         }
         items.addAll(discoveredDevices)
+        val signedIn = MediaServerStore(requireContext()).all()
+        signedIn.mapTo(items) {
+            NetworkItem.MediaServer(FoundServer(it.kind, it.id, it.name, it.address), signedIn = true, userName = it.userName)
+        }
+        discoveredMediaServers.filter { found -> signedIn.none { it.id == found.id } }
+            .mapTo(items) { NetworkItem.MediaServer(it, signedIn = false) }
         items.addAll(webSourceStore.getAll())
     }
 

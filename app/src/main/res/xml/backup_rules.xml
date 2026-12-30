@@ -4,6 +4,9 @@
     <!-- Secrets: SMB passwords, and the PC Link identity and pairings, whose Keystore key does not
          travel with a backup (a restored copy would be unreadable and force a re-pair). -->
     <exclude domain="sharedpref" path="smb_credentials.xml" />
+    <!-- Sign-in tokens of media servers, and the id this phone signs in under. -->
+    <exclude domain="sharedpref" path="media_servers.xml" />
+    <exclude domain="sharedpref" path="media_client.xml" />
     <exclude domain="sharedpref" path="pc_link_identity.xml" />
     <exclude domain="sharedpref" path="pc_link_pairings.xml" />
     <!-- Of this phone: another one may hand the sensors over differently. -->
