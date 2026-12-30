@@ -20,6 +20,8 @@ class ScrubTest {
     fun `paths, names and addresses are removed`() {
         clean("/storage/emulated/0/Movies/My Home Video (2020).mkv: open failed: ENOENT (No such file)", "Movies", "Home", "Video")
         clean("open /sdcard/Download/secret film.srt", "secret", "film")
+        clean("No subtitles in Birthday of Ann.smi", "Birthday", "Ann")
+        clean("ftp://ann:pass@nas/Private/x failed: 550", "ann", "pass", "Private")
         clean("Cannot read content://media/external/video/media/42", "media/external")
         clean("bad address https://user:pass@nas.example.com:8080/films/a.mp4?t=1", "nas.example", "pass", "films")
         clean("smb://192.168.1.10/share/Private/x.avi failed", "192.168", "Private")

@@ -14,7 +14,7 @@ object Scrub {
 
     /** A bare file name may have spaces, so the whole line goes. */
     private val FILE_NAME = Regex(
-        """\.(?:mkv|mp4|m4v|mov|avi|ts|m2ts|mts|webm|flv|wmv|mpg|mpeg|3gp|iso|m3u8|mpd|mp3|m4a|flac|vob|ogv|ogm|ogg|wav|m3u|rmvb|srt|ass|ssa|vtt|sub)\b""",
+        """\.(?:mkv|mp4|m4v|mov|avi|ts|m2ts|mts|webm|flv|wmv|mpg|mpeg|3gp|iso|m3u8|mpd|mp3|m4a|flac|vob|ogv|ogm|ogg|wav|m3u|rmvb|srt|ass|ssa|vtt|sub|smi|sami)\b""",
         RegexOption.IGNORE_CASE
     )
     private val HOST = listOf(

@@ -10,6 +10,7 @@ import androidx.media3.datasource.DefaultDataSource
 import com.teleteh.xplayer2.data.MatroskaCover
 import com.teleteh.xplayer2.data.PictureBeside
 import com.teleteh.xplayer2.data.PosterStore
+import com.teleteh.xplayer2.data.network.ServerFolder
 import com.teleteh.xplayer2.data.network.SmbClient
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -31,11 +32,10 @@ internal class CoverSearch(private val app: Context, private val film: Uri, priv
     }
 
     private fun beside(): ByteArray? {
-        if (!film.scheme.equals("smb", ignoreCase = true)) return null
-        val uri = film.toString()
-        val name = PictureBeside.pick(uri.substringAfterLast('/'), SmbClient(app).namesBeside(uri), ::isVideo) ?: return null
+        val folder = ServerFolder.of(app, film) ?: return null
+        val name = PictureBeside.pick(folder.film, folder.names, ::isVideo) ?: return null
         val most = MatroskaCover.MAX_COVER_BYTES
-        return readFile(Uri.parse(SmbClient.beside(uri, name)), 0, most + 1).takeIf { it.size in 1..most }
+        return readFile(Uri.parse(folder.address(name)), 0, most + 1).takeIf { it.size in 1..most }
     }
 
     private fun isVideo(name: String) =

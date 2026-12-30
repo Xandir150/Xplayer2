@@ -153,6 +153,8 @@ dependencies {
     implementation("eu.agno3.jcifs:jcifs-ng:2.1.10")
     implementation("org.bouncycastle:bcprov-jdk18on:1.78.1")
     implementation("org.slf4j:slf4j-nop:1.7.36")
+    // FTP servers, see data/network/FtpClient.
+    implementation("commons-net:commons-net:3.13.0")
     implementation(libs.coil.network.okhttp)
     // Media3 FFmpeg audio decoder: Google never publishes this module, so it's an AAR built once
     // from the external/media3 checkout at the SAME media3 version (BUILDING.md). It's pure

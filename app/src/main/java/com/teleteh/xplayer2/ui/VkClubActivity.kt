@@ -1,6 +1,7 @@
 package com.teleteh.xplayer2.ui
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -24,6 +25,7 @@ import com.teleteh.xplayer2.R
 import com.teleteh.xplayer2.data.network.WebSourceStore
 import com.teleteh.xplayer2.data.network.WebSourceType
 import com.teleteh.xplayer2.player.InternalLaunch
+import com.teleteh.xplayer2.player.PlayQueue
 import com.teleteh.xplayer2.player.PlayerActivity
 import com.teleteh.xplayer2.ui.glasses.HeadMenu
 import com.teleteh.xplayer2.ui.glasses.VideoListPage
@@ -120,7 +122,11 @@ class VkClubActivity : AppCompatActivity() {
         }
     }
 
+    /** The videos on the screen, in its order: the player's previous and next. */
+    private var videos: List<VideoStreamExtractor.VkVideoItem> = emptyList()
+
     private fun showItems(items: List<VideoStreamExtractor.VkVideoItem>) {
+        videos = items
         adapter.submit(items)
         // The search may have been typed before the videos were there.
         if (items.isEmpty()) message.show(R.string.vk_club_empty) else message.showSearch(adapter.itemCount == 0)
@@ -145,16 +151,10 @@ class VkClubActivity : AppCompatActivity() {
     }
 
     private fun openVideo(item: VideoStreamExtractor.VkVideoItem) {
-        startActivity(Intent(this, PlayerActivity::class.java).apply {
-            action = Intent.ACTION_VIEW
-            data = Uri.parse(item.url)
-            putExtra(PlayerActivity.EXTRA_TITLE, item.title)
-            putExtra(PlayerActivity.EXTRA_FROM_LIST, true)
-            item.thumbnailUrl?.let {
-                InternalLaunch.mark(this)   // the player fetches a poster only when we ask
-                putExtra(PlayerActivity.EXTRA_POSTER_URL, it)
-            }
-        })
+        val intent = playerIntent(this, item)
+        PlayQueue.around(videos, item, { it.title }) { context, other -> playerIntent(context, other) }
+            ?.let { PlayQueue.attach(intent, it) }
+        startActivity(intent)
     }
 
     // --- disk cache (cacheDir/vkclub_<owner>_<filter>.json, 10-min TTL gated by file mtime) ---
@@ -240,6 +240,19 @@ class VkClubActivity : AppCompatActivity() {
     }
 
     companion object {
+        /** Not of this screen: the queue keeps it after the screen is gone. */
+        private fun playerIntent(context: Context, item: VideoStreamExtractor.VkVideoItem) =
+            Intent(context, PlayerActivity::class.java).apply {
+                action = Intent.ACTION_VIEW
+                data = Uri.parse(item.url)
+                putExtra(PlayerActivity.EXTRA_TITLE, item.title)
+                putExtra(PlayerActivity.EXTRA_FROM_LIST, true)
+                item.thumbnailUrl?.let {
+                    InternalLaunch.mark(this)   // the player fetches a poster only when we ask
+                    putExtra(PlayerActivity.EXTRA_POSTER_URL, it)
+                }
+            }
+
         const val EXTRA_OWNER_ID = "vk_owner_id"
         const val EXTRA_PLAYLIST_ID = "vk_playlist_id"
         // Original Sources URL to refresh once the real community name is known (set by the classifier).

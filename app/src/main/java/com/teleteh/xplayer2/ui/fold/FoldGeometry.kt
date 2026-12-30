@@ -8,8 +8,8 @@ internal object FoldGeometry {
     }
     data class Panes(val first: Box, val second: Box)
 
-    fun transportGap(span: Int, buttons: Int, maxGap: Int): Int =
-        ((span - buttons) / 2).coerceIn(0, maxGap)
+    fun transportGap(span: Int, buttons: Int, maxGap: Int, gaps: Int = 2): Int =
+        ((span - buttons) / gaps).coerceIn(0, maxGap)
 
     // When the keyboard leaves only a sliver past the hinge, put the whole UI
     // in the remaining pane. Do not regain space by spanning the obstruction.

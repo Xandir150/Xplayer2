@@ -2,6 +2,7 @@ package com.teleteh.xplayer2.data.network
 
 import android.content.Context
 import android.net.Uri
+import com.teleteh.xplayer2.data.NaturalOrder
 import jcifs.CIFSContext
 import jcifs.config.PropertyConfiguration
 import jcifs.context.BaseContext
@@ -42,7 +43,7 @@ class SmbClient(context: Context) {
                             size = if (isDir) 0 else runCatching { f.length() }.getOrDefault(0)
                         )
                     }
-                    .sortedWith(compareByDescending<SmbEntry> { it.isDirectory }.thenBy { it.name.lowercase() })
+                    .sortedWith(compareByDescending<SmbEntry> { it.isDirectory }.thenBy(NaturalOrder) { it.name })
             }
         } catch (e: SmbAuthException) {
             throw SmbLoginRequired(host, e)

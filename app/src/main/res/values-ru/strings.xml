@@ -425,7 +425,7 @@
     <string name="smb_guest">Гость</string>
     <string name="smb_with_password">С паролем</string>
     <string name="smb_username">Имя пользователя</string>
-    <string name="smb_address_error">Введите адрес вида smb://server/share</string>
+    <string name="smb_address_error">Введите адрес вида smb://server/share или ftp://server/folder</string>
     <string name="smb_username_error">Введите имя пользователя</string>
     <string name="pclink_online">В сети</string>
     <string name="pclink_looking">Ищу…</string>
@@ -436,4 +436,8 @@
     <string name="source_removed">Убрано</string>
     <string name="pclink_last_connected">Последнее подключение: %s</string>
     <string name="pclink_just_now">Только что</string>
+    <string name="subtitle_open_file">Открыть файл…</string>
+    <string name="subtitle_open_failed">В этом файле нет субтитров</string>
+    <string name="player_previous_film">Предыдущее видео</string>
+    <string name="player_next_film">Следующее видео</string>
 </resources>

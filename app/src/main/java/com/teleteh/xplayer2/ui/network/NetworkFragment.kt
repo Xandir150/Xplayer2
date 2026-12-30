@@ -1,5 +1,6 @@
 package com.teleteh.xplayer2.ui.network
 
+import com.teleteh.xplayer2.player.PlayQueue
 import com.teleteh.xplayer2.ui.SbsFieldEntry
 import com.teleteh.xplayer2.ui.util.AppNotice
 import android.content.Context
@@ -33,6 +34,8 @@ import com.teleteh.xplayer2.data.network.Lan
 import com.teleteh.xplayer2.data.network.LocalNetworkAccess
 import com.teleteh.xplayer2.data.network.NetworkItem
 import com.teleteh.xplayer2.data.network.ServerReach
+import com.teleteh.xplayer2.data.network.FtpAddress
+import com.teleteh.xplayer2.data.network.FtpClient
 import com.teleteh.xplayer2.data.network.SmbClient
 import com.teleteh.xplayer2.data.network.SmbCredentials
 import com.teleteh.xplayer2.data.network.SmbDiscovery
@@ -89,6 +92,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
     /** The names of the open folder and of those above it, as long as [dlnaBackStack]. */
     private val dlnaFolders = ArrayDeque<String>()
     private val smbClient by lazy { SmbClient(requireContext()) }
+    private val ftpClient by lazy { FtpClient(requireContext()) }
     private val navigation = FolderNavigation()
     private val discoveredDevices = mutableListOf<NetworkItem.DlnaDevice>()
     private val discoveredServers = mutableListOf<NetworkItem.SmbServer>()
@@ -172,6 +176,11 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
             // in their browser AND remembered as a Sources row; single videos / direct links play as
             // before. (YaDisk folder-vs-file is settled inside CloudFolderActivity, which saves a folder only.)
             cancelNavigation()
+            if (raw.startsWith("ftp://", ignoreCase = true)) {
+                if (openFtp(raw)) etUrl.setText("")
+                else AppNotice.show(requireContext(), R.string.network_url_invalid, Toast.LENGTH_SHORT)
+                return
+            }
             val kind = WebSourceClassifier.classify(raw)
             val intent = WebSourceClassifier.openIntent(requireContext(), raw, kind)
             if (intent != null) {
@@ -397,7 +406,7 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
 
             is NetworkItem.DlnaMedia -> {
                 // Play media url with better title from DIDL metadata
-                playMediaUrl(item.url, item.title, item.artUrl)
+                playMediaUrl(item.url, item.title, item.artUrl, queueAround(item))
             }
 
             is NetworkItem.WebSource -> openWebSource(item)
@@ -568,6 +577,8 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
             R.string.network_smb_password to (text or InputType.TYPE_TEXT_VARIATION_PASSWORD),
             R.string.network_smb_domain to name,
         )
+        // FTP knows no domain.
+        if (host.startsWith("ftp://")) f[2].visibility = View.GONE
         val saved = smbStorage.credentialsFor(host)
         f[0].setText(saved.user)
         f[2].setText(saved.domain)
@@ -592,6 +603,33 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
         reply.invokeOnCancellation { dialog.dismiss() }
     }
 
+    /** A typed `ftp://` address: a film is played, a folder is opened. False when it is neither. */
+    private fun openFtp(typed: String): Boolean {
+        val at = FtpAddress.parse(typed) ?: return false
+        // The login stays on the phone, not in the address that goes to the player and the history.
+        at.user?.let { user ->
+            // An address with a name and no password does not take away the password kept for it.
+            if (at.password.isNotEmpty() || smbStorage.credentialsFor(at.key).user != user) {
+                smbStorage.saveCredentials(at.key, SmbCredentials(user, at.password))
+            }
+        }
+        val name = at.path.lastOrNull()
+        val plain = at.copy(user = null, password = "")
+        if (name != null && !typed.endsWith("/") && SmbClient.isMedia(name)) {
+            playMediaUrl(plain.uri(), FtpAddress.display(name, java.util.Locale.getDefault().toLanguageTag()))
+        } else {
+            // A server is typed in once: its folder stays among the sources.
+            val folder = plain.uri(folder = true)
+            val saved = smbStorage.getAll()
+            if (saved.none { it.uri.trimEnd('/') == folder.trimEnd('/') }) {
+                smbStorage.addOrUpdate(shareName("", folder, saved), folder)
+                reloadShares()
+            }
+            browseSmb(SmbFolder(folder))
+        }
+        return true
+    }
+
     /** [up]: [target] is the parent. If it doesn't open, the folder is left anyway, for the sources. */
     private fun browseSmb(target: SmbFolder, up: Boolean = false) {
         val left = if (up) navigation.smb?.uri else null
@@ -601,7 +639,8 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
                 val loaded = navigation.loadSmb(target, ::promptSmbLogin) { uri ->
                     withContext(Dispatchers.IO) {
                         val result = mutableListOf<NetworkItem>(NetworkItem.SmbUp(target.name ?: folderName(uri)))
-                        smbClient.list(uri).filter { it.isDirectory || SmbClient.isMedia(it.name) }
+                        val files = if (FtpAddress.parse(uri) != null) ftpClient.list(uri) else smbClient.list(uri)
+                        files.filter { it.isDirectory || SmbClient.isMedia(it.name) }
                             .mapTo(result) { NetworkItem.SmbEntryItem(it.name, it.uri, it.isDirectory, it.size) }
                         result
                     }
@@ -939,19 +978,22 @@ class NetworkFragment : Fragment(R.layout.fragment_network) {
         }
     }
 
-    private fun playMediaUrl(url: String, title: String? = null, posterUrl: String? = null) {
+    /** The films, or for a sound file the sounds, of the DLNA folder on the screen. */
+    private fun queueAround(picked: NetworkItem.DlnaMedia): PlayQueue? {
+        fun audio(item: NetworkItem.DlnaMedia) = item.mime.orEmpty().startsWith("audio")
+        val alike = items.filterIsInstance<NetworkItem.DlnaMedia>().filter { audio(it) == audio(picked) }
+        return PlayQueue.around(alike, picked, { it.title }) { context, item ->
+            mediaIntent(context, item.url, item.title, item.artUrl)
+        }
+    }
+
+    private fun playMediaUrl(
+        url: String, title: String? = null, posterUrl: String? = null, queue: PlayQueue? = null,
+    ) {
         cancelNavigation()
         try {
-            val uri = Uri.parse(url)
-            val i = Intent(requireContext(), PlayerActivity::class.java)
-            i.data = uri
-            if (!title.isNullOrBlank()) {
-                i.putExtra(PlayerActivity.EXTRA_TITLE, title)
-            }
-            if (posterUrl != null) {
-                InternalLaunch.mark(i)   // the player fetches a poster only when we ask
-                i.putExtra(PlayerActivity.EXTRA_POSTER_URL, posterUrl)
-            }
+            val i = mediaIntent(requireContext(), url, title, posterUrl)
+            queue?.let { PlayQueue.attach(i, it) }
             DisplayUtils.startOnBestDisplay(requireActivity(), i)
         } catch (e: Exception) {
             HeadMenu.tell(requireContext(), getString(R.string.network_open_failed, e.message))
@@ -1086,4 +1128,15 @@ internal fun formField(context: Context, @StringRes hint: Int, type: Int): EditT
         val font = typeface
         inputType = type
         typeface = font // a password brings a font of its own, for the hint too
+    }
+
+/** Not of the screen: the player's queue keeps it after the screen is gone. */
+private fun mediaIntent(context: Context, url: String, title: String?, posterUrl: String?): Intent =
+    Intent(context, PlayerActivity::class.java).apply {
+        data = Uri.parse(url)
+        if (!title.isNullOrBlank()) putExtra(PlayerActivity.EXTRA_TITLE, title)
+        if (posterUrl != null) {
+            InternalLaunch.mark(this)   // the player fetches a poster only when we ask
+            putExtra(PlayerActivity.EXTRA_POSTER_URL, posterUrl)
+        }
     }

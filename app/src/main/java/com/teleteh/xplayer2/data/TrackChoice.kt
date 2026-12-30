@@ -25,6 +25,7 @@ data class TrackChoice(
 
     /** The place in [tracks] of the track that was picked, or of its nearest kin; null for none. */
     fun findIn(tracks: List<TrackChoice>): Int? {
+        if (mime == OFF.mime) return null
         val spoken = tracks.filter { same(it.language, language) }
         val named = spoken.filter { same(it.label, label) }
         val candidates = when {
@@ -46,6 +47,9 @@ data class TrackChoice(
     }
 
     companion object {
+        /** The user turned subtitles off for this film: no track, whatever it has. */
+        val OFF = TrackChoice(language = null, label = null, mime = "off", channels = -1, index = -1)
+
         fun fromJson(json: JSONObject?): TrackChoice? = json?.let {
             TrackChoice(
                 language = it.optString("lang", "").ifBlank { null },

@@ -401,7 +401,7 @@
     <string name="smb_guest">Misafir</string>
     <string name="smb_with_password">Parolayla</string>
     <string name="smb_username">Kullanıcı adı</string>
-    <string name="smb_address_error">smb://server/share biçiminde bir adres girin</string>
+    <string name="smb_address_error">smb://server/share veya ftp://server/folder biçiminde bir adres girin</string>
     <string name="smb_username_error">Kullanıcı adı girin</string>
     <string name="pclink_online">Çevrimiçi</string>
     <string name="pclink_looking">Aranıyor…</string>
@@ -412,4 +412,8 @@
     <string name="source_removed">Kaldırıldı</string>
     <string name="pclink_last_connected">Son bağlantı: %s</string>
     <string name="pclink_just_now">Az önce</string>
+    <string name="subtitle_open_file">Dosya aç…</string>
+    <string name="subtitle_open_failed">Bu dosyada altyazı bulunamadı</string>
+    <string name="player_previous_film">Önceki video</string>
+    <string name="player_next_film">Sonraki video</string>
 </resources>

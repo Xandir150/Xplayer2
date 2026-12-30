@@ -13,6 +13,7 @@ import android.widget.TextView
 import androidx.core.widget.doAfterTextChanged
 import com.google.android.material.button.MaterialButton
 import com.teleteh.xplayer2.R
+import com.teleteh.xplayer2.data.network.FtpAddress
 import com.teleteh.xplayer2.data.network.NetworkItem
 import com.teleteh.xplayer2.data.network.SmbCredentials
 import com.teleteh.xplayer2.data.network.SmbStorage
@@ -20,11 +21,13 @@ import com.teleteh.xplayer2.ui.Sbs3dDialog
 import com.teleteh.xplayer2.ui.util.Typing
 
 /**
- * A typed address of a network folder as the app keeps it (`smb://server/share`), or null when it
- * names no server. The scheme may be left out, and the backslashes of Windows are accepted.
+ * A typed address of a network folder as the app keeps it (`smb://server/share`, or
+ * `ftp://server/folder`), or null when it names no server. The scheme of SMB may be left out, and
+ * the backslashes of Windows are accepted. A login typed into an FTP address is not kept in it.
  */
 internal fun smbAddress(typed: String): String? {
     var rest = typed.trim().replace('\\', '/')
+    if (rest.startsWith("ftp://", ignoreCase = true)) return FtpAddress.parse(rest)?.copy(user = null, password = "")?.uri()
     val scheme = rest.indexOf("://")
     if (scheme >= 0) {
         if (!rest.substring(0, scheme).equals("smb", ignoreCase = true)) return null
@@ -42,10 +45,16 @@ internal fun smbAddress(typed: String): String? {
  * name that another address already has gets a number: else the new folder would replace it.
  */
 internal fun shareName(typed: String, address: String, saved: List<NetworkItem.SmbShare>): String {
+    val ftp = FtpAddress.parse(address)
     val path = address.removePrefix("smb://").trimEnd('/')
     val own = typed.trim().ifEmpty {
-        path.substringAfter('/', "").substringAfterLast('/')
-            .ifEmpty { path.substringBefore('/').substringAfterLast('@') }
+        if (ftp != null) {
+            ftp.path.lastOrNull()?.let { FtpAddress.display(it, java.util.Locale.getDefault().toLanguageTag()) }
+                ?: ftp.host
+        } else {
+            path.substringAfter('/', "").substringAfterLast('/')
+                .ifEmpty { path.substringBefore('/').substringAfterLast('@') }
+        }
     }
     var candidate = own
     var number = 2
@@ -150,9 +159,15 @@ internal fun showAddShare(context: Context, storage: SmbStorage, added: (address
 
     // The complaint is about what was typed: it goes as soon as that changes.
     for (field in listOf(address, user)) field.doAfterTextChanged { error.visibility = View.GONE }
+    // FTP knows no domain.
+    address.doAfterTextChanged {
+        domain.visibility =
+            if (it?.trim()?.startsWith("ftp:", ignoreCase = true) == true) View.GONE else View.VISIBLE
+    }
 
     fun submit() {
         val uri = smbAddress(address.text.toString()) ?: return refuse(R.string.smb_address_error, address)
+        val inAddress = FtpAddress.parse(address.text.toString().trim())?.takeIf { it.user != null }
         val account = user.text.toString().trim()
         if (signsIn && account.isEmpty()) return refuse(R.string.smb_username_error, user)
         storage.addOrUpdate(shareName(name.text.toString(), uri, storage.getAll()), uri)
@@ -161,6 +176,8 @@ internal fun showAddShare(context: Context, storage: SmbStorage, added: (address
             storage.saveCredentials(
                 host, SmbCredentials(account, password.text.toString(), domain.text.toString().trim())
             )
+        } else if (inAddress != null && host != null) {
+            storage.saveCredentials(host, SmbCredentials(inAddress.user.orEmpty(), inAddress.password))
         }
         dialog.cancel()
         added(uri)

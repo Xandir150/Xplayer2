@@ -52,6 +52,7 @@ class DiagnosticsTest {
     fun `a film's source says the kind of place, never the place`() {
         assertEquals("file", Diagnostics.filmSource(SourceType.LOCAL, "content", false))
         assertEquals("smb", Diagnostics.filmSource(SourceType.NETWORK, "smb", true))
+        assertEquals("ftp", Diagnostics.filmSource(SourceType.NETWORK, "FTP", true))
         assertEquals("home_network", Diagnostics.filmSource(SourceType.NETWORK, "http", true))
         assertEquals("web", Diagnostics.filmSource(SourceType.NETWORK, "https", false))
         assertEquals("youtube", Diagnostics.filmSource(SourceType.YOUTUBE, "https", false))

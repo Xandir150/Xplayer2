@@ -439,7 +439,7 @@
     <string name="smb_guest">Guest</string>
     <string name="smb_with_password">With password</string>
     <string name="smb_username">Username</string>
-    <string name="smb_address_error">Enter an address like smb://server/share</string>
+    <string name="smb_address_error">Enter an address like smb://server/share or ftp://server/folder</string>
     <string name="smb_username_error">Enter a username</string>
     <string name="pclink_online">Online</string>
     <string name="pclink_looking">Searching…</string>
@@ -453,4 +453,8 @@
     <string name="source_removed">Removed</string>
     <string name="pclink_last_connected">Last connected: %s</string>
     <string name="pclink_just_now">Just now</string>
+    <string name="subtitle_open_file">Open a file…</string>
+    <string name="subtitle_open_failed">No subtitles found in this file</string>
+    <string name="player_previous_film">Previous video</string>
+    <string name="player_next_film">Next video</string>
 </resources>

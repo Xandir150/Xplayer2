@@ -28,7 +28,7 @@ object NetworkBuffer {
     fun isHome(scheme: String?, host: String?): Boolean =
         when (scheme?.lowercase()) {
             "smb" -> true
-            "http", "https" -> isHomeHost(host)
+            "http", "https", "ftp" -> isHomeHost(host)
             // content://media/… is on the device, though "media" could be the name of a server.
             else -> false
         }

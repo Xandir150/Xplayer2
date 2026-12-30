@@ -123,6 +123,7 @@ internal object ServerReach {
         port > 0 -> listOf(port)
         scheme.equals("smb", ignoreCase = true) -> listOf(445, 139)
         scheme.equals("https", ignoreCase = true) -> listOf(443)
+        scheme.equals("ftp", ignoreCase = true) -> listOf(FtpAddress.PORT)
         else -> listOf(80)
     }
 }

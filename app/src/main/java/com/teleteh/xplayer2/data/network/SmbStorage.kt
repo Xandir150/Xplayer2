@@ -10,6 +10,7 @@ data class SmbCredentials(val user: String = "", val password: String = "", val 
     val isGuest: Boolean get() = user.isBlank()
 }
 
+/** The saved folders of file servers, SMB and FTP, and their logins. */
 class SmbStorage(context: Context) {
     private val prefs: SharedPreferences =
         context.getSharedPreferences("smb_shares", Context.MODE_PRIVATE)
@@ -75,7 +76,11 @@ class SmbStorage(context: Context) {
     }
 
     companion object {
+        /**
+         * What the login of the server of [uri] is saved under: its name for SMB, and for FTP, which
+         * may have another login on the same machine, [FtpAddress.key].
+         */
         fun hostOf(uri: String): String? =
-            android.net.Uri.parse(uri).host?.lowercase()
+            FtpAddress.parse(uri)?.key ?: android.net.Uri.parse(uri).host?.lowercase()
     }
 }

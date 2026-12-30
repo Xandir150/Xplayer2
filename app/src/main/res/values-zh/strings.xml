@@ -415,7 +415,7 @@
     <string name="smb_guest">访客</string>
     <string name="smb_with_password">使用密码</string>
     <string name="smb_username">用户名</string>
-    <string name="smb_address_error">请输入类似 smb://server/share 的地址</string>
+    <string name="smb_address_error">请输入类似 smb://server/share 或 ftp://server/folder 的地址</string>
     <string name="smb_username_error">请输入用户名</string>
     <string name="pclink_online">在线</string>
     <string name="pclink_looking">搜索中…</string>
@@ -426,4 +426,8 @@
     <string name="source_removed">已移除</string>
     <string name="pclink_last_connected">上次连接：%s</string>
     <string name="pclink_just_now">刚刚</string>
+    <string name="subtitle_open_file">打开文件…</string>
+    <string name="subtitle_open_failed">此文件中没有字幕</string>
+    <string name="player_previous_film">上一个视频</string>
+    <string name="player_next_film">下一个视频</string>
 </resources>

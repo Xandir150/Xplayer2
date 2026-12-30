@@ -8,6 +8,7 @@ import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
+import com.teleteh.xplayer2.data.network.FtpClient
 import com.teleteh.xplayer2.data.network.SmbClient
 import jcifs.SmbRandomAccess
 import jcifs.smb.SmbFile
@@ -91,28 +92,39 @@ class SmbDataSource(private val client: SmbClient) : BaseDataSource(/* isNetwork
     }
 }
 
-/** Sends `smb://` URIs to [SmbDataSource] and everything else to [fallback]. */
+/** Sends `smb://` URIs to [SmbDataSource], `ftp://` ones to [FtpDataSource], everything else to [fallback]. */
 @UnstableApi
 class SmbAwareDataSourceFactory(
     context: Context,
     private val fallback: DataSource.Factory
 ) : DataSource.Factory {
     private val client = SmbClient(context)
+    private val ftpClient = FtpClient(context)
 
-    override fun createDataSource(): DataSource = Switching(SmbDataSource(client), fallback.createDataSource())
+    override fun createDataSource(): DataSource =
+        Switching(SmbDataSource(client), FtpDataSource(ftpClient), fallback.createDataSource())
 
-    private class Switching(private val smb: DataSource, private val other: DataSource) : DataSource {
+    private class Switching(
+        private val smb: DataSource,
+        private val ftp: DataSource,
+        private val other: DataSource,
+    ) : DataSource {
         private var active: DataSource? = null
         private val listeners = ArrayList<TransferListener>()
 
         override fun addTransferListener(l: TransferListener) {
             listeners += l
             smb.addTransferListener(l)
+            ftp.addTransferListener(l)
             other.addTransferListener(l)
         }
 
         override fun open(dataSpec: DataSpec): Long {
-            val d = if (dataSpec.uri.scheme.equals("smb", ignoreCase = true)) smb else other
+            val d = when (dataSpec.uri.scheme?.lowercase()) {
+                "smb" -> smb
+                "ftp" -> ftp
+                else -> other
+            }
             active = d
             return d.open(dataSpec)
         }

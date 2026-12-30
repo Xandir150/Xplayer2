@@ -159,6 +159,18 @@
                         android:layout_height="match_parent">
 
                         <ImageButton
+                            android:id="@+id/btnPrevious"
+                            android:layout_width="44dp"
+                            android:layout_height="44dp"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:src="@drawable/ic_skip_previous_24"
+                            app:tint="@color/rc_on_surface"
+                            android:padding="8dp"
+                            android:scaleType="fitCenter"
+                            android:visibility="gone"
+                            android:contentDescription="@string/player_previous_film" />
+
+                        <ImageButton
                             android:id="@+id/btnRewind"
                             android:layout_width="48dp"
                             android:layout_height="48dp"
@@ -190,6 +202,18 @@
                             android:padding="8dp"
                             android:scaleType="fitCenter"
                             android:contentDescription="@string/player_forward" />
+
+                        <ImageButton
+                            android:id="@+id/btnNext"
+                            android:layout_width="44dp"
+                            android:layout_height="44dp"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:src="@drawable/ic_skip_next_24"
+                            app:tint="@color/rc_on_surface"
+                            android:padding="8dp"
+                            android:scaleType="fitCenter"
+                            android:visibility="gone"
+                            android:contentDescription="@string/player_next_film" />
                     </com.teleteh.xplayer2.ui.fold.TransportLayout>
                 </FrameLayout>
 

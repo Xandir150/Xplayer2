@@ -49,3 +49,6 @@
     public static int d(...);
     public static int i(...);
 }
+
+# FTP: the parsers of folder listings are picked by name for some server systems.
+-keep class org.apache.commons.net.ftp.parser.** { <init>(...); }
