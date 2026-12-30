@@ -22,7 +22,8 @@ class PosterLookupTest {
         val files = PosterFiles(File(folder.root, "posters"))
         val io = Queue()
         val net = Queue()
-        val lookup = PosterLookup(io, net, io::drain)
+        var awaitFiles: () -> Unit = io::drain
+        val lookup = PosterLookup(io, net) { awaitFiles() }
         fun put(key: String, picture: String) =
             assertTrue(files.write(files.poster(key)) { it.write(picture.toByteArray()); true })
         fun text(key: String) = files.find(key)?.readText()
@@ -76,12 +77,67 @@ class PosterLookupTest {
         assertEquals("new", f.text("a"))
     }
 
-    @Test fun supersededFilmDoesNotHoldUpTheNewFilmWithStaleFileWork() {
+    @Test fun aSearchThatStartsAfterThePruneWasAskedIsRetiredToo() {
         val f = Fixture()
-        f.look("a") { f.look("b") { "new" }; "old" }
+        f.look("a") { "old" }
+        f.prune(emptyList())
+        f.awaitFiles = {}   // its turn at the files came before the prune's
+        f.net.one()
         f.drain()
         assertNull(f.text("a"))
-        assertEquals("new", f.text("b"))
+    }
+
+    @Test fun aPosterFoundWhileAnotherFilmWasOpenedIsKept() {
+        val f = Fixture()
+        f.look("a") { f.look("b") { "of b" }; "of a" }
+        f.drain()
+        assertEquals("of a", f.text("a"))
+        assertEquals("of b", f.text("b"))
+
+        // Opened after the search but before the picture was written, and the same through the
+        // film's own named picture.
+        f.look("c", named = { "of c" }) { error("fallback not needed") }
+        f.net.one()
+        f.look("d") { "of d" }
+        f.drain()
+        assertEquals("of c", f.text("c"))
+        assertEquals("of d", f.text("d"))
+    }
+
+    @Test fun aFilmOpenedAgainDuringItsSearchKeepsItsPosterThoughAnotherFollows() {
+        val f = Fixture()
+        f.look("a") { f.look("a") { "newer" }; f.look("b") { "of b" }; "old" }
+        f.drain()
+        assertEquals("newer", f.text("a"))
+        assertEquals("of b", f.text("b"))
+    }
+
+    @Test fun aMissFoundWhileAnotherFilmWasOpenedIsRemembered() {
+        val f = Fixture()
+        var searches = 0
+        f.look("a") { searches++; f.look("b") { "of b" }; null }
+        f.drain()
+        f.look("a") { searches++; "unexpected" }
+        f.drain()
+        assertEquals(1, searches)
+    }
+
+    @Test fun nothingIsWrittenForAFilmRemovedOrMovedAfterAnotherWasOpened() {
+        val f = Fixture()
+        f.look("a") { f.look("x") { null }; f.delete("a"); f.io.drain(); "old" }
+        f.drain()
+        assertNull(f.text("a"))
+
+        f.look("b") { f.look("x") { null }; "old" }
+        f.net.one()
+        f.move("b", "c")
+        f.drain()
+        assertNull(f.text("b"))
+        assertNull(f.text("c"))
+
+        f.look("d") { f.look("x") { null }; f.prune(listOf("x")); f.io.drain(); "old" }
+        f.drain()
+        assertNull(f.text("d"))
     }
 
     @Test fun queuedSearchForAnEarlierFilmDoesNotEvenStart() {
