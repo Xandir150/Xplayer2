@@ -153,6 +153,18 @@ class DepthTimelineTest {
         assertFalse(view.canDraw(200))
     }
 
+    @Test fun aNewPictureWithTheStampOfTheOldOneDoesNotTakeItsMap() {
+        producer.release(100)
+        val old = requireNotNull(view.picture(100, true))
+        assertTrue(view.shouldCapture(old, true, pace, 1, 100))
+        view.uploaded(old)
+        assertTrue(view.canDraw(100))
+        producer.discontinuity()
+        assertTrue(view.canDraw(100)) // the old picture is still on the screen
+        producer.release(100) // the picture of the new place, with the same stamp
+        assertFalse(view.canDraw(100))
+    }
+
     @Test fun aStampNobodySentDropsTheOldMap() {
         producer.release(100)
         val old = requireNotNull(view.picture(100, true))

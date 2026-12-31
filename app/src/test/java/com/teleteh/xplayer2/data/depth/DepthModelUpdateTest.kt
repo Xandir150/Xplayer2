@@ -169,6 +169,10 @@ class DepthModelUpdateTest {
         val server = Server(sameSize).apply { served = old }
         assertEquals(DepthModelUpdate.Result.Failed, server.update())
         server.served = null
+        // Not at the next start: the large file is not fetched again for a day.
+        assertEquals(DepthModelUpdate.Result.UpToDate, server.update())
+        assertEquals(1, server.downloads)
+        server.now += 24L * 60 * 60 * 1000
         assertEquals(DepthModelUpdate.Result.Updated, server.update())
         assertArrayEquals(sameSize, server.target.readBytes())
     }
@@ -179,6 +183,13 @@ class DepthModelUpdateTest {
         assertNull(server.rejected)
         assertArrayEquals(old, server.target.readBytes())
         assertEquals(emptyList<String>(), server.leftovers())
+    }
+
+    @Test fun withoutAModelABrokenOtherFileIsNotFetchedAtEachStart() {
+        val server = Server(sameSize).apply { target.delete(); served = byteArrayOf(7, 7, 7, 7); broken = true }
+        assertEquals(DepthModelUpdate.Result.Failed, server.update())
+        assertEquals(DepthModelUpdate.Result.Failed, server.update())
+        assertEquals(1, server.downloads)
     }
 
     @Test fun theCachedModelStaysReadableUntilTheReplacementLoads() {

@@ -119,6 +119,10 @@ internal class DepthTimeline(private val nanoTime: () -> Long = System::nanoTime
     @Synchronized fun identifies(stamp: Long, expected: Long): Boolean =
         expected == epoch && releasedOnlyIn(stamp, expected)
 
+    /** Whether the player sent [stamp] to the screen again after [since]: it may name another picture now. */
+    @Synchronized fun releasedAfter(stamp: Long, since: Long): Boolean =
+        stamps.indices.any { stamps[it] == stamp && epochs[it] > since }
+
     /** Whether the player sent [stamp] to the screen in [expected], the current epoch or an earlier one. */
     @Synchronized fun releasedOnlyIn(stamp: Long, expected: Long): Boolean {
         if (stamp <= evictedThrough) return false
@@ -266,7 +270,9 @@ internal class DepthRenderGate(
         }
         if (shown !== map || film.target !== this || shownEpoch == film.epoch) return false
         // The same picture, or one the player had already sent to the screen before the seek.
-        if (stamp == shownStamp || film.releasedOnlyIn(stamp, shownEpoch)) return true
+        // A proven still keeps its map after the ring has forgotten it, unless the stamp has come again since.
+        val still = stamp == shownStamp && !film.releasedAfter(stamp, shownEpoch)
+        if (still || film.releasedOnlyIn(stamp, shownEpoch)) return true
         shown = null
         return false
     }

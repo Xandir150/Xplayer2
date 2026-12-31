@@ -52,18 +52,18 @@ internal class DepthModelUpdate(
     fun run(): Result {
         val published = publishedSha256()
         var cached: String? = null
-        // The cached file has been taken for this announced hash before.
-        var mixedUp = false
         if (published != null) {
             if (target.exists()) {
                 cached = sha256(target)
                 if (published == cached) return Result.UpToDate
-                val memory = fetched()?.split(' ')
-                if (memory != null && memory.take(2) == listOf(published, cached)) {
-                    mixedUp = true
-                    // The server may have caught up since: asked again a day later, not for good.
-                    val age = memory.getOrNull(2)?.toLongOrNull()?.let { now() - it }
-                    if (age != null && age in 0 until ASK_AGAIN_MS) return Result.UpToDate
+            }
+            // This file, or the lack of one, has been met with this announced hash before.
+            val memory = fetched()?.split(' ')
+            if (memory != null && memory.take(2) == listOf(published, cached.toString())) {
+                // The server may have caught up since: asked again a day later, not for good.
+                val age = memory.getOrNull(2)?.toLongOrNull()?.let { now() - it }
+                if (age != null && age in 0 until ASK_AGAIN_MS) {
+                    return if (cached != null) Result.UpToDate else Result.Failed
                 }
             }
             if (rejected()?.startsWith("$published ") == true) return Result.Rejected
@@ -82,8 +82,9 @@ internal class DepthModelUpdate(
             if (!download(tmp)) return Result.Failed
             val downloaded = sha256(tmp)
             val announced = published == null || published == downloaded
-            // After a mix-up the server is asked once a day, whatever it hands out that is no use.
-            val waitAnotherDay = { if (mixedUp) remember("$published $cached ${now()}") }
+            // Whatever the server hands out that is no use, it is asked for again a day later, not at each start:
+            // the file is large.
+            val waitAnotherDay = { remember("$published $cached ${now()}") }
             // The server still hands out the old file: nothing to take over, ask again later.
             if (!announced && downloaded == cached) {
                 waitAnotherDay()
