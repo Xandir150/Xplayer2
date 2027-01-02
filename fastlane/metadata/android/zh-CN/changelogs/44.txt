@@ -1,0 +1,6 @@
+• Jellyfin、Emby 和 Plex 服务器：查找、登录、观看。
+• 播放 Dropbox、pCloud、Nextcloud 和 PeerTube 的分享链接。支持 FTP 文件夹。
+• 网络和云端列表支持切换上一个/下一个视频。支持 SMI 字幕。
+• 更多手机可用图形芯片进行 2D 转 3D。
+• XREAL Air 眼镜：摘下眼镜时影片自动暂停。
+• 问题修复；使用统计不含片名和地址。
