@@ -114,6 +114,23 @@ class DepthEstimator(
     @Volatile var gpuBanned = false
         private set
 
+    /** The loaded model, for a GPU that fails later and leaves the CPU to take over. */
+    private var model: MappedByteBuffer? = null
+
+    // A GPU that TFLite does not name is on trial until real pictures have gone through it: each of
+    // those runs is marked on disk like a load, so a driver that takes the app down then is found
+    // out as well. Between runs there is no mark, and the app may end for whatever reason.
+    private var provingSetup: String? = null
+    private var gpuPrefs: SharedPreferences? = null
+    private var picturesToProve = 0
+    private var gpuFaults = 0
+    private var unfinishedBefore = 0
+    /** The system and library that the marks of this estimator are made on. */
+    private var markedSetup: String? = null
+
+    /** TFLite's list names this GPU, see [initOnGpu]. */
+    private var gpuListed = false
+
     /** What the last failed load said, without paths: for the report of it. */
     @Volatile var initError: String? = null
         private set
@@ -142,76 +159,192 @@ class DepthEstimator(
         // up to 1.1.5: Android 15 deprecates it, and where it has no accelerator it takes no part of
         // the model and says nothing. The model then ran on the CPU under its name, eight times as
         // slow as on the GPU of the same phone (Galaxy S23 Ultra).
+        model = buffer
         if (allowGpu && initOnGpu(context, buffer)) return true
         val gpuError = initError
         return tryInit(buffer) { o -> o.setNumThreads(4); "CPU x4" }.also {
-            if (it) Diagnostics.problem("depth_on_cpu", "GPU allowed for the model: $allowGpu; ${gpuError ?: "no GPU error"}")
+            if (it) Diagnostics.problem(
+                "depth_on_cpu",
+                "GPU allowed for the model: $allowGpu; listed: $gpuListed; banned: $gpuBanned; ${gpuError ?: "no GPU error"}"
+            )
         }
     }
 
     /**
-     * On some drivers the GPU delegate crashes natively, which no try/catch stops. TFLite's own list
-     * of devices is asked first, and [GpuGuard] sees to what that list does not know.
+     * On some drivers the GPU delegate crashes natively, which no try/catch stops: [GpuGuard] sees to
+     * that. TFLite's own list of devices does not decide whether the GPU is tried. It is years old and
+     * knows no newer GPU, so it kept the model on the CPU on the flagship phones of the last years. A
+     * GPU it does not name has to earn trust instead, once on a system: its depth is held against the
+     * CPU's, it must not be slower, one failure bans it, and its runs are marked until
+     * [PICTURES_TO_PROVE] real pictures have gone through. From then on it is treated as a named one.
      */
     private fun initOnGpu(context: Context, buffer: MappedByteBuffer): Boolean {
-        val supported = try {
+        gpuListed = try {
             CompatibilityList().use { it.isDelegateSupportedOnThisDevice }
         } catch (e: Throwable) {
-            Log.w(TAG, "Lazy 3D: GPU compatibility probe failed (${e.message}); skipping GPU")
+            Log.w(TAG, "Lazy 3D: GPU compatibility probe failed (${e.message})")
             false
         }
-        if (!supported) return false
         // Before this load writes over what the last one left.
         reportFailedLoad(context)
         val prefs = context.getSharedPreferences(DELEGATE_PREFS, Context.MODE_PRIVATE)
-        val before = GpuGuard(
+        gpuPrefs = prefs
+        val setup = "${Build.FINGERPRINT} tflite ${BuildConfig.TFLITE_VERSION}"
+        if (prefs.getString(KEY_GPU_SLOW_ON, null) == setup) return false
+        val before = GpuGuard.read(
+            setup,
+            markedOn = prefs.getString(KEY_GPU_MARKED_ON, null),
             probing = prefs.getBoolean(KEY_GPU_PROBING, false),
             unfinished = prefs.getInt(KEY_GPU_UNFINISHED, 0),
             bannedOn = prefs.getString(KEY_GPU_BANNED_ON, null),
         )
-        val harmless = before.probing && !failed(context, prefs)
-        val guard = before.next("${Build.FINGERPRINT} tflite ${BuildConfig.TFLITE_VERSION}", harmless)
-        // Must hit disk BEFORE the native call.
-        prefs.edit().putBoolean(KEY_GPU_PROBING, guard.probing)
-            .putInt(KEY_GPU_UNFINISHED, guard.unfinished)
-            .putString(KEY_GPU_BANNED_ON, guard.bannedOn)
-            .putBoolean(KEY_GPU_HUNG, false)
-            .putInt(KEY_GPU_PID, Process.myPid()).commit()
+        // A mark of this very process is no death, unless what set it hung.
+        val harmless = before.probing && (!failed(context, prefs) ||
+            prefs.getInt(KEY_GPU_PID, 0) == Process.myPid() && !prefs.getBoolean(KEY_GPU_HUNG, false))
+        val unproven = !gpuListed && prefs.getString(KEY_GPU_PROVEN_ON, null) != setup
+        // Android 10 does not say why the app ended, so one unfinished load proves little there.
+        val strikes = if (!unproven || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) 2 else 1
+        val guard = before.next(setup, harmless, strikes)
         gpuBanned = guard.banned
+        // Before the mark is set: a death on the CPU is none of the GPU's.
+        val reference = if (unproven && !guard.banned) cpuTrial(buffer) ?: return false else null
+        // Must hit disk BEFORE the native call.
+        unfinishedBefore = guard.unfinished
+        markedSetup = setup
         if (guard.banned) {
-            Log.w(TAG, "Lazy 3D: the GPU failed twice in a row, not used on this system")
-            if (!before.banned) Diagnostics.problem("depth_gpu_banned", "The GPU failed to load the model twice in a row")
+            prefs.edit().putString(KEY_GPU_BANNED_ON, guard.bannedOn)
+                .remove(KEY_GPU_PROBING).remove(KEY_GPU_UNFINISHED).commit()
+            Log.w(TAG, "Lazy 3D: the GPU failed to load the model, not used on this system")
+            if (!before.banned) Diagnostics.problem("depth_gpu_banned", "The GPU failed to load the model; listed: $gpuListed")
             return false
         }
-        // A driver that hangs brings no crash and no "not responding": the user closes the app, which
-        // says nothing. So a load that takes this long is written down as hung.
-        val watchdog = Handler(Looper.getMainLooper())
-        val hung = Runnable { prefs.edit().putBoolean(KEY_GPU_HUNG, true).apply() }
-        watchdog.postDelayed(hung, HANG_MS)
-        val ok = try {
-            tryInit(buffer, tryRun = true) { o ->
-                val d = GpuDelegate(); gpuDelegate = d; o.addDelegate(d); "GPU"
-            }
-        } finally {
-            watchdog.removeCallbacks(hung)
+        // The ban of another system or library is over.
+        mark(prefs.edit().remove(KEY_GPU_BANNED_ON))
+        var fault: GpuTrial.Fault? = null
+        val ok = watched(prefs) {
+            tryInit(buffer, check = { loaded ->
+                fault = runTrial(loaded, timed = unproven).fault(reference)
+                fault?.let { error("the trial run: $it") }
+            }) { o -> val d = GpuDelegate(); gpuDelegate = d; o.addDelegate(d); "GPU" }
         }
-        prefs.edit().remove(KEY_GPU_PROBING).remove(KEY_GPU_UNFINISHED).remove(KEY_GPU_PID)
-            .remove(KEY_GPU_HUNG).commit()
+        if (ok && unproven) {
+            provingSetup = setup
+            picturesToProve = PICTURES_TO_PROVE
+            gpuFaults = 0
+        }
+        val edit = prefs.edit()
+        if (!ok) {
+            // What will happen again is not tried again: nonsense, or a refusal where nothing vouches
+            // for the GPU.
+            if (fault == GpuTrial.Fault.SLOWER) edit.putString(KEY_GPU_SLOW_ON, setup)
+            else if (fault != null || unproven && !initRanOutOfMemory) {
+                edit.putString(KEY_GPU_BANNED_ON, setup)
+                gpuBanned = true
+                Diagnostics.problem("depth_gpu_banned", "$initError; listed: $gpuListed")
+            }
+        }
+        clearMark(edit)
         return ok
     }
 
-    /** [tryRun] also runs one empty picture: a driver can load a model and then fail to run it. */
+    /** Writes that a call into the GPU's driver is about to run, and [edit] with it. */
+    private fun mark(edit: SharedPreferences.Editor) = synchronized(MARK_LOCK) {
+        markOwner = this
+        edit.putBoolean(KEY_GPU_PROBING, true)
+            .putString(KEY_GPU_MARKED_ON, markedSetup)
+            .putInt(KEY_GPU_UNFINISHED, unfinishedBefore)
+            .putBoolean(KEY_GPU_HUNG, false)
+            .putInt(KEY_GPU_PID, Process.myPid()).commit()
+    }
+
+    /** Removes the mark of a load or a run, if it is this one's, and writes [edit] with it. */
+    private fun clearMark(edit: SharedPreferences.Editor) = synchronized(MARK_LOCK) {
+        if (markOwner === this) {
+            markOwner = null
+            edit.remove(KEY_GPU_PROBING).remove(KEY_GPU_UNFINISHED).remove(KEY_GPU_PID).remove(KEY_GPU_HUNG)
+        }
+        edit.commit()
+    }
+
+    /**
+     * Runs [call] on the GPU. A driver that hangs brings no crash and no "not responding": the user
+     * closes the app, which says nothing. So a call that takes this long is written down as hung.
+     */
+    private inline fun <T> watched(prefs: SharedPreferences, call: () -> T): T {
+        val watchdog = Handler(Looper.getMainLooper())
+        val hung = Runnable { prefs.edit().putBoolean(KEY_GPU_HUNG, true).apply() }
+        watchdog.postDelayed(hung, if (gpuListed) HANG_MS else UNLISTED_HANG_MS)
+        try {
+            return call()
+        } finally {
+            watchdog.removeCallbacks(hung)
+        }
+    }
+
+    /** Runs a real picture through a GPU on trial, marked for as long as it takes. */
+    private fun runOnTrial(prefs: SharedPreferences, call: () -> Unit) {
+        mark(prefs.edit())
+        try {
+            watched(prefs, call)
+        } finally {
+            clearMark(prefs.edit())
+        }
+    }
+
+    /** One more real picture went through a GPU on trial. */
+    private fun pictureProved(setup: String) {
+        gpuFaults = 0
+        if (--picturesToProve > 0) return
+        provingSetup = null
+        gpuPrefs?.edit()?.putString(KEY_GPU_PROVEN_ON, setup)?.apply()
+    }
+
+    /** A GPU on trial failed on a real picture. A few in a row, and the CPU takes over, here and now. */
+    private fun pictureFailed(setup: String, what: String) {
+        if (++gpuFaults < PICTURE_FAULTS) return
+        provingSetup = null
+        gpuBanned = true
+        gpuPrefs?.edit()?.putString(KEY_GPU_BANNED_ON, setup)?.apply()
+        Diagnostics.problem("depth_gpu_banned", "The GPU failed on real pictures: $what")
+        closeInterpreter()
+        avgInferenceMs = 0f
+        model?.let { tryInit(it) { o -> o.setNumThreads(4); "CPU x4" } }
+    }
+
+    /** The trial run on the CPU, or null where the CPU cannot run the model either. */
+    private fun cpuTrial(buffer: MappedByteBuffer): GpuTrial? = try {
+        Interpreter(buffer, Interpreter.Options().setNumThreads(4)).use { runTrial(it, timed = true) }
+    } catch (e: Throwable) {
+        Log.w(TAG, "Lazy 3D: no CPU run to hold the GPU against (${e.message})")
+        null
+    }
+
+    /** Runs a made-up picture. [timed] runs it twice, as the first run of a model is a slow one. */
+    private fun runTrial(loaded: Interpreter, timed: Boolean): GpuTrial {
+        inputBuf.rewind()
+        GpuTrial.picture(inputSize, inputBuf)
+        var ms = 0f
+        repeat(if (timed) 2 else 1) {
+            inputBuf.rewind()
+            outputBuf.rewind()
+            val start = System.nanoTime()
+            loaded.run(inputBuf, outputBuf)
+            ms = (System.nanoTime() - start) / 1_000_000f
+        }
+        outputBuf.rewind()
+        return GpuTrial(FloatArray(inputSize * inputSize) { outputBuf.float }, ms)
+    }
+
+    /** [check] also runs the model: a driver can load one and then fail to run it. */
     private inline fun tryInit(
-        buffer: MappedByteBuffer, tryRun: Boolean = false, configure: (Interpreter.Options) -> String
+        buffer: MappedByteBuffer, check: (Interpreter) -> Unit = {}, configure: (Interpreter.Options) -> String
     ): Boolean {
         return try {
             val options = Interpreter.Options()
             val label = configure(options)
             val loaded = Interpreter(buffer, options)
-            if (tryRun) try {
-                inputBuf.rewind()
-                outputBuf.rewind()
-                loaded.run(inputBuf, outputBuf)
+            try {
+                check(loaded)
             } catch (e: Throwable) {
                 loaded.close()
                 throw e
@@ -224,12 +357,16 @@ class DepthEstimator(
             Log.w(TAG, "Lazy 3D: delegate init failed (${e.message}); trying next")
             initRanOutOfMemory = e.isOutOfMemory()
             initError = describe(e)
-            try { interpreter?.close() } catch (_: Throwable) {}
-            interpreter = null
-            try { gpuDelegate?.close() } catch (_: Throwable) {}
-            gpuDelegate = null
+            closeInterpreter()
             false
         }
+    }
+
+    private fun closeInterpreter() {
+        try { interpreter?.close() } catch (_: Throwable) { }
+        try { gpuDelegate?.close() } catch (_: Throwable) { }
+        interpreter = null
+        gpuDelegate = null
     }
 
     /**
@@ -269,10 +406,14 @@ class DepthEstimator(
         outputBuf.rewind()
 
         val t0 = System.nanoTime()
+        val proving = provingSetup
         try {
-            interp.run(inputBuf, outputBuf)
+            val prefs = gpuPrefs
+            if (proving != null && prefs != null) runOnTrial(prefs) { interp.run(inputBuf, outputBuf) }
+            else interp.run(inputBuf, outputBuf)
         } catch (e: Throwable) {
             Log.e(TAG, "Lazy 3D: inference failed", e)
+            if (proving != null) pictureFailed(proving, describe(e))
             return null
         }
         val elapsedMs = (System.nanoTime() - t0) / 1_000_000f
@@ -287,6 +428,15 @@ class DepthEstimator(
             out[i] = v
             if (v < min) min = v
             if (v > max) max = v
+        }
+        if (proving != null) {
+            // A flat picture proves nothing either way: black frames open many films.
+            val flat = GpuTrial.isFlat(rgbaPixels)
+            if (!GpuTrial.areNumbers(out)) {
+                if (!flat) pictureFailed(proving, "no numbers")
+                return null
+            }
+            if (!flat) pictureProved(proving)
         }
         // Robust range: normalise to the p02..p98 percentiles instead of the absolute min/max.
         // A handful of outlier pixels (specular highlight the net reads as "very near", a dark
@@ -387,10 +537,8 @@ class DepthEstimator(
     }
 
     fun close() {
-        try { interpreter?.close() } catch (_: Throwable) { }
-        try { gpuDelegate?.close() } catch (_: Throwable) { }
-        interpreter = null
-        gpuDelegate = null
+        provingSetup = null
+        closeInterpreter()
         resetTemporal()
     }
 
@@ -440,7 +588,18 @@ class DepthEstimator(
         private const val KEY_GPU_PID = "gpu_pid"
         private const val KEY_GPU_REPORTED = "gpu_reported_pid"
         private const val KEY_GPU_HUNG = "gpu_hung"
+        private const val KEY_GPU_PROVEN_ON = "gpu_proven_on"
+        private const val KEY_GPU_MARKED_ON = "gpu_marked_on"
+        private const val KEY_GPU_SLOW_ON = "gpu_slow_on"
         private const val HANG_MS = 30_000L
+        /** Shorter where nothing vouches for the GPU: its user is not to wait as long. */
+        private const val UNLISTED_HANG_MS = 15_000L
+        private const val PICTURES_TO_PROVE = 30
+        private const val PICTURE_FAULTS = 3
+
+        private val MARK_LOCK = Any()
+        /** Who set the mark that is on disk now: only they may remove it. */
+        private var markOwner: DepthEstimator? = null
 
         /** Whether the load that did not finish failed: it hung, or its process died of a failure. */
         private fun failed(context: Context, prefs: SharedPreferences): Boolean =
@@ -478,7 +637,7 @@ class DepthEstimator(
             if (!failed(context, prefs)) return
             Diagnostics.problem(
                 "depth_load_crashed",
-                "The app stopped while the GPU loaded the model, reason ${exitReason(context, pid) ?: "unknown"}, " +
+                "The app stopped while the GPU loaded the model or ran its first pictures, reason ${exitReason(context, pid) ?: "unknown"}, " +
                     "hung ${prefs.getBoolean(KEY_GPU_HUNG, false)}"
             )
             Diagnostics.depthFailed(Diagnostics.DepthFailure.CRASHED)

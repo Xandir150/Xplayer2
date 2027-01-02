@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.KeyguardManager
 import android.content.Context
 import android.hardware.display.DisplayManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -417,7 +418,7 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
                 // the next press of play has it on the phone.
                 isRefused = true
                 com.teleteh.xplayer2.util.Diagnostics.problem(
-                    "presentation_refused", "${com.teleteh.xplayer2.util.Diagnostics.screenName(ext)} ${ext.mode.physicalWidth}x${ext.mode.physicalHeight}: $e"
+                    "presentation_refused", "${com.teleteh.xplayer2.util.Diagnostics.screenName(ext)} ${ext.mode.physicalWidth}x${ext.mode.physicalHeight}: $e; ${refusalFacts(ext)}"
                 )
                 lostAtMs = 0L
                 playsWhenBack = false
@@ -431,6 +432,20 @@ internal class GlassesScreen(private val activity: AppCompatActivity, private va
             if (isPcLink) pcLink.updateSurface()
         }
         film.updateService()
+    }
+
+    /**
+     * What the system's words leave out. It refuses with "display can not be found" also where the
+     * player's own window is on that screen, and where another presentation holds it.
+     */
+    private fun refusalFacts(ext: Display): String {
+        val own = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) activity.display?.displayId
+            else @Suppress("DEPRECATION") activity.windowManager.defaultDisplay.displayId
+        }.getOrNull()
+        val listed = activity.getSystemService(DisplayManager::class.java)?.getDisplay(ext.displayId) != null
+        return "own screen ${own == ext.displayId}, listed $listed, state ${ext.state}, flags ${ext.flags}, " +
+            "focus ${activity.hasWindowFocus()}"
     }
 
     fun dismiss() {
