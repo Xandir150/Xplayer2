@@ -1,0 +1,6 @@
+• Jellyfin, Emby and Plex servers: find, sign in, watch.
+• Play shared links of Dropbox, pCloud, Nextcloud and PeerTube. FTP folders.
+• Next and previous video in network and cloud lists. SMI subtitles.
+• 2D→3D uses the graphics chip on more phones.
+• XREAL Air glasses: the film pauses when you take them off.
+• Fixes, and usage statistics without film names or addresses.

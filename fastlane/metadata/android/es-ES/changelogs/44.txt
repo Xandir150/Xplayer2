@@ -1,0 +1,6 @@
+• Servidores Jellyfin, Emby y Plex: encuéntralos, inicia sesión y ve tus vídeos.
+• Enlaces compartidos de Dropbox, pCloud, Nextcloud y PeerTube. Carpetas FTP.
+• Vídeo siguiente y anterior en listas de red y nube. Subtítulos SMI.
+• 2D→3D usa el chip gráfico en más teléfonos.
+• Gafas XREAL Air: la película se pausa al quitártelas.
+• Correcciones y estadísticas de uso sin nombres de películas ni direcciones.
